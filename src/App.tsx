@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AppShell } from './ui/shell/AppShell';
 import { MoreMenu } from './ui/shell/MoreMenu';
+import { onDialogRequest, requestDialog } from './ui/appEvents';
 import { FirstRun, shouldShowFirstRun } from './ui/firstrun/FirstRun';
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { RecoveryDialog } from './ui/dialogs/RecoveryDialog';
@@ -95,6 +96,12 @@ const AboutDialog = lazy(() =>
 );
 const OutlineDialog = lazy(() =>
   import('./ui/dialogs/OutlineDialog').then((m) => ({ default: m.OutlineDialog })),
+);
+const SubnetCalcDialog = lazy(() =>
+  import('./ui/dialogs/SubnetCalcDialog').then((m) => ({ default: m.SubnetCalcDialog })),
+);
+const CompareDialog = lazy(() =>
+  import('./ui/dialogs/CompareDialog').then((m) => ({ default: m.CompareDialog })),
 );
 
 /** Warm both designers' chunks in idle time, once per page. */
@@ -215,6 +222,18 @@ export function App() {
   const [showAbout, setShowAbout] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showOutline, setShowOutline] = useState(false);
+  const [subnetCalc, setSubnetCalc] = useState<{ cidr?: string } | null>(null);
+  const [showCompare, setShowCompare] = useState(false);
+  // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
+  // since App owns the dialogs but doesn't pass props that deep.
+  useEffect(
+    () =>
+      onDialogRequest((r) => {
+        if (r.dialog === 'subnet-calc') setSubnetCalc({ cidr: r.cidr });
+        else if (r.dialog === 'compare') setShowCompare(true);
+      }),
+    [],
+  );
   const canUndo = useProjectStore((s) => s.canUndo);
   const canRedo = useProjectStore((s) => s.canRedo);
   const undo = useProjectStore((s) => s.undo);
@@ -512,6 +531,14 @@ export function App() {
                   <NexIcon name="library" />
                   <span>Topology outline</span>
                 </button>
+                <button className={shell.menuItem} onClick={() => { setSubnetCalc({}); close(); }}>
+                  <NexIcon name="plus" />
+                  <span>Subnet calculator</span>
+                </button>
+                <button className={shell.menuItem} onClick={() => { setShowCompare(true); close(); }}>
+                  <NexIcon name="pages" />
+                  <span>Compare versions</span>
+                </button>
               </>
             )}
             <button className={shell.menuItem} onClick={() => { switchDesigner(); close(); }}>
@@ -789,6 +816,10 @@ export function App() {
             {showHelp && <ShortcutsDialog onClose={() => setShowHelp(false)} />}
             {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
             {showOutline && <OutlineDialog onClose={() => setShowOutline(false)} />}
+            {subnetCalc && (
+              <SubnetCalcDialog initialCidr={subnetCalc.cidr} onClose={() => setSubnetCalc(null)} />
+            )}
+            {showCompare && <CompareDialog onClose={() => setShowCompare(false)} />}
             {showSettings && (
               <SettingsDialog
                 theme={theme}
@@ -1144,9 +1175,30 @@ export function App() {
                 { id: 'deselect', label: 'Deselect', group: 'Edit', run: () => st().clearSelection() },
                 { id: 'present', label: 'Presentation mode', group: 'View', run: () => setPresentation(true) },
                 { id: 'outline', label: 'Topology outline (accessible list)', group: 'View', run: () => setShowOutline(true) },
+                {
+                  id: 'path-check',
+                  label: 'Check a path: can A reach B?',
+                  hint: 'hop by hop, with subnet, gateway and VLAN checks',
+                  group: 'Resilience',
+                  run: () => requestDialog({ dialog: 'path-check' }),
+                },
+                {
+                  id: 'subnet-calc',
+                  label: 'Subnet calculator (split, VLSM)…',
+                  hint: 'work out ranges and add them to the IP plan',
+                  group: 'Address',
+                  run: () => setSubnetCalc({}),
+                },
+                {
+                  id: 'compare',
+                  label: 'Compare with another version…',
+                  hint: 'what changed since an older save',
+                  group: 'File',
+                  run: () => setShowCompare(true),
+                },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about']);
+              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'

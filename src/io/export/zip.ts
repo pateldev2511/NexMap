@@ -17,6 +17,8 @@ import { rasterize, scaleWarning } from './raster';
 import { buildPdf } from './pdf';
 import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport';
 import { buildRulesReport, documentRules, hasDeclaredRules } from './rulesReport';
+import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown } from './networkDoc';
+import { localDate } from './diagram';
 
 export interface PackageInput {
   /** The whole project; every file in the package is derived from it. */
@@ -72,15 +74,20 @@ export function validationReport(input: {
 /**
  * The package's text entries (everything but the renders): the editable file,
  * the CSVs and the reports. rules.csv only when the design declares any rules.
+ * `diagramSvg` is the package's already-rendered diagram.svg, embedded in
+ * documentation.html (the caller passes it so the diagram is never rendered twice).
  */
-export function packageTextFiles(input: PackageInput): Record<string, string> {
+export function packageTextFiles(input: PackageInput, diagramSvg?: string): Record<string, string> {
   const { doc } = input;
   const rules = documentRules(doc);
+  const networkDoc = buildNetworkDoc({ doc, rules, date: localDate() });
   const files: Record<string, string> = {
     'project.nexmap': JSON.stringify(doc, null, 2),
     'inventory.csv': exportInventoryCsv(doc.devices),
     'links.csv': exportLinksCsv(doc.links, doc.devices),
     'validation-report.txt': validationReport({ ...doc, projectName: input.projectName }),
+    'documentation.md': networkDocToMarkdown(networkDoc),
+    'documentation.html': networkDocToHtml(networkDoc, { diagramSvg }),
   };
   if (hasDeclaredRules(rules)) files['rules.csv'] = exportRulesCsv(rules);
   return files;
@@ -124,7 +131,7 @@ export async function buildPackageZip(input: PackageInput, opts: PackageOptions)
     warning =
       "Packaged without diagram.png and diagram.pdf — the browser couldn't render the diagram that large. diagram.svg is included.";
   }
-  for (const [name, text] of Object.entries(packageTextFiles(input))) files[name] = strToU8(text);
+  for (const [name, text] of Object.entries(packageTextFiles(input, svg))) files[name] = strToU8(text);
   const zipped = zipSync(files, { level: 6 });
   // Copy into a fresh ArrayBuffer so the Blob gets a clean ArrayBuffer (not SharedArrayBuffer).
   return { blob: new Blob([zipped.slice()], { type: 'application/zip' }), warning };

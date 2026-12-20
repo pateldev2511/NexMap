@@ -10,7 +10,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { BLUEPRINT } from '@/canvas/blueprintArt';
 import { loadDocument } from '@/model/migrate';
 import { buildSvg } from './buildSvg';
-import { exportDiagramSvg, runExport, type ExportOptions, type ExportScene } from './index';
+import { exportDiagramSvg, formatHasScope, runExport, type ExportOptions, type ExportScene } from './index';
 import { twoSiteDoc } from './__fixtures__/twoSite';
 
 const raster = vi.hoisted(() => ({
@@ -110,6 +110,8 @@ describe('ZIP package — always the whole project', () => {
     const files = await unzipDownload();
     expect(Object.keys(files).sort()).toEqual(
       [
+        'documentation.html',
+        'documentation.md',
         'diagram.pdf',
         'diagram.png',
         'diagram.svg',
@@ -225,5 +227,42 @@ describe('ZIP package — raster fallback', () => {
     expect(files['diagram.png']).toBeUndefined();
     expect(files['diagram.pdf']).toBeUndefined();
     expect(out.warning).toMatch(/without diagram\.png and diagram\.pdf/);
+  });
+});
+
+describe('Network documentation exports', () => {
+  it.each([
+    ['doc-html', 'Two sites-documentation.html', 'text/html'],
+    ['doc-md', 'Two sites-documentation.md', 'text/markdown;charset=utf-8'],
+  ] as const)('%s: whole design, right filename and mime', async (format, fileName, mime) => {
+    const out = await runExport(hqSelection(), zipOpts({ format }));
+    expect(out.fileName).toBe(fileName);
+    const { blob, fileName: saved } = raster.downloads.at(-1)!;
+    expect(saved).toBe(fileName);
+    expect(blob.type).toBe(mime);
+    const text = await blob.text();
+    expect(text).toContain('Two sites');
+    // The scene is only the HQ site; the document is the whole design.
+    expect(text).toContain('BR-R1');
+    expect(formatHasScope(format)).toBe(false);
+  });
+
+  it('doc-html embeds the exporter diagram and makes no network references', async () => {
+    await runExport(hqSelection(), zipOpts({ format: 'doc-html' }));
+    const html = await raster.downloads.at(-1)!.blob.text();
+    expect(html).toContain('<svg');
+    expect(html).toContain('<figure class="diagram"');
+    expect(html).not.toContain('src="http');
+    expect(html).not.toContain('href="http');
+    expect(html).not.toContain('url(http');
+  });
+
+  it('the ZIP carries documentation.md and documentation.html, with the diagram rendered once', async () => {
+    await runExport(hqSelection(), zipOpts());
+    const files = await unzipDownload();
+    expect(strFromU8(files['documentation.md']!)).toContain('# ');
+    const html = strFromU8(files['documentation.html']!);
+    expect(html).toContain('<figure class="diagram"');
+    expect(html).toContain(strFromU8(files['diagram.svg']!));
   });
 });

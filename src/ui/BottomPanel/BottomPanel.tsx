@@ -1,5 +1,7 @@
 import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
+import { onDialogRequest, requestDialog } from '@/ui/appEvents';
+import { ReachPanel } from './ReachPanel';
 import { getPanelOpen, setPanelOpen } from '@/lib/prefs';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { DEVICE_TYPES, clampRackUnits, defaultDeviceName } from '@/model/schema';
@@ -29,7 +31,7 @@ import styles from './BottomPanel.module.css';
  * Links, Validation. Every row/issue jumps to its object on the canvas
  * (DA-DES-2.5) via focusObject. Collapsed by default so the canvas leads.
  */
-type Tab = 'inventory' | 'links' | 'ipplan' | 'vlans' | 'racks' | 'validation' | 'health' | 'rules';
+type Tab = 'inventory' | 'links' | 'ipplan' | 'vlans' | 'racks' | 'validation' | 'health' | 'rules' | 'reach';
 
 /** A table field to focus once its tab renders — what opening a finding asks for. */
 interface Reveal {
@@ -98,6 +100,17 @@ export function BottomPanel() {
       return next;
     });
   const [tab, setTab] = useState<Tab>('validation');
+  // The command palette's "Check a path" opens this panel on its tab.
+  useEffect(
+    () =>
+      onDialogRequest((r) => {
+        if (r.dialog !== 'path-check') return;
+        setTab('reach');
+        setOpenState(true);
+        setPanelOpen('bottom', true);
+      }),
+    [],
+  );
   useProjectStore((s) => s.rev); // refresh on model change
   const issues = useProjectStore((s) => s.issues);
   const store = useProjectStore.getState;
@@ -147,6 +160,7 @@ export function BottomPanel() {
     { key: 'validation', label: 'Validation', count: issues.length, err: errorCount > 0 },
     { key: 'health', label: 'Health', count: health.issues.length },
     { key: 'rules', label: 'Rules', count: invariantViolations.length, err: invariantViolations.length > 0 },
+    { key: 'reach', label: 'Path check', count: 0 },
   ];
 
   return (
@@ -193,6 +207,7 @@ export function BottomPanel() {
           {tab === 'validation' && <ValidationList issues={issues} onOpen={openFinding} />}
           {tab === 'health' && <HealthPanel devices={devices} links={links} />}
           {tab === 'rules' && <RulesPanel />}
+          {tab === 'reach' && <ReachPanel />}
         </div>
       )}
     </div>
@@ -447,6 +462,14 @@ function SubnetTable({
       <button className={styles.addRow} onClick={() => add('10.0.0.0/24')}>
         <NexIcon name="plus" />
         <span>Add subnet</span>
+      </button>
+      <button
+        className={styles.addRow}
+        onClick={() => requestDialog({ dialog: 'subnet-calc', cidr: subnets[0]?.cidr })}
+        title="Work out ranges, split a network, or plan subnets by size"
+      >
+        <NexIcon name="search" />
+        <span>Subnet calculator</span>
       </button>
       {vlans.length > 0 && subnets.length === 0 && (
         <span style={{ fontSize: 11, color: 'var(--chrome-fg-muted)', marginLeft: 8 }}>

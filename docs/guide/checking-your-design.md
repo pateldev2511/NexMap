@@ -128,6 +128,46 @@ Turn on **Enforce** for a rule and NexMap undoes any edit that would break it.
 Rules are saved with your project, and you can **Save rules as file** to
 reuse them in other projects.
 
+## Path check: can A reach B?
+
+Open the **Path check** tab at the bottom, pick a **From** and a **To** device,
+and NexMap traces the way between them. Select two devices on the canvas first
+and **Use selection** fills both in.
+
+You get a verdict, the route hop by hop (click a hop to jump to it, or **Show
+on canvas** to select the whole route), and a list of what was checked:
+
+| Verdict | Means |
+| --- | --- |
+| **Reachable** | There's a path, and the addresses and gateways line up |
+| **Likely** | There's a path, but something couldn't be checked or looks off, such as a device with no address |
+| **Blocked** | Something in the design would stop it, such as two subnets with no router between them |
+| **No path** | The two devices aren't connected at all |
+
+It checks that both ends are cabled together, whether they share a subnet, that
+a router or firewall joins them when they don't, that each subnet's gateway is
+set and belongs to a device, and that the VLAN doesn't change along the way
+without a router. It also tells you whether there's a second, independent path.
+
+> [!NOTE]
+> This is a check of the design you drew, not a simulation. NexMap doesn't know
+> your routing tables or firewall rules, so when a path passes through a
+> firewall it reminds you to check the policy yourself.
+
+## Subnet calculator
+
+In the **IP Plan** tab, press **Subnet calculator** (or find it in the command
+palette). It has three tools:
+
+- **Calculate**: type a range such as `192.168.1.0/24` to see its mask, first
+  and last usable address and how many devices it holds.
+- **Split**: cut a range into equal smaller ones.
+- **Plan (VLSM)**: list the networks you need and how many devices each must
+  hold. NexMap fits them into your range, biggest first, working around the
+  subnets you already have, and shows what's left over.
+
+Each tool can add its result to your IP plan, and one undo takes it back.
+
 ## Stress-test: what if something breaks?
 
 Press **TEST** on the canvas toolbar. The diagram dims and a message at the

@@ -277,3 +277,58 @@
   opacity: 0.45;
   cursor: default;
 }
+
+.pasteSection {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.linkBtn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.pasteLabel {
+  display: block;
+  margin: 8px 0 4px;
+  color: var(--chrome-fg-muted);
+}
+
+.pasteArea {
+  width: 100%;
+  min-height: 120px;
+  box-sizing: border-box;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  background: var(--chrome-bg-2);
+  color: var(--chrome-fg);
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: var(--r-md);
+  padding: 8px;
+  resize: vertical;
+}
+
+.pasteStatus {
+  margin: 6px 0;
+  color: var(--chrome-fg-muted);
+}
+
+.pasteActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pasteHelp {
+  margin-top: 8px;
+  color: var(--chrome-fg-muted);
+}
+
+.pasteHelp ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}

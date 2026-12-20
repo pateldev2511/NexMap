@@ -64,7 +64,7 @@ describe('packageTextFiles', () => {
 
   it('bundles the editable file, CSVs and validation report', () => {
     expect(Object.keys(packageTextFiles(base)).sort()).toEqual(
-      ['inventory.csv', 'links.csv', 'project.nexmap', 'validation-report.txt'].sort(),
+      ['documentation.html', 'documentation.md', 'inventory.csv', 'links.csv', 'project.nexmap', 'validation-report.txt'].sort(),
     );
   });
 
