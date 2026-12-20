@@ -191,7 +191,26 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [lassoPts, setLassoPts] = useState<{ x: number; y: number }[] | null>(null);
+  // Lasso stroke (#79): the points live in a ref and are appended in place, with the
+  // SVG points string built incrementally beside them, so a long stroke costs O(1)
+  // per pointer move instead of copying the whole array. `lassoLen` (0 = no lasso)
+  // is the only state, bumped to redraw.
+  const lassoRef = useRef<{ pts: { x: number; y: number }[]; str: string } | null>(null);
+  const [lassoLen, setLassoLen] = useState(0);
+  const addLassoPoint = useCallback((x: number, y: number) => {
+    const cur = lassoRef.current;
+    if (cur) {
+      cur.pts.push({ x, y });
+      cur.str += ` ${x},${y}`;
+    } else {
+      lassoRef.current = { pts: [{ x, y }], str: `${x},${y}` };
+    }
+    setLassoLen(lassoRef.current!.pts.length);
+  }, []);
+  const clearLasso = useCallback(() => {
+    lassoRef.current = null;
+    setLassoLen(0);
+  }, []);
   const [linkCursor, setLinkCursor] = useState<{ x: number; y: number } | null>(null);
   const [linkTarget, setLinkTarget] = useState<string | null>(null);
   const [pendingSource, setPendingSource] = useState<string | null>(null);
@@ -555,9 +574,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           setAnchorPick(null);
           return true;
         }
-        if (marquee || lassoPts || pendingSourceRef.current) {
+        if (marquee || lassoLen > 0 || pendingSourceRef.current) {
           setMarquee(null);
-          setLassoPts(null);
+          clearLasso();
           setPending(null);
           return true;
         }
@@ -574,7 +593,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       return false;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, size, readOnly, projection, marquee, lassoPts],
+    [store, size, readOnly, projection, marquee, lassoLen],
   );
 
   // Cancel whatever gesture is in flight WITHOUT touching history: dispatches
@@ -607,12 +626,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     setPending(null);
     setAnchorPick(null);
     setMarquee(null);
-    setLassoPts(null);
+    clearLasso();
     setQuickCreate(null);
     setMenu(null);
     setEditingTextId(null);
     setEditingDeviceId(null);
-  }, [flowMode, setPending, setAnchorPick]);
+  }, [flowMode, setPending, setAnchorPick, clearLasso]);
 
   useEffect(
     () =>
@@ -769,7 +788,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             h: Math.abs(ef.y - ef.startY),
           });
         } else if (ef.gesture === 'lasso') {
-          setLassoPts((prev) => (prev ? [...prev, { x: ef.x, y: ef.y }] : [{ x: ef.x, y: ef.y }]));
+          addLassoPoint(ef.x, ef.y);
         } else if (ef.gesture === 'link' || ef.gesture === 'relink') {
           const c = toFlat(ef.x, ef.y);
           setLinkCursor(c);
@@ -833,13 +852,14 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           setMarquee(null);
         } else if (ef.gesture === 'lasso') {
           const d = ef.data as { additive: boolean };
-          if (lassoPts && lassoPts.length >= 3) {
+          const pts = lassoRef.current?.pts;
+          if (pts && pts.length >= 3) {
             store().lassoSelect(
-              lassoPts.map((p) => toFlat(p.x, p.y)),
+              pts.map((p) => toFlat(p.x, p.y)),
               d.additive,
             );
           }
-          setLassoPts(null);
+          clearLasso();
         } else if (ef.gesture === 'shape') {
           const d = ef.data as { startX: number; startY: number };
           const rect = {
@@ -929,7 +949,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         } else if (ef.gesture === 'marquee' || ef.gesture === 'shape') {
           setMarquee(null);
         } else if (ef.gesture === 'lasso') {
-          setLassoPts(null);
+          clearLasso();
         } else if (ef.gesture === 'link' || ef.gesture === 'relink') {
           setLinkCursor(null);
           setLinkTarget(null);
@@ -1367,7 +1387,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         return;
       }
       if (store().mode === 'lasso') {
-        setLassoPts([{ x: sx, y: sy }]);
+        lassoRef.current = null; // a fresh stroke, never appended to a stale one
+        addLassoPoint(sx, sy);
         dispatchRef.current({
           type: 'arm',
           gesture: 'lasso',
@@ -1395,7 +1416,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         y: sy,
       });
     },
-    [spaceHeld, store, localPoint, readOnly, toFlat],
+    [spaceHeld, store, localPoint, readOnly, toFlat, addLassoPoint],
   );
 
   // Keyboard selection: Tab focuses a device node, Enter/Space selects it. In Flow
@@ -1633,24 +1654,39 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     const m = projection === 'iso' ? 200 : 96;
     return { x: b.x - m, y: b.y - m, width: b.width + 2 * m, height: b.height + 2 * m };
   })();
-  const vis = (layerId: string) => store().isLayerVisible(layerId);
-  const devices = (size.w > 0 ? store().visibleDevices(box) : []).filter((d) =>
-    vis(d.layerId),
-  );
-  // Stacking order: lower z renders first (underneath).
-  devices.sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
-  // Cull objects (shapes/zones/text/underlays) to the viewport too — large
-  // diagrams with many annotations no longer render the off-screen ones.
-  const allObjects = (size.w > 0 ? store().visibleObjects(box) : []).filter((o) =>
-    vis(o.layerId),
-  );
-  const byZ = (a: { z?: number }, b: { z?: number }) => (a.z ?? 0) - (b.z ?? 0);
-  const images = allObjects.filter((o) => o.kind === 'image').sort(byZ); // back-most underlays
-  const shapes = allObjects.filter((o) => o.kind === 'shape').sort(byZ); // render under links
-  // Rack-scoped callouts belong to a rack elevation, not the free diagram canvas.
-  const texts = allObjects
-    .filter((o): o is TextObject => o.kind === 'text' && !o.rackScope)
-    .sort(byZ);
+  // Primitive memo keys for the cull box (a fresh object every render).
+  const { x: boxX, y: boxY, width: boxW, height: boxH } = box;
+  const hasSize = size.w > 0;
+  // The culled scene lists (#79). They read model positions, layer visibility and
+  // the spatial index, all of which change only with `rev` (every model mutation,
+  // drag frames and view/layer changes included, bumps it), plus the cull box. So
+  // they rebuild on a drag frame — a moved node can enter or leave the box — but not
+  // on the many renders that touch neither: hover, lasso strokes, readouts, menus.
+  // Their cost is the visible count (spatial-index query), not the total.
+  const { devices, images, shapes, texts } = useMemo(() => {
+    const vis = (layerId: string) => store().isLayerVisible(layerId);
+    const cullBox = { x: boxX, y: boxY, width: boxW, height: boxH };
+    const devices = (hasSize ? store().visibleDevices(cullBox) : []).filter((d) =>
+      vis(d.layerId),
+    );
+    // Stacking order: lower z renders first (underneath).
+    devices.sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+    // Cull objects (shapes/zones/text/underlays) to the viewport too — large
+    // diagrams with many annotations no longer render the off-screen ones.
+    const allObjects = (hasSize ? store().visibleObjects(cullBox) : []).filter((o) =>
+      vis(o.layerId),
+    );
+    const byZ = (a: { z?: number }, b: { z?: number }) => (a.z ?? 0) - (b.z ?? 0);
+    const images = allObjects.filter((o) => o.kind === 'image').sort(byZ); // back-most underlays
+    const shapes = allObjects.filter((o) => o.kind === 'shape').sort(byZ); // render under links
+    // Rack-scoped callouts belong to a rack elevation, not the free diagram canvas.
+    const texts = allObjects
+      .filter((o): o is TextObject => o.kind === 'text' && !o.rackScope)
+      .sort(byZ);
+    return { devices, images, shapes, texts };
+    // `rev` is the model-change signal getState() hides from eslint (see flowDevices).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rev, store, hasSize, boxX, boxY, boxW, boxH]);
   // Resolve a callout anchor id → its scene bbox (device or canvas object). Lazy:
   // a dangling id returns null and the leader is simply not drawn.
   const leaderLookup = (id: string): { x: number; y: number; width: number; height: number } | null => {
@@ -1663,37 +1699,64 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // orthogonal elbow or waypoint legs), so a cable crossing the view with both
   // ends off-screen still draws (#34). In iso the box is the flat bounds of the
   // un-projected screen rect; iso is linear, so testing in flat space is safe.
-  const links = (size.w > 0 ? store().visibleLinks(box) : []).filter((l) =>
-    vis(l.layerId),
+  // Same keys as the scene lists above (#79).
+  const links = useMemo(
+    () =>
+      (hasSize
+        ? store().visibleLinks({ x: boxX, y: boxY, width: boxW, height: boxH })
+        : []
+      ).filter((l) => store().isLayerVisible(l.layerId)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rev, store, hasSize, boxX, boxY, boxW, boxH],
   );
   // Group parallel links (same device pair) so they fan out instead of overlapping.
-  const linkGroups = new Map<string, string[]>();
-  for (const l of links) {
-    const k = pairKey(l);
-    (linkGroups.get(k) ?? linkGroups.set(k, []).get(k)!).push(l.id);
-  }
+  // Depends only on the visible links' endpoint ids.
+  const linkGroups = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const l of links) {
+      const k = pairKey(l);
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(l.id);
+    }
+    return groups;
+  }, [links]);
   // Give LinkLayer an identity-stable array across viewport-only frames: reuse
   // the cached array unless the visible id-set OR the model rev changed. (W1c)
-  const linksSig = rev + '|' + links.map((l) => l.id).join(',');
+  const linksSig = useMemo(() => rev + '|' + links.map((l) => l.id).join(','), [rev, links]);
   if (linksStableRef.current.sig !== linksSig) {
     linksStableRef.current = { sig: linksSig, arr: links };
   }
   const stableLinks = linksStableRef.current.arr;
+  // The drag's live snap guides: a stored array, O(1) to read, and it legitimately
+  // changes every drag frame — left as is.
   const guides = store().alignGuides();
-  const movableSelCount = [...selection].filter(
-    (id) => store().getDevice(id) || store().getObject(id),
-  ).length;
-  const deviceSelCount = [...selection].filter((id) => store().getDevice(id)).length;
-  // Hub-and-spoke is only offered when the selection has exactly one infrastructure
-  // node to be the hub — otherwise the intent is ambiguous (mirrors pickHub).
-  const hubEligible =
-    deviceSelCount >= 2 &&
-    pickHub(
-      [...selection]
-        .map((id) => store().getDevice(id))
-        .filter((d): d is Device => !!d)
-        .map((d) => ({ id: d.id, type: d.type })),
-    ) !== null;
+  // Selection-derived counts (#79), one pass over the selection. They depend on the
+  // selection and on which selected ids are devices/objects/links and their types,
+  // which can change with any model edit, so `rev` stays a key (a drag frame still
+  // recomputes them — O(selection), never the whole scene); hover, lasso and readout
+  // renders reuse them.
+  const { movableSelCount, deviceSelCount, hubEligible, anyLinkSelected } = useMemo(() => {
+    const st = store();
+    let movable = 0;
+    let linkSelected = false;
+    const selDevices: { id: string; type: Device['type'] }[] = [];
+    for (const id of selection) {
+      const d = st.getDevice(id);
+      if (d) selDevices.push({ id: d.id, type: d.type });
+      if (d || st.getObject(id)) movable++;
+      if (!linkSelected && st.getLink(id)) linkSelected = true;
+    }
+    return {
+      movableSelCount: movable,
+      deviceSelCount: selDevices.length,
+      // Hub-and-spoke is only offered when the selection has exactly one infrastructure
+      // node to be the hub — otherwise the intent is ambiguous (mirrors pickHub).
+      hubEligible: selDevices.length >= 2 && pickHub(selDevices) !== null,
+      // While a link is selected its relink endpoint handles own the device edges, so
+      // the hover connect-ports yield to avoid overlapping click targets.
+      anyLinkSelected: linkSelected,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, rev, store]);
   const handleDevice = hoveredId ? store().getDevice(hoveredId) : undefined;
   // Link/relink live on the machine now; every band update sets linkCursor
   // state, so this render always sees the machine's current gesture.
@@ -1705,9 +1768,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           store().getDevice((machine.current.data as { otherId: string }).otherId)
         : undefined;
 
-  // While a link is selected its relink endpoint handles own the device edges, so the
-  // hover connect-ports yield to avoid overlapping click targets (eng-review lock).
-  const anyLinkSelected = [...selection].some((id) => !!store().getLink(id));
+  // (anyLinkSelected is computed with the selection counts above — eng-review lock.)
 
 
   // One-shot tilt flourish when the projection (flat ↔ iso) flips. Blueprint is
@@ -2305,11 +2366,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             height={marquee.h}
           />
         )}
-        {lassoPts && lassoPts.length > 1 && (
-          <polygon
-            className={styles.marquee}
-            points={lassoPts.map((p) => `${p.x},${p.y}`).join(' ')}
-          />
+        {lassoLen > 1 && lassoRef.current && (
+          <polygon className={styles.marquee} points={lassoRef.current.str} />
         )}
       </svg>
 
