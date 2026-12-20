@@ -8,15 +8,19 @@ same everywhere, and renders every PNG icon and the social card.
 1. Start VectorCraft with its local control server, allowed to read the repo and
    write only where the outputs go:
 
-     open -a VectorCraft --args --control 7979 \\
+     python3 -c "import secrets; print(secrets.token_hex(32))" > "$TMPDIR/vc-token"
+     open -a VectorCraft --args --control 7979 --control-token-file "$TMPDIR/vc-token" \\
        --automation-read-root "$PWD" \\
        --automation-write-root "$PWD/docs/brand" --automation-write-root "$PWD/public"
 
-2. From the repo root:  python3 scripts/brand-export.py
+2. From the repo root (VectorCraft 0.26+ refuses control connections without the token):
+
+     VECTORCRAFT_CONTROL_TOKEN_FILE="$TMPDIR/vc-token" python3 scripts/brand-export.py
 
 The control server listens on 127.0.0.1 only. Nothing here touches the network.
 """
 import json
+import os
 import shutil
 import socket
 import sys
@@ -39,6 +43,7 @@ class VectorCraft:
             sys.exit(f"VectorCraft isn't listening on port {port}; start it as shown at the top of this file.")
         self.io = self.sock.makefile("rw", encoding="utf-8")
         self.next_id = 0
+        self.call("auth", token=control_token())
 
     def call(self, method: str, **params):
         self.next_id += 1
@@ -64,6 +69,18 @@ class VectorCraft:
         off = [f for f in self.command("text.fonts") if f["status"] != "exact"]
         if off:
             sys.exit(f"Missing fonts in VectorCraft: {off}. The wordmark uses Inter SemiBold.")
+
+
+def control_token() -> str:
+    """The token VectorCraft was started with; it is never printed or stored here."""
+    token = os.environ.get("VECTORCRAFT_CONTROL_TOKEN", "")
+    token_file = os.environ.get("VECTORCRAFT_CONTROL_TOKEN_FILE")
+    if not token and token_file:
+        token = Path(token_file).read_text().strip()
+    if not token:
+        sys.exit("Set VECTORCRAFT_CONTROL_TOKEN_FILE to the token file VectorCraft was started with "
+                 "(see the top of this file).")
+    return token
 
 
 def wait_for(path: Path, since: float):

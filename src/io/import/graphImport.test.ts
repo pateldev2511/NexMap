@@ -436,6 +436,19 @@ describe('JSON imports — nesting depth and oversized strings', () => {
     expect(() => parseNetboxJson(`{"results":${'['.repeat(100_000)}${']'.repeat(100_000)}}`, L)).not.toThrow();
   });
 
+  it('does not let __proto__ / constructor keys pollute Object.prototype', () => {
+    const evil = '{"__proto__":{"polluted":"yes"},"constructor":{"prototype":{"polluted2":"yes"}},"devices":[{"name":"a","__proto__":{"polluted3":"yes"}}]}';
+    const r = parseTopologyJson(evil, L);
+    expect(r.devices).toHaveLength(1);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted2).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted3).toBeUndefined();
+    expect((r.devices[0] as unknown as Record<string, unknown>).polluted3).toBeUndefined();
+    const nb = parseNetboxJson('{"results":[{"name":"n","__proto__":{"polluted4":"yes"}}]}', L);
+    expect(({} as Record<string, unknown>).polluted4).toBeUndefined();
+    expect(nb.devices).toHaveLength(1);
+  });
+
   it('clamps string lengths', () => {
     const big = 'x'.repeat(50_000);
     const topo = parseTopologyJson(
