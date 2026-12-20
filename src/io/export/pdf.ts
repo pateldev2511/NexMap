@@ -1,5 +1,5 @@
 /**
- * Single-page PDF export (PLAN.md DA-ENG-H1: MVP = single page; multi-page tiling
+ * Single-page PDF export (docs/archive/2026-05-mvp-plan.md DA-ENG-H1: MVP = single page; multi-page tiling
  * + inventory/IP/validation appendices are Post-MVP). The one appendix it has: the
  * declared rules, when there are any.
  *

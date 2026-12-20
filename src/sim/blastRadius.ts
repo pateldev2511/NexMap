@@ -4,7 +4,7 @@
  * Given a set of FAILED devices, it answers the question every network person feels
  * in their gut: *what loses its connection to the rest of the network if this dies?*
  *
- * The honest claim (see NEXMAP-REIMAGINED.md): this is **reachability over the drawn
+ * The honest claim (see docs/archive/2026-10-reimagined.md): this is **reachability over the drawn
  * graph**, not routing and not a traffic model. A device is "isolated" when it could
  * reach the network's egress/core before the failure but cannot reach ANY surviving
  * egress after it. Measuring against the *set* of egress nodes (not a single anchor)

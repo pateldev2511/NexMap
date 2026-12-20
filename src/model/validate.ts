@@ -1,6 +1,6 @@
 /**
  * Validation engine — the heart of NexMap's wedge ("the diagram that validates
- * itself"). MVP ships exactly four checks (PLAN.md §4 item 12); the engine is
+ * itself"). MVP ships exactly four checks (docs/archive/2026-05-mvp-plan.md §4 item 12); the engine is
  * structured so Post-MVP checks (overlapping subnets, VLAN ranges, rack collisions)
  * slot in as additional rule functions.
  *

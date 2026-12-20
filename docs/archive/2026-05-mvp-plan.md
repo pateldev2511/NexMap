@@ -1,7 +1,6 @@
-<!-- /autoplan restore point: /Users/dev/.gstack/projects/pateldev2511-NexMap/main-autoplan-restore-20260531-222417.md -->
 # NexMap — Implementation Plan (reviewed)
 
-> Source of truth for scope: `Project NexMap.md`. This plan turns that spec into a
+> Source of truth for scope: `2026-05-original-spec.md`. This plan turns that spec into a
 > concrete MVP. Reviewed via `/autoplan` (CEO + Design + Eng voices). Decisions and
 > findings are logged in the Decision Audit Trail at the bottom.
 
