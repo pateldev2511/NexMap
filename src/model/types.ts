@@ -1,7 +1,7 @@
 /**
  * NexMap data model.
  *
- * Invariants (from PLAN.md §2 / spec Data Model):
+ * Invariants (from docs/archive/2026-05-mvp-plan.md §2 / spec Data Model):
  *  - Every object has a stable string ID.
  *  - Links reference device IDs, never names — renaming never breaks a connection.
  *  - Unknown/future fields are preserved through load→save via `extra` (DA-D1).
