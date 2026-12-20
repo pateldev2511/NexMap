@@ -73,6 +73,87 @@ test('phone: both designers and Open are above the fold, and nothing overflows s
   expect(overflow).toBe(0);
 });
 
+// A wide window that is not tall (a laptop with the dock and devtools open, a browser at
+// half height) and a phone on its side: the hero tightens so the way in needs no scroll.
+for (const size of [
+  { width: 1280, height: 560 },
+  { width: 1024, height: 560 },
+  { width: 1440, height: 600 },
+  { width: 844, height: 390 },
+]) {
+  test(`short window ${size.width}x${size.height}: both designers are above the fold`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expectAboveFold(page, /Network Designer/);
+    await expectAboveFold(page, /Rack Designer/);
+    expect(await home(page).evaluate((el) => el.scrollTop)).toBe(0);
+    const overflow = await home(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBe(0);
+    // And the model is beside them, not on top of them.
+    await page.getByRole('button', { name: /Network Designer/ }).click({ trial: true });
+    await page.getByRole('button', { name: /Rack Designer/ }).click({ trial: true });
+  });
+}
+
+test('motion at Subtle: the model stops drawing once it is at rest, and wakes for a scroll', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('nexmap.motionLevel', 'subtle');
+    // Every frame of the model starts by clearing the canvas: count those.
+    const counter = window as unknown as { __clears: number };
+    counter.__clears = 0;
+    const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      counter.__clears++;
+      return clearRect.apply(this, args);
+    };
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(home(page)).toHaveAttribute('data-motion-level', 'subtle');
+  await expect(home(page).locator('canvas')).toBeVisible();
+  const clears = () => page.evaluate(() => (window as unknown as { __clears: number }).__clears);
+  await expect.poll(clears).toBeGreaterThan(0);
+
+  // At rest: over most of a second (some 50 frames) nothing more is drawn.
+  // (Polled, so late-arriving faceplate art or fonts on a slow machine can settle first.)
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = await clears();
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [800] },
+    )
+    .toBe(true);
+
+  // Scrolling moves the camera, so the model draws again…
+  const atRest = await clears();
+  await page.getByRole('button', { name: 'Cut another cable' }).scrollIntoViewIfNeeded();
+  await expect.poll(() => stage(page)).toBeGreaterThan(1);
+  await expect.poll(clears).toBeGreaterThan(atRest + 5);
+  await expect(page.getByTestId('test-result')).toContainText('is cut');
+  // …and comes to rest once more.
+  last = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = await clears();
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [800] },
+    )
+    .toBe(true);
+});
+
 test('scrolling walks the story: room, map, test, paperwork', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');

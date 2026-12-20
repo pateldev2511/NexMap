@@ -39,11 +39,22 @@ import {
  * Motion policy: with Reduced motion on (the app setting or the system one), or the
  * motion dial at "off", there is no animation loop at all: one still frame, redrawn
  * only when the scroll chapter, size, theme or failure changes. "Subtle" keeps the
- * camera moves and drops the packets and blinking lights. The loop also stops while the
- * tab is hidden or the canvas is scrolled out of view.
+ * camera moves and drops the packets and blinking lights; nothing in it moves by itself,
+ * so its loop runs only while something is settling (the camera after a scroll, the
+ * pointer lean, a cut or repair fading) and then asks for no more frames until it is
+ * woken. "Full" has packets and blinking lights and so keeps drawing. The loop also
+ * stops while the tab is hidden or the canvas is scrolled out of view.
  */
 
-export type SiteSceneHandle = { failNext(): void; heal(): void };
+export type SiteSceneHandle = {
+  failNext(): void;
+  heal(): void;
+  /**
+   * Tell the scene that `stageRef` changed. It also listens for scrolling itself, so
+   * this only matters when the stage moves without a scroll (a relayout, a test).
+   */
+  wake(): void;
+};
 
 export type SiteSceneStatus = {
   failedLink: string | null;
@@ -54,7 +65,10 @@ export type SiteSceneStatus = {
 };
 
 export type SiteSceneProps = {
-  /** Scroll story position 0..3, written by the parent on scroll; read every frame. */
+  /**
+   * Scroll story position 0..3, written by the parent on scroll. Read on every frame
+   * that is drawn; call the handle's `wake()` after writing it outside a scroll event.
+   */
   stageRef: MutableRefObject<number>;
   className?: string;
   /** Called when the failed link (default or user-chosen) or its blast radius changes. */
@@ -76,6 +90,8 @@ const MAX_PITCH_NUDGE = 3 * DEG;
 const TEST_FROM = 1.5;
 const TEST_TO = 2.5;
 const STATIC_POLL_MS = 150;
+/** The pointer lean counts as settled within this much of where it is heading (of ±1). */
+const LEAN_SETTLED = 0.001;
 /** A sheet area smaller than this (it is hidden on phones) is ignored. */
 const MIN_DOC_FRAME = 120;
 
@@ -170,6 +186,7 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
     () => ({
       failNext: () => controls.current?.failNext(),
       heal: () => controls.current?.heal(),
+      wake: () => controls.current?.wake(),
     }),
     [],
   );
@@ -340,8 +357,13 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
 
       // The pointer leans the camera a little, only while the scene is still a room.
       const lean = 1 - smoothstep(0.6, 1.2, eased);
-      pointer.nx = damp(pointer.nx, pointer.inside ? pointer.tx : 0, 5, dt);
-      pointer.ny = damp(pointer.ny, pointer.inside ? pointer.ty : 0, 5, dt);
+      const leanX = pointer.inside ? pointer.tx : 0;
+      const leanY = pointer.inside ? pointer.ty : 0;
+      pointer.nx = damp(pointer.nx, leanX, 5, dt);
+      pointer.ny = damp(pointer.ny, leanY, 5, dt);
+      // Once the room has flattened the lean shows nothing, so there is nothing to ease.
+      if (lean === 0 || Math.abs(pointer.nx - leanX) < LEAN_SETTLED) pointer.nx = leanX;
+      if (lean === 0 || Math.abs(pointer.ny - leanY) < LEAN_SETTLED) pointer.ny = leanY;
       st.yawOffset = pointer.nx * MAX_YAW_NUDGE * lean;
       st.pitchOffset = -pointer.ny * MAX_PITCH_NUDGE * lean;
 
@@ -350,8 +372,18 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
       st.packets = mode === 'full';
       st.blink = mode === 'full';
       renderer?.draw(st);
-      updateHover();
-      raf = requestAnimationFrame(frame);
+      // The highlight is part of the drawing, so a change to it needs one more frame.
+      const hoverChanged = updateHover();
+      // Packets and blinking lights never rest. Without them a frame is only worth
+      // drawing while something is still on its way somewhere.
+      const moving =
+        mode === 'full' ||
+        hoverChanged ||
+        eased !== readStage() ||
+        st.failAmount !== want ||
+        pointer.nx !== leanX ||
+        pointer.ny !== leanY;
+      if (moving) raf = requestAnimationFrame(frame);
     };
 
     const stop = () => {
@@ -364,6 +396,9 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
       lastTime = 0;
       raf = requestAnimationFrame(frame);
     };
+
+    /** Something the loop draws from has changed: run it (again) until it settles. */
+    const wake = () => start();
 
     /** Redraw now, outside the loop: after a resize, a theme change, a texture arriving. */
     const repaint = () => {
@@ -417,7 +452,9 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
       if (mode === 'static') paintStatic();
       else {
         syncFailure(eased);
-        // While the loop is paused (off-screen, hidden tab) nothing fades: jump there.
+        // The loop fades the change in, unless it may not run (off-screen, hidden tab):
+        // then nothing fades, so jump there.
+        wake();
         if (!raf) {
           st.failAmount = failed === null ? 0 : 1;
           if (failed === null) clearFailureMarks();
@@ -438,6 +475,7 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
         failureChanged();
       },
       heal,
+      wake,
     };
 
     const place = (e: PointerEvent | MouseEvent) => {
@@ -452,7 +490,8 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
       pointer.coarse = e.pointerType === 'touch';
       pointer.inside = !pointer.coarse;
       place(e);
-      if (mode === 'static' && updateHover()) renderer?.draw(st);
+      if (mode !== 'static') wake();
+      else if (updateHover()) renderer?.draw(st);
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -461,7 +500,8 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
 
     const onPointerLeave = () => {
       pointer.inside = false;
-      if (mode === 'static' && updateHover()) renderer?.draw(st);
+      if (mode !== 'static') wake();
+      else if (updateHover()) renderer?.draw(st);
     };
 
     const onClick = (e: MouseEvent) => {
@@ -484,6 +524,9 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
     cv.addEventListener('pointerdown', onPointerDown, { passive: true });
     cv.addEventListener('pointerleave', onPointerLeave);
     cv.addEventListener('click', onClick);
+    // The page writes the stage from its scroll handler. Scroll events don't bubble, so
+    // catch them on the way down; the frame this asks for runs after that handler.
+    window.addEventListener('scroll', wake, { capture: true, passive: true });
 
     // ---- the world outside -----------------------------------------------------------
 
@@ -590,6 +633,7 @@ export const SiteScene = forwardRef<SiteSceneHandle, SiteSceneProps>(function Si
       cv.removeEventListener('pointerdown', onPointerDown);
       cv.removeEventListener('pointerleave', onPointerLeave);
       cv.removeEventListener('click', onClick);
+      window.removeEventListener('scroll', wake, { capture: true });
       cv.style.cursor = '';
       for (const img of images) img.onload = null;
     };
