@@ -10,6 +10,49 @@ Data stays local (IndexedDB + `.nexmap` files) unless the user explicitly export
 
 ---
 
+## Test it, document it — competitor gap pass (2026-12-19)
+
+Compared against the tools people pay for: Lucidchart and Visio (drawing),
+NetBox, Device42 and phpIPAM (source of truth, IPAM), SolarWinds NTM and Auvik
+(discovery), IP Fabric, Forward Networks and NetBrain (path lookup,
+verification), Sunbird and Nlyte (racks), IT Glue and Hudu (documentation).
+What they charge for, and what can be done honestly in a browser with no
+network access:
+
+| Paid capability | NexMap's offline answer | State |
+| --- | --- | --- |
+| Hop-by-hop path lookup | **Path check**: `sim/reachability.ts`, Path check tab | Shipped |
+| IPAM subnet planning | **Subnet calculator** with split and VLSM: `lib/subnetCalc.ts` | Shipped |
+| Auto-discovery | **Paste command output** (CDP, LLDP, ARP): `io/import/showCommands.ts` | Shipped |
+| Change history, snapshots | **Compare with another version**: `model/designDiff.ts` | Shipped |
+| Documentation generation | **Documentation export** (HTML, Markdown, in the ZIP): `io/export/networkDoc.ts` | Shipped |
+
+Next, in order of value (none started):
+
+- [ ] **More to paste.** `show interfaces status`, `show vlan brief`,
+      `show ip interface brief` and `show mac address-table`, to fill ports,
+      VLANs and addresses on devices already drawn (merge by name, with a
+      preview). Today a re-import adds duplicates and says so.
+- [ ] **Layer 2 and layer 3 views.** Colour or filter the canvas by VLAN and by
+      subnet; the data is already there (`portVlan.ts`, subnets).
+- [ ] **Path check on the canvas.** Pick From and To by clicking devices, and
+      draw the route as an overlay instead of a selection.
+- [ ] **Firewall intent.** Optional "allow / deny between zones" notes on a
+      firewall that the path check reads. Wording stays "by your notes".
+- [ ] **Cable and port labels to print.** A label sheet (PDF) from the cable
+      schedule.
+- [ ] **Visio (.vsdx) import.** The most-asked migration path from paid tools.
+      A `.vsdx` is a ZIP of XML, and `fflate` is already a dependency.
+- [ ] **Config starters.** Per-device VLAN and interface snippets generated
+      from the design, clearly marked as a starting point.
+- [ ] **Snapshots inside a project.** Named restore points to compare against
+      without keeping separate files (needs a schema decision).
+
+Out of scope by design: live scanning, monitoring, cloud-account sync and
+real-time collaboration. Each needs a server or a network call.
+
+---
+
 ## Strategic direction — Path C (chosen 2026-06-03)
 
 After a competitive teardown against FossFLOW (Isoflow lineage), NexMap already

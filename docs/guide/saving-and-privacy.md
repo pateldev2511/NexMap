@@ -39,6 +39,17 @@ when it does. A file from a *newer* version is refused rather than damaged.
 A broken file is refused with an explanation, and your current project is
 left untouched.
 
+## Comparing two versions
+
+Kept an older save, or got a copy back from a colleague? Open the **More** menu
+(or the command palette) and choose **Compare versions**, then pick the other
+file. NexMap lists what was added, removed and changed, field by field, against
+the design you have open. Click a change to jump to it, or save the list as a
+change log. The comparison only reads: neither design is altered, and the other
+file never leaves your computer.
+
+Devices that were only moved on the canvas are counted but not listed.
+
 ## Privacy
 
 - **No account and no login.**

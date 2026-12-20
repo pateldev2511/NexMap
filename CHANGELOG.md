@@ -13,6 +13,32 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
+- **Path check: can A reach B?** A new bottom-panel tab traces the way from
+  one device to another, hop by hop, and says what would stop it: no cabled
+  path, different subnets with no router between them, a missing or unassigned
+  gateway, or a VLAN that changes with no router in between. It also counts
+  independent paths, and "Show on canvas" selects the route. It's a design
+  check on what you drew, not a simulation: NexMap has no routing tables or
+  firewall rules, and says so.
+- **Subnet calculator.** Work out a range's mask, first and last host and size;
+  split a network into equal parts; or plan by size (VLSM): say how many
+  devices each network needs and NexMap fits them largest-first around the
+  subnets you already have. Results go into the IP plan in one undo step.
+- **Import by pasting command output.** No scanner needed: paste what your
+  switches and routers print for `show cdp neighbors`, `show lldp neighbors`
+  (brief or detail) or an ARP table (Cisco, Linux, Windows, macOS) and NexMap
+  builds the devices, ports and links. Several devices' output in one paste is
+  joined into one topology; links known only from ARP are marked as inferred.
+- **Compare with another version.** Open an older save or a colleague's copy
+  and see what's different from the design on screen: devices, links, subnets,
+  VLANs, racks, cables, notes and rules that were added, removed or changed,
+  field by field. Click a change to jump to it; save the change log as
+  Markdown or CSV. Nothing in the open design changes.
+- **Network documentation in one click.** Export an as-built document as a
+  self-contained HTML page (prints cleanly, works offline, diagram included) or
+  as Markdown: summary, risks, inventory, IP plan with every address in use,
+  VLANs, connections, per-device port maps, rack elevations, findings and
+  declared rules. The ZIP package now includes both.
 - **NexText edits your design instead of replacing it.** Apply now syncs the text
   with what you have: devices keep their position, rack slot, ports and cables,
   two devices with the same name stay separate, and notes, shapes and racks are
@@ -805,6 +831,9 @@ the cables down to the hardware, with a user control to dial the motion.
 - Refreshed brand assets: new app icon, Open Graph image, and theme color.
 
 ### Fixed
+
+- **PDF export's sanitizer library is patched.** DOMPurify moves to 3.5.1, closing two
+  published advisories (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j). `npm audit` is clean.
 
 - **Every canvas tool is reachable on a phone.** The floating canvas toolbar
   was wider than a phone screen and cut off at both ends, hiding Select and

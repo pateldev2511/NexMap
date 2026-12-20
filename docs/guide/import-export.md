@@ -17,6 +17,7 @@ can't be read, **Choose another file** lets you try again.
 | **An Nmap scan** (XML) | Every host that was up, with its address and name. |
 | **A NetBox export** (JSON) | Devices with their role, model, vendor, site and address. |
 | **A topology JSON file** | Devices and links. |
+| **Command output** (a `.txt` or `.log` file, or pasted) | Devices, ports and links from what your switches and routers print. See below. |
 | **A picture** (PNG, JPG, WebP, GIF or SVG) | A background image to draw over, such as a floor plan. |
 
 Files can be up to 20 MB.
@@ -25,6 +26,25 @@ Files can be up to 20 MB.
 > **Paste works too.** Copy rows from a spreadsheet, click the canvas and press
 > <kbd>Ctrl</kbd>+<kbd>V</kbd>: they become devices or links. Paste an image
 > to use it as a background.
+
+### Paste what your switches tell you
+
+NexMap can't scan your network: it runs in your browser and never contacts
+anything. But your switches already know their neighbours. Log in to one, run a
+command, and paste the output into **Import → Paste command output**:
+
+| On… | Run |
+| --- | --- |
+| Cisco, Arista and similar switches | `show cdp neighbors detail` or `show lldp neighbors detail` |
+| Any of the above, for addresses seen | `show ip arp` |
+| A Linux, Mac or Windows computer | `arp -a` |
+
+Include the prompt line (such as `core-sw1#show cdp neighbors detail`) so
+NexMap knows which device was speaking. You can paste several devices' output
+at once; a link reported from both ends is drawn once.
+
+Links learned from an ARP table are marked **inferred**: they show that two
+devices could talk, not how they're cabled.
 
 ## Exporting
 
@@ -40,6 +60,8 @@ the preview shows exactly what you'll get.
 | **PNG** / **JPG** | A picture for a document, chat or slide |
 | **SVG** | A sharp, scalable drawing for designers and print |
 | **HTML (viewer)** | A single web page anyone can open and pan or zoom, no NexMap needed |
+| **Documentation (HTML)** | An as-built document with the diagram, inventory, IP plan, port maps, racks, risks and findings. Opens anywhere, works offline, prints cleanly |
+| **Documentation (Markdown)** | The same document as text, for a wiki or a repository |
 | **PDF** | Printing or sending a document, with a page of your declared rules |
 | **ZIP package** | A complete handoff (see below) |
 | **CSV · Inventory** / **CSV · Links** | Device and connection lists for a spreadsheet |
@@ -67,6 +89,7 @@ Everything about the project in one file, always the whole project:
 - `diagram.svg`, `diagram.png`, `diagram.pdf`: the picture, exactly as previewed
 - `inventory.csv` and `links.csv`: device and connection lists
 - `validation-report.txt`: every issue NexMap found
+- `documentation.html` and `documentation.md`: the as-built document
 - `rules.csv`: your declared rules, if you have any
 
 For racks, use **Export handoff** in the [Rack Designer](rack-designer.md#hand-it-over-export-handoff).

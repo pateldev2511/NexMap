@@ -162,6 +162,38 @@ describe('paste event handling', () => {
     expect(s().devicesAll()).toHaveLength(0);
   });
 
+  it('pasted LLDP/CDP command output becomes devices and links, not CSV rows', () => {
+    render(<Host />);
+    const out = [
+      'core-sw1#show cdp neighbors detail',
+      'Device ID: dist-sw2',
+      'Entry address(es):',
+      '  IP address: 10.0.0.2',
+      'Platform: cisco WS-C3850-48P,  Capabilities: Router Switch IGMP',
+      'Interface: GigabitEthernet1/0/1,  Port ID (outgoing port): GigabitEthernet1/0/24',
+    ].join('\n');
+    const e = fire('paste', clip({ 'text/plain': out }));
+    expect(e.defaultPrevented).toBe(true);
+    expect(s().devicesAll()).toHaveLength(2);
+    expect(s().linksAll()).toHaveLength(1);
+    s().undo();
+    expect(s().devicesAll()).toHaveLength(0);
+  });
+
+  it('does not parse an enormous command-output paste on the canvas (Import handles those)', () => {
+    render(<Host />);
+    const out = [
+      'core-sw1#show cdp neighbors detail',
+      'Device ID: dist-sw2',
+      'Interface: GigabitEthernet1/0/1,  Port ID (outgoing port): GigabitEthernet1/0/24',
+      '! '.padEnd(2_000_001, 'x'),
+    ].join('\n');
+    const e = fire('paste', clip({ 'text/plain': out }));
+    expect(e.defaultPrevented).toBe(true);
+    expect(s().devicesAll()).toHaveLength(0);
+    expect(s().flash).toMatch(/too large to paste/);
+  });
+
   it('leaves a paste into a text field alone', () => {
     render(<Host />);
     const input = document.createElement('input');

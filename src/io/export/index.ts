@@ -10,6 +10,8 @@ import { buildPdf, pdfWarning, type PageSize } from './pdf';
 import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport';
 import { buildRulesReport, hasDeclaredRules, type RulesReportInput } from './rulesReport';
 import { buildPackageZip, packageSvg } from './zip';
+import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown, type ValidationIssueLike } from './networkDoc';
+import { localDate } from './diagram';
 
 export { localDate } from './diagram';
 
@@ -22,14 +24,17 @@ export type ExportFormat =
   | 'csv-inventory'
   | 'csv-links'
   | 'csv-rules'
+  | 'doc-html'
+  | 'doc-md'
   | 'zip';
 
 /**
  * Whether a format honors the export scope. The ZIP package is always the whole
- * project (see zip.ts), and the rules report always the whole design.
+ * project (see zip.ts), and the rules report and the network documentation always
+ * the whole design.
  */
 export function formatHasScope(format: ExportFormat): boolean {
-  return format !== 'zip' && format !== 'csv-rules';
+  return format !== 'zip' && format !== 'csv-rules' && format !== 'doc-html' && format !== 'doc-md';
 }
 
 export interface ExportScene {
@@ -44,6 +49,8 @@ export interface ExportScene {
   doc: NexMapDocument;
   /** The whole design + its declared rules, for the rules report (never scoped). */
   rules?: RulesReportInput;
+  /** Validation issues the app already computed, for the network documentation (else it computes them). */
+  issues?: readonly ValidationIssueLike[];
 }
 
 export interface ExportOptions extends DiagramRenderOptions {
@@ -90,6 +97,11 @@ export interface ExportOutcome {
   warning?: string;
 }
 
+/** The network documentation always covers `scene.doc`, never the export scope. */
+export function sceneNetworkDoc(scene: ExportScene) {
+  return buildNetworkDoc({ doc: scene.doc, issues: scene.issues, rules: scene.rules, date: localDate() });
+}
+
 export async function runExport(
   scene: ExportScene,
   opts: ExportOptions,
@@ -115,6 +127,21 @@ export async function runExport(
     );
     const fn = safeName(opts.fileName || `${scene.projectName}-rules`, 'csv');
     downloadBlob(new Blob([csv], { type: 'text/csv' }), fn);
+    return { fileName: fn };
+  }
+
+  if (opts.format === 'doc-md') {
+    const md = networkDocToMarkdown(sceneNetworkDoc(scene));
+    const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'md');
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), fn);
+    return { fileName: fn };
+  }
+  if (opts.format === 'doc-html') {
+    // The same diagram the SVG export writes, for the whole design.
+    const diagramSvg = exportDiagramSvg({ ...scene, devices: scene.doc.devices, links: scene.doc.links, objects: scene.doc.objects }, opts);
+    const html = networkDocToHtml(sceneNetworkDoc(scene), { diagramSvg });
+    const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'html');
+    downloadBlob(new Blob([html], { type: 'text/html' }), fn);
     return { fileName: fn };
   }
 
