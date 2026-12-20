@@ -1,60 +1,165 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { NexIcon } from './icons/NexIcon';
 import { NexMapLogo } from './deck/NexMapLogo';
-import { DeckBackground } from './deck/DeckBackground';
-import { NetworkArt, RackArt } from './deck/deckArt';
-import { VideoReel } from './deck/VideoReel';
 import { APP_VERSION } from '../model/schema';
+import { CATEGORY_LABEL, TEMPLATES, type TemplateCategory } from '../model/templates';
+import { PEN_MARKS, type PenMark } from './home/art/penMarks';
+import { DeckLauncher, ReelLightbox, type LaunchAction } from './home/HomeOverlays';
+import { stageAt, storyProgress } from './home/storyStage';
+import { useHomeMotion } from './home/useHomeMotion';
+import { useSmoothScroll } from './home/useSmoothScroll';
+import type { SiteSceneHandle, SiteSceneStatus } from './home/scene/SiteScene';
 import styles from './DesignerChooser.module.css';
 
 export type DesignerMode = 'network' | 'rack';
 
+// The 3D model is its own chunk: the entry buttons paint and work before it arrives.
+const IS_MAC =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 
-type LaunchAction = {
-  id: string;
-  label: string;
-  hint: string;
-  icon: Parameters<typeof NexIcon>[0]['name'];
-  run: () => void;
-};
+const SiteScene = lazy(() =>
+  import('./home/scene/SiteScene').catch(() => ({ default: NoScene })),
+);
 
 /**
- * The NexMap Deck — the local-first entry hub. A command-first, spatial launcher:
- * a live 3D network constellation behind bespoke mode-tiles, with a universal
- * quick-launch (the same muscle as ⌘K in the editor). The two designers edit the
- * same .nexmap document — this just routes which editor you drop into.
+ * Stands in if the model's chunk cannot be fetched (a flaky connection, or a tab
+ * left open across a deploy): the page and every way into the app still work.
+ */
+const NoScene: typeof import('./home/scene/SiteScene').default = forwardRef(
+  function NoScene() {
+    return null;
+  },
+);
+
+const TEMPLATE_SECTIONS: TemplateCategory[] = ['home', 'enterprise'];
+
+/** The three stops of the scroll story; the scene's stage 1–3 follows them. */
+const STEPS = [
+  {
+    tag: 'Draw',
+    title: 'Start with the room. End with the map.',
+    body: 'Drop in routers, switches, firewalls and access points, then connect them. NexMap checks names, addresses and links while you draw, and points at anything that does not add up.',
+  },
+  {
+    tag: 'Test',
+    title: 'Pull a cable. See what goes dark.',
+    body: 'Fail any link and NexMap marks every device that loses its way out. The single point of failure turns up on the drawing, not on install day.',
+  },
+  {
+    tag: 'Document',
+    title: 'Hand over the paperwork.',
+    body: 'Export the diagram, the address plan, port maps and a rack-by-rack parts list as a PDF, an image, a document, or one .nexmap file anyone can open.',
+  },
+] as const;
+
+/** A felt-pen mark drawn in VectorCraft (scripts/home-art.py); purely decorative. */
+function Pen({ mark, className }: { mark: PenMark; className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox={mark.viewBox}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={mark.d} fill="currentColor" />
+    </svg>
+  );
+}
+
+/** An RJ45 jack with a link light: the entry buttons are ports you plug into. */
+function Jack() {
+  return (
+    <svg className={styles.jack} viewBox="0 0 44 40" aria-hidden="true" focusable="false">
+      <rect x="1" y="1" width="42" height="38" rx="5" className={styles.jackBody} />
+      <path d="M9 31V13h7V8h12v5h7v18z" className={styles.jackHole} />
+      <path
+        d="M13 31v-6M17 31v-6M21 31v-6M25 31v-6M29 31v-6"
+        className={styles.jackPins}
+      />
+      <circle cx="37" cy="7" r="2.4" className={styles.jackLed} />
+    </svg>
+  );
+}
+
+/**
+ * The home screen: what a visitor sees before a design is open.
  *
- * Contract preserved for e2e: role="dialog" aria-label="Choose a designer", and two
- * buttons whose accessible names contain "Network Designer" / "Rack Designer", plus
- * the "Open a .nexmap file" affordance.
+ * "From the room to the map." One page on drafting paper. The two designers are
+ * ports to plug into, at the top, before anything moves. Beside them sits a small
+ * 3D model of a comms room; scrolling flattens it into the network diagram, pulls
+ * a cable to show what goes dark, then frames it as a drawing sheet: draw, test,
+ * document. Scrolling is smoothed with Lenis; with motion off the page is static
+ * and scrolls natively.
+ *
+ * Contract kept for the e2e suite: role="dialog" aria-label="Choose a designer",
+ * exactly one button whose name contains "Network Designer" and one for "Rack
+ * Designer", and one button named "Open a .nexmap file".
  */
 export function DesignerChooser({
   onPick,
   onOpen,
+  onTemplate,
   theme,
   onToggleTheme,
 }: {
   onPick: (mode: DesignerMode) => void;
   onOpen?: () => void;
+  /** Start from a ready-made design (a key of TEMPLATES). */
+  onTemplate?: (key: string) => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }) {
   const [launchOpen, setLaunchOpen] = useState(false);
   const [reelOpen, setReelOpen] = useState(false);
+  const [status, setStatus] = useState<SiteSceneStatus | null>(null);
+  /** The test result, spoken only when the visitor asked for it (not on scrolling past). */
+  const [spoken, setSpoken] = useState('');
+  const askedRef = useRef(false);
+  const firstPortRef = useRef<HTMLButtonElement>(null);
+
+  // The keyboard starts on the main way in, without dragging a short screen down to it.
+  useEffect(() => {
+    firstPortRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const storyRef = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const spineRef = useRef<HTMLDivElement>(null);
+  const stepRefs = useRef<(HTMLElement | null)[]>([]);
+  const templatesRef = useRef<HTMLElement>(null);
+  const sceneRef = useRef<SiteSceneHandle>(null);
+  /** The free part of the drawing sheet: the model moves into it at the last stop. */
+  const sheetAreaRef = useRef<HTMLDivElement>(null);
+  /** The scroll story position, 0 (hero) to 3; the scene reads it every frame. */
+  const stageRef = useRef(0);
+
+  const motion = useHomeMotion();
+  const { scrollToEl } = useSmoothScroll(rootRef, pageRef, motion !== 'off');
 
   const actions = useMemo<LaunchAction[]>(() => {
     const list: LaunchAction[] = [
       {
         id: 'network',
         label: 'Network Designer',
-        hint: 'Draw & validate topologies',
+        hint: 'Draw and check a network',
         icon: 'connect',
         run: () => onPick('network'),
       },
       {
         id: 'rack',
         label: 'Rack Designer',
-        hint: 'Build rack elevations',
+        hint: 'Lay out a rack',
         icon: 'rack',
         run: () => onPick('rack'),
       },
@@ -67,6 +172,17 @@ export function DesignerChooser({
         icon: 'open-file',
         run: () => onOpen(),
       });
+    if (onTemplate)
+      for (const t of TEMPLATES) {
+        if (t.key === 'blank') continue;
+        list.push({
+          id: `template-${t.key}`,
+          label: t.name,
+          hint: 'Template',
+          icon: 'new-file',
+          run: () => onTemplate(t.key),
+        });
+      }
     if (onToggleTheme)
       list.push({
         id: 'theme',
@@ -76,39 +192,125 @@ export function DesignerChooser({
         run: () => onToggleTheme(),
       });
     return list;
-  }, [onPick, onOpen, onToggleTheme, theme]);
+  }, [onPick, onOpen, onTemplate, onToggleTheme, theme]);
 
-  // ⌘K / Ctrl+K opens the quick-launch from the Deck too.
+  // ⌘K / Ctrl+K opens quick launch here, as it does in the editor.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setLaunchOpen((v) => !v);
+        if (!reelOpen) setLaunchOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [reelOpen]);
+
+  // Scroll story: turn the scroll position into the scene's stage and the cable's
+  // progress. Written straight to the DOM, so scrolling never re-renders React.
+  useEffect(() => {
+    const root = rootRef.current;
+    const story = storyRef.current;
+    if (!root || !story) return;
+    let anchors: number[] = [];
+
+    const middle = (el: HTMLElement | null, rootTop: number): number | null => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return r.top - rootTop + root.scrollTop + r.height / 2;
+    };
+
+    const apply = () => {
+      const y = root.scrollTop + root.clientHeight / 2;
+      const stage = stageAt(y, anchors);
+      stageRef.current = stage;
+      root.style.setProperty('--stage', stage.toFixed(3));
+      root.style.setProperty('--story', storyProgress(y, anchors).toFixed(4));
+      root.dataset.stage = String(Math.round(stage));
+      root.dataset.scrolled = root.scrollTop > 4 ? 'true' : 'false';
+    };
+
+    const measure = () => {
+      const rootTop = root.getBoundingClientRect().top;
+      const mids = [heroRef.current, ...stepRefs.current].map((el) =>
+        middle(el, rootTop),
+      );
+      anchors = mids.filter((n): n is number => n !== null);
+      // The cable runs from the hero's node to the last step's node.
+      const spine = spineRef.current;
+      const first = anchors[0];
+      const last = anchors[anchors.length - 1];
+      if (spine && first !== undefined && last !== undefined) {
+        const storyTop = story.getBoundingClientRect().top - rootTop + root.scrollTop;
+        spine.style.top = `${first - storyTop}px`;
+        spine.style.height = `${Math.max(0, last - first)}px`;
+      }
+      apply();
+    };
+
+    measure();
+    root.addEventListener('scroll', apply, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(story);
+    ro.observe(root);
+    return () => {
+      root.removeEventListener('scroll', apply);
+      ro.disconnect();
+    };
   }, []);
 
-  return (
-    <div className={styles.root} role="dialog" aria-label="Choose a designer">
-      <DeckBackground className={styles.bg} />
-      <div className={styles.gridOverlay} aria-hidden="true" />
-      <div className={styles.vignette} aria-hidden="true" />
+  const onStatus = useCallback((s: SiteSceneStatus) => setStatus(s), []);
+  const failed = status?.failedLink ?? null;
+  const cutCable = () => {
+    askedRef.current = true;
+    sceneRef.current?.failNext();
+  };
+  const repair = () => {
+    if (!failed) return;
+    askedRef.current = true;
+    sceneRef.current?.heal();
+  };
 
-      <div className={styles.stage}>
-        <header className={styles.topline} style={{ animationDelay: '40ms' }}>
-          <NexMapLogo size={34} />
-          <div className={styles.toplineRight}>
-            <span className={styles.chip}>
-              <span className={styles.dot} /> 100% LOCAL
+  const cutOff = status?.cutOff ?? [];
+  const statusLine = !status
+    ? ''
+    : status.failedLink
+      ? cutOff.length > 0
+        ? `${status.failedLabel ?? 'A link'} is cut. ${cutOff.length} of ${status.total} devices lose their way out: ${cutOff.join(', ')}.`
+        : `${status.failedLabel ?? 'A link'} is cut. Nothing goes dark: there is a second path.`
+      : `Every cable is up. All ${status.total} devices can reach the internet.`;
+
+  useEffect(() => {
+    if (!askedRef.current) return;
+    askedRef.current = false;
+    setSpoken(statusLine);
+  }, [statusLine]);
+
+  return (
+    <div
+      ref={rootRef}
+      className={styles.root}
+      role="dialog"
+      aria-label="Choose a designer"
+      data-stage="0"
+      data-motion-level={motion}
+    >
+      <div ref={pageRef} className={styles.page}>
+        <header className={styles.topbar}>
+          <NexMapLogo size={30} />
+          <div className={styles.topbarRight}>
+            <span className={styles.localChip}>
+              <span className={styles.localDot} aria-hidden="true" />
+              Runs on this device
             </span>
-            <span className={styles.chipMono}>v{APP_VERSION}</span>
+            <span className={styles.version}>v{APP_VERSION}</span>
             {onToggleTheme && (
               <button
                 className={styles.iconBtn}
                 onClick={onToggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                aria-label={
+                  theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+                }
                 title="Toggle theme"
               >
                 <NexIcon name="theme" />
@@ -117,251 +319,334 @@ export function DesignerChooser({
           </div>
         </header>
 
-        <div className={styles.hero}>
-          <div className={styles.eyebrow} style={{ animationDelay: '120ms' }}>
-            NETWORK &amp; RACK DESIGN STUDIO
+        <main>
+          <div ref={storyRef} className={styles.story}>
+            {/* The cable: it runs down the story and the signal follows the scroll. */}
+            <div ref={spineRef} className={styles.spine} aria-hidden="true">
+              <span className={styles.spineFill} />
+              <span className={styles.spineSignal} />
+            </div>
+
+            <div className={styles.sceneCol}>
+              <Suspense fallback={null}>
+                <SiteScene
+                  ref={sceneRef}
+                  stageRef={stageRef}
+                  className={styles.scene}
+                  docFrameRef={sheetAreaRef}
+                  onStatus={onStatus}
+                />
+              </Suspense>
+              <div className={styles.sheet} aria-hidden="true">
+                <div className={styles.sheetBox}>
+                  <div ref={sheetAreaRef} className={styles.sheetArea} />
+                  <div className={styles.sheetFrame} />
+                  <dl className={styles.titleBlock}>
+                    <div className={styles.tbWide}>
+                      <dt>Project</dt>
+                      <dd>Small office, ground floor</dd>
+                    </div>
+                    <div>
+                      <dt>Drawn by</dt>
+                      <dd>You</dd>
+                    </div>
+                    <div>
+                      <dt>Checked by</dt>
+                      <dd>NexMap</dd>
+                    </div>
+                    <div>
+                      <dt>Sheet</dt>
+                      <dd>1 of 1</dd>
+                    </div>
+                    <div>
+                      <dt>Kept on</dt>
+                      <dd>This device</dd>
+                    </div>
+                    <div>
+                      <dt>Rev</dt>
+                      <dd>v{APP_VERSION}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+              <p className={styles.figCaption} aria-hidden="true">
+                <span data-fig="0">Fig. 1 — the room</span>
+                <span data-fig="1">Fig. 2 — the map</span>
+                <span data-fig="2">Fig. 3 — the test</span>
+                <span data-fig="3">Fig. 4 — the paperwork</span>
+              </p>
+              <p className={styles.tryIt} aria-hidden="true">
+                <Pen mark={PEN_MARKS.arrow} className={styles.tryItArrow} />
+                Click a cable to cut it
+              </p>
+            </div>
+
+            <section ref={heroRef} className={styles.hero} aria-labelledby="home-title">
+              <p className={`${styles.eyebrow} ${styles.reveal}`}>
+                Sheet 01 · Network &amp; rack design
+              </p>
+              <h1
+                id="home-title"
+                className={`${styles.headline} ${styles.reveal}`}
+                style={{ animationDelay: '60ms' }}
+              >
+                Draw the network{' '}
+                <span className={styles.penWord}>
+                  before
+                  <Pen mark={PEN_MARKS.underline} className={styles.penUnderline} />
+                </span>{' '}
+                you build it.
+              </h1>
+              <p
+                className={`${styles.sub} ${styles.reveal}`}
+                style={{ animationDelay: '120ms' }}
+              >
+                NexMap is a drawing board for networks and racks. It checks your work as
+                you draw, shows what goes dark when a cable fails, and writes the
+                documentation. Everything stays on this device.
+              </p>
+
+              <div
+                className={`${styles.ports} ${styles.reveal}`}
+                style={{ animationDelay: '180ms' }}
+              >
+                <button
+                  className={styles.port}
+                  ref={firstPortRef}
+                  onClick={() => onPick('network')}
+                >
+                  <span className={styles.portSilk} aria-hidden="true">
+                    Port 1 · Topology
+                  </span>
+                  <Jack />
+                  <span className={styles.portTitle}>Network Designer</span>
+                  <span className={styles.portDesc}>
+                    Draw a network and check it as you go
+                  </span>
+                  <span className={styles.portGo} aria-hidden="true">
+                    <NexIcon name="arrow-up" />
+                  </span>
+                </button>
+                <button className={styles.port} onClick={() => onPick('rack')}>
+                  <span className={styles.portSilk} aria-hidden="true">
+                    Port 2 · Elevation
+                  </span>
+                  <Jack />
+                  <span className={styles.portTitle}>Rack Designer</span>
+                  <span className={styles.portDesc}>Lay out a rack, unit by unit</span>
+                  <span className={styles.portGo} aria-hidden="true">
+                    <NexIcon name="arrow-up" />
+                  </span>
+                </button>
+              </div>
+
+              <div
+                className={`${styles.minor} ${styles.reveal}`}
+                style={{ animationDelay: '240ms' }}
+              >
+                {onOpen && (
+                  <button className={styles.minorBtn} onClick={onOpen}>
+                    <NexIcon name="open-file" />
+                    Open a .nexmap file
+                  </button>
+                )}
+                {onTemplate && (
+                  <button
+                    className={styles.minorBtn}
+                    onClick={() => scrollToEl(templatesRef.current, -56)}
+                  >
+                    <NexIcon name="new-file" />
+                    Start from a template
+                  </button>
+                )}
+                <button
+                  className={styles.minorBtn}
+                  onClick={() => setLaunchOpen(true)}
+                  aria-haspopup="dialog"
+                >
+                  <NexIcon name="search" />
+                  Search
+                  <kbd className={styles.kbd} aria-hidden="true">
+                    {IS_MAC ? '⌘K' : 'Ctrl K'}
+                  </kbd>
+                </button>
+              </div>
+
+              <button
+                className={`${styles.scrollCue} ${styles.reveal}`}
+                style={{ animationDelay: '320ms' }}
+                onClick={() => scrollToEl(stepRefs.current[0] ?? null, -56)}
+              >
+                <NexIcon name="arrow-down" />
+                See how it works
+              </button>
+            </section>
+
+            {STEPS.map((step, i) => (
+              <section
+                key={step.tag}
+                ref={(el) => {
+                  stepRefs.current[i] = el;
+                }}
+                className={styles.step}
+                data-step={i + 1}
+                aria-labelledby={`home-step-${i + 1}`}
+              >
+                <p className={styles.stepTag}>
+                  <span className={styles.stepNo}>0{i + 1}</span>
+                  {step.tag}
+                </p>
+                <h2 id={`home-step-${i + 1}`} className={styles.stepTitle}>
+                  {step.title}
+                </h2>
+                <p className={styles.stepBody}>{step.body}</p>
+
+                {i === 1 && (
+                  <div className={styles.test}>
+                    <div className={styles.testBtns}>
+                      <button
+                        className={styles.testBtn}
+                        onClick={cutCable}
+                      >
+                        Cut another cable
+                      </button>
+                      <button
+                        className={styles.testBtn}
+                        onClick={repair}
+                        aria-disabled={!failed}
+                      >
+                        Repair it
+                      </button>
+                    </div>
+                    <p className={styles.testStatus} data-dark={cutOff.length > 0}>
+                      {cutOff.length > 0 && (
+                        <Pen mark={PEN_MARKS.cross} className={styles.testMark} />
+                      )}
+                      {status && cutOff.length === 0 && (
+                        <Pen mark={PEN_MARKS.tick} className={styles.testMarkOk} />
+                      )}
+                      <span data-testid="test-result">{statusLine}</span>
+                    </p>
+                    <p className={styles.srOnly} role="status">
+                      {spoken}
+                    </p>
+                  </div>
+                )}
+
+                {i === 2 && (
+                  <ul className={styles.outputs}>
+                    <li>PDF</li>
+                    <li>SVG · PNG</li>
+                    <li>HTML · Markdown</li>
+                    <li>CSV</li>
+                    <li>.nexmap</li>
+                  </ul>
+                )}
+              </section>
+            ))}
           </div>
-          <h1 className={styles.headline} style={{ animationDelay: '180ms' }}>
-            Design infrastructure that
-            <br />
-            <span className={styles.grad}>validates itself.</span>
-          </h1>
-          <p className={styles.sub} style={{ animationDelay: '260ms' }}>
-            A local-first studio for network topologies and rack elevations. No login,
-            no cloud — every byte stays on your machine.
-          </p>
 
-          <button
-            className={styles.commandBar}
-            style={{ animationDelay: '320ms' }}
-            onClick={() => setLaunchOpen(true)}
-            aria-haspopup="dialog"
-          >
-            <NexIcon name="search" />
-            <span className={styles.commandBarText}>
-              Jump in — search designers, files &amp; actions
-            </span>
-            <kbd className={styles.kbd}>⌘K</kbd>
-          </button>
-
-          <button
-            className={styles.reelLink}
-            style={{ animationDelay: '360ms' }}
-            onClick={() => setReelOpen(true)}
-          >
-            <span className={styles.reelDot} aria-hidden="true" />
-            See NexMap in motion
-          </button>
-        </div>
-
-        <div className={styles.tiles}>
-          <button
-            className={`${styles.tile} ${styles.tileNet}`}
-            onClick={() => onPick('network')}
-            style={{ animationDelay: '380ms' }}
-            autoFocus
-          >
-            <div className={styles.tileGlow} aria-hidden="true" />
-            <div className={styles.tileArt}>
-              <NetworkArt className={styles.artSvg} />
-            </div>
-            <div className={styles.tileBody}>
-              <div className={styles.tileKicker}>
-                <span className={`${styles.tileIcon} ${styles.net}`}>
-                  <NexIcon name="connect" />
-                </span>
-                <span className={styles.tileTag}>TOPOLOGY</span>
-              </div>
-              <h3 className={styles.tileTitle}>Network Designer</h3>
-              <p className={styles.tileDesc}>
-                Routers, switches, firewalls &amp; cloud. Connect devices, label links,
-                validate live, and flip to isometric 3D.
+          {onTemplate && (
+            <section
+              ref={templatesRef}
+              className={styles.templates}
+              aria-labelledby="home-templates"
+            >
+              <p className={styles.stepTag}>
+                <span className={styles.stepNo}>04</span>
+                Or skip the blank page
               </p>
-              <span className={styles.tileGo}>
-                Start designing a network <NexIcon name="arrow-up" />
-              </span>
-            </div>
-          </button>
-
-          <button
-            className={`${styles.tile} ${styles.tileRack}`}
-            onClick={() => onPick('rack')}
-            style={{ animationDelay: '440ms' }}
-          >
-            <div className={styles.tileGlow} aria-hidden="true" />
-            <div className={styles.tileArt}>
-              <RackArt className={styles.artSvg} />
-            </div>
-            <div className={styles.tileBody}>
-              <div className={styles.tileKicker}>
-                <span className={`${styles.tileIcon} ${styles.rack}`}>
-                  <NexIcon name="rack" />
-                </span>
-                <span className={styles.tileTag}>ELEVATION</span>
-              </div>
-              <h3 className={styles.tileTitle}>Rack Designer</h3>
-              <p className={styles.tileDesc}>
-                Mount switches, servers, patch panels &amp; PDUs at any U, cable
-                port-to-port, and export a cable schedule.
-              </p>
-              <span className={styles.tileGo}>
-                Start designing a rack <NexIcon name="arrow-up" />
-              </span>
-            </div>
-          </button>
-        </div>
-
-        <footer className={styles.foot} style={{ animationDelay: '520ms' }}>
-          {onOpen ? (
-            <button className={styles.footOpen} onClick={onOpen}>
-              <NexIcon name="open-file" />
-              Open a .nexmap file
-            </button>
-          ) : (
-            <span />
+              <h2 id="home-templates" className={styles.stepTitle}>
+                Start from one that is already drawn.
+              </h2>
+              {TEMPLATE_SECTIONS.map((cat) => {
+                const items = TEMPLATES.filter((t) => t.category === cat);
+                if (items.length === 0) return null;
+                return (
+                  <div key={cat} className={styles.templateGroup}>
+                    <h3 className={styles.templateGroupTitle}>{CATEGORY_LABEL[cat]}</h3>
+                    <div className={styles.templateGrid}>
+                      {items.map((t) => (
+                        <button
+                          key={t.key}
+                          className={styles.template}
+                          onClick={() => onTemplate(t.key)}
+                        >
+                          <strong>{t.name}</strong>
+                          <span>{t.description}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
           )}
+
+          <section className={styles.local} aria-labelledby="home-local">
+            <div className={styles.localText}>
+              <p className={styles.stepTag}>
+                <span className={styles.stepNo}>05</span>
+                Read the label
+              </p>
+              <h2 id="home-local" className={styles.stepTitle}>
+                Nothing leaves this device.
+              </h2>
+              <p className={styles.stepBody}>
+                No sign-in, no server, no tracking. NexMap is a web page that keeps
+                working with the network cable unplugged, which seems right for a network
+                tool.
+              </p>
+              <button className={styles.reelBtn} onClick={() => setReelOpen(true)}>
+                <span className={styles.reelPlay} aria-hidden="true" />
+                See NexMap in motion
+              </button>
+            </div>
+            <dl className={styles.plate} aria-label="NexMap rating plate">
+              <div className={styles.plateHead}>
+                <dt>NexMap</dt>
+                <dd>Model v{APP_VERSION}</dd>
+              </div>
+              <div>
+                <dt>Account</dt>
+                <dd>None</dd>
+              </div>
+              <div>
+                <dt>Cloud</dt>
+                <dd>None</dd>
+              </div>
+              <div>
+                <dt>Uploads</dt>
+                <dd>None</dd>
+              </div>
+              <div>
+                <dt>Works offline</dt>
+                <dd>Yes</dd>
+              </div>
+              <div>
+                <dt>Your files</dt>
+                <dd>On this device</dd>
+              </div>
+            </dl>
+          </section>
+        </main>
+
+        <footer className={styles.foot}>
+          <NexMapLogo size={22} />
           <span className={styles.footNote}>
             <NexIcon name="save" /> Your data never leaves this device
           </span>
+          <button className={styles.minorBtn} onClick={() => scrollToEl(pageRef.current)}>
+            <NexIcon name="arrow-up" />
+            Back to the top
+          </button>
         </footer>
       </div>
 
       {launchOpen && (
         <DeckLauncher actions={actions} onClose={() => setLaunchOpen(false)} />
       )}
-
       {reelOpen && <ReelLightbox onClose={() => setReelOpen(false)} />}
-    </div>
-  );
-}
-
-/** Lightbox playing the bundled motion reel. Esc / backdrop / button closes. */
-function ReelLightbox({ onClose }: { onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div className={styles.reelScrim} role="dialog" aria-label="NexMap motion reel" onClick={onClose}>
-      <div className={styles.reelStage} onClick={(e) => e.stopPropagation()}>
-        <VideoReel />
-        <button className={styles.reelClose} onClick={onClose} aria-label="Close reel">
-          <NexIcon name="close" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Command-first quick-launch for the Deck — fuzzy filter, arrow-key nav, Enter to run. */
-function DeckLauncher({
-  actions,
-  onClose,
-}: {
-  actions: LaunchAction[];
-  onClose: () => void;
-}) {
-  const [q, setQ] = useState('');
-  const [sel, setSel] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return actions;
-    return actions.filter((a) => {
-      const hay = (a.label + ' ' + a.hint).toLowerCase();
-      let i = 0;
-      for (const ch of needle) {
-        i = hay.indexOf(ch, i);
-        if (i === -1) return false;
-        i++;
-      }
-      return true;
-    });
-  }, [q, actions]);
-
-  useEffect(() => {
-    if (sel >= filtered.length) setSel(Math.max(0, filtered.length - 1));
-  }, [filtered, sel]);
-
-  function run(a: LaunchAction | undefined) {
-    if (!a) return;
-    onClose();
-    a.run();
-  }
-
-  return (
-    <div
-      className={styles.launchScrim}
-      role="dialog"
-      aria-label="Quick launch"
-      onClick={onClose}
-    >
-      <div
-        className={styles.launchPanel}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            onClose();
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setSel((s) => Math.min(filtered.length - 1, s + 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSel((s) => Math.max(0, s - 1));
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            run(filtered[sel]);
-          }
-        }}
-      >
-        <div className={styles.launchInputRow}>
-          <NexIcon name="search" />
-          <input
-            ref={inputRef}
-            className={styles.launchInput}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setSel(0);
-            }}
-            placeholder="Where to?  Try “network”, “rack”, “open”…"
-            aria-label="Quick launch search"
-          />
-          <kbd className={styles.kbd}>ESC</kbd>
-        </div>
-        <ul className={styles.launchList} role="listbox" aria-label="Destinations">
-          {filtered.length === 0 && <li className={styles.launchEmpty}>Nothing matches.</li>}
-          {filtered.map((a, i) => (
-            <li key={a.id}>
-              <button
-                className={`${styles.launchItem} ${i === sel ? styles.launchItemActive : ''}`}
-                onClick={() => run(a)}
-                onMouseEnter={() => setSel(i)}
-                role="option"
-                aria-selected={i === sel}
-              >
-                <span className={styles.launchItemIcon}>
-                  <NexIcon name={a.icon} />
-                </span>
-                <span className={styles.launchItemLabel}>{a.label}</span>
-                <span className={styles.launchItemHint}>{a.hint}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
     </div>
   );
 }
