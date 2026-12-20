@@ -122,9 +122,20 @@ and export an installation packet for whoever does the work.
 ### Bring your data in, take results out
 
 - **Import** spreadsheets (CSV), diagrams from draw.io and GraphML, network
-  scans (Nmap) and NetBox exports.
+  scans (Nmap) and NetBox exports. Or paste what your switches print for
+  `show cdp neighbors` or `show lldp neighbors` and NexMap draws the links.
 - **Export** a picture (PNG, JPG, SVG), a PDF, an interactive web page, device
   and cable lists (CSV), or a complete ZIP handoff package.
+- **Document it in one click**: an as-built document with the diagram,
+  inventory, IP plan, port maps and risks, as a printable page or Markdown.
+- **Compare two versions** of a design and get a change log.
+
+### Test it before you build it
+
+Ask **"can this PC reach that server?"** and NexMap walks the path hop by hop,
+checking subnets, gateways and VLANs along the way, and tells you in plain
+words what would stop it. Plan your addresses with the built-in **subnet
+calculator**, which fits networks of different sizes into one range for you.
 
 ## Your data stays yours
 

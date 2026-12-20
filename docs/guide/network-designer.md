@@ -120,10 +120,12 @@ Tabs along the bottom, each with a count:
 | **Validation** | Problems NexMap found, worst first: [Checking your design](checking-your-design.md) |
 | **Health** | How resilient the design is, and redundancy between two devices |
 | **Rules** | Promises your design keeps, like "no single point of failure" |
+| **Path check** | Whether one device can reach another, hop by hop: [Path check](checking-your-design.md#path-check-can-a-reach-b) |
 
 Click a row in **Inventory** or **Links** to find that item on the canvas.
 **IP Plan**, **VLANs** and **Racks** are edited right in the table: click a
-cell to change it, and use the **Add** button below to add a row.
+cell to change it, and use the **Add** button below to add a row. The **IP Plan** tab
+also opens the [subnet calculator](checking-your-design.md#subnet-calculator).
 
 ## 7 · The status bar
 
