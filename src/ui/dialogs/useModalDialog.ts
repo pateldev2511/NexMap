@@ -18,8 +18,18 @@ import { keyboardRouter } from '@/input/router';
  * be answered (Escape then does nothing).
  */
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// tabindex="-1" takes an element out of the Tab order whatever it is (a listbox's
+// option buttons, say), so it must never count as the trap's first or last stop.
+const FOCUSABLE = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]',
+]
+  .map((sel) => `${sel}:not([tabindex="-1"])`)
+  .join(', ');
 
 interface OpenModal {
   token: symbol;

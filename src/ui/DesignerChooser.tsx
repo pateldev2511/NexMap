@@ -141,7 +141,7 @@ export function DesignerChooser({
   const sceneRef = useRef<SiteSceneHandle>(null);
   /** The free part of the drawing sheet: the model moves into it at the last stop. */
   const sheetAreaRef = useRef<HTMLDivElement>(null);
-  /** The scroll story position, 0 (hero) to 3; the scene reads it every frame. */
+  /** The scroll story position, 0 (hero) to 3; the scene reads it on every frame it draws. */
   const stageRef = useRef(0);
 
   const motion = useHomeMotion();
@@ -224,6 +224,9 @@ export function DesignerChooser({
       const y = root.scrollTop + root.clientHeight / 2;
       const stage = stageAt(y, anchors);
       stageRef.current = stage;
+      // The scene draws on demand: a stage that moved without a scroll (a relayout)
+      // would otherwise wait for the next one.
+      sceneRef.current?.wake();
       root.style.setProperty('--stage', stage.toFixed(3));
       root.style.setProperty('--story', storyProgress(y, anchors).toFixed(4));
       root.dataset.stage = String(Math.round(stage));

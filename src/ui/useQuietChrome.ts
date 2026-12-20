@@ -35,12 +35,25 @@ export function useQuietChrome(): void {
       }, QUIET_DELAY_MS);
     };
 
+    let lastTarget: EventTarget | null = null;
+    let lastOverChrome = false;
     const onMove = (e: PointerEvent) => {
       const t = e.target as Element | null;
+      // Same element as the last move: the two closest() answers can't have
+      // changed. Chrome still needs the idle clock restarted, which is cheap.
+      if (t === lastTarget) {
+        if (lastOverChrome) {
+          write('quiet', false);
+          arm();
+        }
+        return;
+      }
+      lastTarget = t;
       write('canvasHover', !!t?.closest?.('[data-canvas-surface]'));
       // Activity over chrome wakes it and restarts the idle clock; working
       // on the canvas lets chrome keep quieting — that is the point.
-      if (t?.closest?.('[data-demote], [data-canvas-chrome]')) {
+      lastOverChrome = !!t?.closest?.('[data-demote], [data-canvas-chrome]');
+      if (lastOverChrome) {
         write('quiet', false);
         arm();
       }

@@ -187,6 +187,26 @@ export function RackDesigner() {
   // are hidden by CSS, never unmounted, so scroll/zoom/search/inspector tab survive.
   const [pane, setPane] = useState<RackPane>('rack');
   const paneFocusPending = useRef(false);
+  // Flash timers are tracked so a new flash restarts the clock and none outlive the component.
+  const rejectTimer = useRef<number | null>(null);
+  const rowRejectTimer = useRef<number | null>(null);
+  const hintTimer = useRef<number | null>(null);
+  const clearTimer = (ref: { current: number | null }) => {
+    if (ref.current != null) window.clearTimeout(ref.current);
+    ref.current = null;
+  };
+  useEffect(
+    () => () => {
+      clearTimer(rejectTimer);
+      clearTimer(rowRejectTimer);
+      clearTimer(hintTimer);
+    },
+    [],
+  );
+  const expireReject = () => {
+    clearTimer(rejectTimer);
+    rejectTimer.current = window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
+  };
   const libRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const sideRef = useRef<HTMLDivElement>(null);
@@ -393,7 +413,8 @@ export function RackDesigner() {
     const onHint = () => {
       setWheelHint(RACK_WHEEL_HINT_TEXT);
       announce(RACK_WHEEL_HINT_TEXT); // live region: role=status mounted WITH text is often silent to SRs
-      window.setTimeout(() => setWheelHint(null), WHEEL_HINT_MS);
+      clearTimer(hintTimer);
+      hintTimer.current = window.setTimeout(() => setWheelHint(null), WHEEL_HINT_MS);
     };
     window.addEventListener(RACK_WHEEL_HINT_EVENT, onHint);
     return () => window.removeEventListener(RACK_WHEEL_HINT_EVENT, onHint);
@@ -470,7 +491,7 @@ export function RackDesigner() {
           : nearestFreeU(rack, occ, span, slot.ru, side, useBay, depth),
       });
       announce(`Placement rejected: ${rejectReason(fit, mount)}`);
-      window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
+      expireReject();
       return;
     }
     setReject(null);
@@ -535,7 +556,7 @@ export function RackDesigner() {
         pulseU: nearestFreeU(rack, others, slot.ruSpan, ru, slot.side, slot.bay, slot.depth, undefined, slot.mount, slot.depthMm),
       });
       announce(`Move rejected: ${rejectReason(fit, slot.mount)}`);
-      window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
+      expireReject();
     }
   }
 
@@ -753,8 +774,9 @@ export function RackDesigner() {
       announce(`Move rejected: ${reason}`);
       setReject({ u: wanted, span: sl.ruSpan, reason, pulseU: null });
       setRowReject(reason);
-      window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
-      window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
+      expireReject();
+      clearTimer(rowRejectTimer);
+      rowRejectTimer.current = window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
     };
     if (u == null) { showReject(`No room in ${target.name}`); return false; }
     const fit = s().placeInRack(deviceId, targetRackId, { ...sl, ru: u, ...(railSpot ? { bay: railSpot.bay } : {}) });

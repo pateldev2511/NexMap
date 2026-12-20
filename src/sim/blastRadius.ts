@@ -24,6 +24,13 @@ export interface BlastOptions {
    * remain, the egress set is used as if no target were given.
    */
   targets?: readonly string[];
+  /**
+   * A `prepareBlastGraph(devices, links)` built earlier for these SAME arrays, so
+   * repeated calls on one graph (every hover, the HUD and the scene) skip the
+   * adjacency build and egress selection. Ignored unless both arrays are the exact
+   * ones it was prepared from, so a stale graph can never change a result.
+   */
+  graph?: BlastGraph;
 }
 
 export interface BlastResult {
@@ -112,11 +119,16 @@ function buildAdjacency(
  * node — `.has(id)` doubles as the reachable set, and the layers let us tell which
  * edges lie on a shortest path toward egress.
  */
-function bfsLayers(adj: Map<string, Set<string>>, sources: Iterable<string>): Map<string, number> {
+function bfsLayers(
+  adj: Map<string, Set<string>>,
+  sources: Iterable<string>,
+  /** Nodes treated as absent from `adj` (never a source, never entered). */
+  blocked: ReadonlySet<string> = NONE,
+): Map<string, number> {
   const dist = new Map<string, number>();
   let frontier: string[] = [];
   for (const s of sources) {
-    if (adj.has(s) && !dist.has(s)) {
+    if (adj.has(s) && !blocked.has(s) && !dist.has(s)) {
       dist.set(s, 0);
       frontier.push(s);
     }
@@ -127,7 +139,7 @@ function bfsLayers(adj: Map<string, Set<string>>, sources: Iterable<string>): Ma
     const next: string[] = [];
     for (const u of frontier) {
       for (const v of adj.get(u) ?? []) {
-        if (!dist.has(v)) {
+        if (!dist.has(v) && !blocked.has(v)) {
           dist.set(v, depth);
           next.push(v);
         }
@@ -186,8 +198,33 @@ export function egressNodes(
 }
 
 /** A single representative egress for display ("rerouted via core-b" etc.). */
-export function networkAnchor(devices: Device[], links: Link[]): string | null {
-  return egressNodes(devices, links)[0] ?? null;
+export function networkAnchor(devices: Device[], links: Link[], graph?: BlastGraph): string | null {
+  return graphFor(devices, links, graph).egress[0] ?? null;
+}
+
+/**
+ * The parts of a blast computation that depend only on the drawn graph, not on what
+ * failed: the intact adjacency and the default egress set. Build once per graph
+ * (e.g. `useMemo` on the devices/links arrays) and pass as `opts.graph`. Treat it as
+ * read-only; it is tied to the exact arrays it was built from.
+ */
+export interface BlastGraph {
+  readonly devices: Device[];
+  readonly links: Link[];
+  readonly adj: Adjacency;
+  readonly egress: readonly string[];
+}
+
+export function prepareBlastGraph(devices: Device[], links: Link[]): BlastGraph {
+  const adj = baseAdjacency(devices, links);
+  return { devices, links, adj, egress: egressNodes(devices, links, adj) };
+}
+
+/** The supplied graph when it was prepared from these exact arrays, else a fresh one. */
+function graphFor(devices: Device[], links: Link[], graph?: BlastGraph): BlastGraph {
+  return graph && graph.devices === devices && graph.links === links
+    ? graph
+    : prepareBlastGraph(devices, links);
 }
 
 /**
@@ -206,17 +243,17 @@ export function blastRadius(
   const failedSet = new Set(failed);
   const known = new Set(devices.map((d) => d.id));
   const chosen = (opts.targets ?? []).filter((id) => known.has(id));
-  // Two adjacency builds per call, no more (#80): the intact graph (shared with
-  // egress selection) and the graph with the failed devices pulled (shared by the
-  // "after" BFS and the detour walk below).
-  const beforeAdj = baseAdjacency(devices, links);
-  const afterAdj = failedSet.size ? buildAdjacency(devices, links, failedSet) : beforeAdj;
-  const egress = chosen.length ? [...new Set(chosen)] : egressNodes(devices, links, beforeAdj);
+  // At most one adjacency build per call, none with a prepared graph (#80). The
+  // "after" graph is the intact one with the failed devices treated as absent
+  // (`blocked`) rather than a second build: removing nodes keeps every surviving
+  // neighbour set in the same order, so BFS and the detour walk see the same graph.
+  const { adj, egress: baseEgress } = graphFor(devices, links, opts.graph);
+  const egress = chosen.length ? [...new Set(chosen)] : [...baseEgress];
   const anchor = egress[0] ?? null;
 
-  const distBefore = bfsLayers(beforeAdj, egress);
+  const distBefore = bfsLayers(adj, egress);
   const survivingEgress = egress.filter((id) => !failedSet.has(id));
-  const distAfter = bfsLayers(afterAdj, survivingEgress);
+  const distAfter = bfsLayers(adj, survivingEgress, failedSet);
 
   const isolated = new Set<string>();
   for (const id of distBefore.keys()) {
@@ -263,7 +300,8 @@ export function blastRadius(
     for (let guard = 0; (distAfter.get(cur) ?? 0) > 0 && guard <= devices.length; guard++) {
       const dc = distAfter.get(cur)!;
       let stepped = false;
-      for (const nb of afterAdj.get(cur) ?? []) {
+      for (const nb of adj.get(cur) ?? []) {
+        // A failed neighbour has no distAfter, so it never matches: same as afterAdj.
         if (distAfter.get(nb) === dc - 1) {
           const lid = pairLink.get(`${cur}|${nb}`);
           if (lid) rerouted.add(lid);
