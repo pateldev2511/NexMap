@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import type { Device, Link } from '@/model/types';
 import { center } from './connector';
-import { blastRadius, blastVerdict, isEgressType } from '@/sim/blastRadius';
+import { blastRadius, blastVerdict, isEgressType, prepareBlastGraph } from '@/sim/blastRadius';
 import { useProjectStore } from '@/store/projectStore';
 import styles from './Canvas.module.css';
 
@@ -68,9 +68,11 @@ interface SceneProps {
 function FlowSceneOverlayImpl({ devices, links, failed, scale, onDevicePointerDown }: SceneProps) {
   const [hover, setHover] = useState<string | null>(null);
   const targets = useFlowTargets(devices);
+  // The failure-independent half of the blast math, built once per graph (#80).
+  const graph = useMemo(() => prepareBlastGraph(devices, links), [devices, links]);
   const result = useMemo(
-    () => blastRadius(devices, links, failed, { targets }),
-    [devices, links, failed, targets],
+    () => blastRadius(devices, links, failed, { targets, graph }),
+    [devices, links, failed, targets, graph],
   );
   const byId = useMemo(() => new Map(devices.map((d) => [d.id, d])), [devices]);
   const dist = useMemo(() => waveDistances(devices, links, failed), [devices, links, failed]);
@@ -78,13 +80,23 @@ function FlowSceneOverlayImpl({ devices, links, failed, scale, onDevicePointerDo
   const destinations = useMemo(() => new Set(result.destinations), [result.destinations]);
 
   // Intent telegraph: the EXTRA devices that would drop if you also pulled `hover`.
+  // Cached per hovered node until the graph, the failed set or the destination
+  // changes (a new `result`), so sweeping the pointer back and forth costs one blast
+  // per device, not one per enter (#80).
+  const previewCache = useMemo(() => {
+    void result; // a fresh cache for every new blast result
+    return new Map<string, Set<string>>();
+  }, [result]);
   const preview = useMemo(() => {
     if (!hover || failedSet.has(hover)) return new Set<string>();
-    const next = blastRadius(devices, links, [...failed, hover], { targets }).isolated;
+    const cached = previewCache.get(hover);
+    if (cached) return cached;
+    const next = blastRadius(devices, links, [...failed, hover], { targets, graph }).isolated;
     const extra = new Set<string>([hover]);
     for (const id of next) if (!result.isolated.has(id) && !failedSet.has(id)) extra.add(id);
+    previewCache.set(hover, extra);
     return extra;
-  }, [hover, devices, links, failed, failedSet, result.isolated, targets]);
+  }, [hover, devices, links, failed, failedSet, result.isolated, targets, graph, previewCache]);
 
   const sw = (n: number) => n / scale; // screen-constant stroke regardless of zoom
   const delay = (id: string) => `${(dist.get(id) ?? 0) * 70}ms`;
@@ -209,16 +221,16 @@ interface HudProps {
 export function FlowHud({ devices, links, failed, onExit, onReset }: HudProps) {
   const targets = useFlowTargets(devices);
   const setTarget = useProjectStore((s) => s.setFlowTarget);
+  const graph = useMemo(() => prepareBlastGraph(devices, links), [devices, links]);
   const result = useMemo(
-    () => blastRadius(devices, links, failed, { targets }),
-    [devices, links, failed, targets],
+    () => blastRadius(devices, links, failed, { targets, graph }),
+    [devices, links, failed, targets, graph],
   );
 
   const byId = useMemo(() => new Map(devices.map((d) => [d.id, d])), [devices]);
-  const { verdict, tone, counts, destination } = blastVerdict(
-    result,
-    (id) => byId.get(id)?.name || 'Unnamed',
-    !!targets,
+  const { verdict, tone, counts, destination } = useMemo(
+    () => blastVerdict(result, (id) => byId.get(id)?.name || 'Unnamed', !!targets),
+    [result, byId, targets],
   );
 
   // Destinations worth asking about: exits (ISP, gateways, routers…) first, then any
