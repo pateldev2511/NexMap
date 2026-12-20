@@ -178,6 +178,37 @@ test.describe('drafts (#20, #53)', () => {
     await expect(title(page)).toHaveValue('Last edit');
   });
 
+  test('a template picked on the home screen does not cover a draft waiting to be recovered', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Network Designer/ }).click();
+    await page.getByRole('button', { name: /Blank project/ }).click();
+    await page.evaluate(() =>
+      (window as unknown as { __nexmap: { getState(): { addText(x: number, y: number): string } } }).__nexmap
+        .getState()
+        .addText(240, 200),
+    );
+    await autosaved(page);
+    // The draft survives but the remembered designer does not: the home screen shows.
+    await page.evaluate(() => localStorage.removeItem('nexmap.mode'));
+    await page.reload();
+    await page.getByRole('button', { name: /Start from a template/ }).click();
+    await page.getByRole('button', { name: /Branch office/ }).click();
+    await expect(page.getByText('Recover your work?')).toBeVisible();
+    await page.getByRole('button', { name: 'Recover', exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __nexmap: { getState(): { devicesAll(): unknown[] } } }).__nexmap
+              .getState()
+              .devicesAll().length,
+        ),
+      )
+      .toBe(0);
+  });
+
   test('an annotation-only network draft is offered for recovery', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Network Designer/ }).click();
@@ -282,7 +313,7 @@ test.describe('launch-screen open (#23)', () => {
   test('fallback input works from the quick launcher; a rack-only file opens in the Rack designer', async ({ page }) => {
     await fakeFs(page, { save: false, open: null });
     await page.goto('/');
-    await page.getByRole('button', { name: /Jump in/ }).click();
+    await page.getByRole('button', { name: /^Search/ }).click();
     await page.getByLabel('Quick launch search').fill('open');
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('option', { name: /Open a \.nexmap file/ }).click();

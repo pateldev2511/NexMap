@@ -1,0 +1,156 @@
+/* Quick launch (⌘K) and the motion-reel lightbox on the home screen. */
+.kbd {
+  font-family: var(--font-mono-pre);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-bg-2);
+  color: var(--chrome-fg-muted);
+}
+.launchScrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 16vh;
+  background: color-mix(in srgb, var(--canvas-bg) 55%, transparent);
+  backdrop-filter: blur(6px);
+  animation: nx-fade var(--dur-2) var(--ease-out) both;
+}
+.launchPanel {
+  width: min(560px, 92vw);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--chrome-border-strong);
+  background: color-mix(in srgb, var(--chrome-bg) 92%, transparent);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  animation: nx-pop var(--dur-3) var(--ease-spring) both;
+}
+.launchInputRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+.launchInputRow svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  flex: none;
+}
+.launchInput {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--chrome-fg);
+  font: inherit;
+  font-size: 15px;
+}
+.launchInput::placeholder {
+  color: var(--chrome-fg-subtle);
+}
+.launchList {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: 46vh;
+  overflow: auto;
+}
+.launchEmpty {
+  padding: 18px;
+  text-align: center;
+  color: var(--chrome-fg-subtle);
+  font-size: 13px;
+}
+.launchItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--chrome-fg);
+  text-align: left;
+  transition: background var(--dur-1);
+}
+.launchItemActive {
+  background: var(--accent-soft);
+}
+.launchItemIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-sm);
+  background: var(--chrome-bg-2);
+  color: var(--accent);
+  flex: none;
+}
+.launchItemIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.launchItemLabel {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.launchItemHint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--chrome-fg-subtle);
+}
+
+.reelScrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-toast);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--canvas-bg) 72%, transparent);
+  backdrop-filter: blur(10px);
+  animation: nx-fade var(--dur-2) var(--ease-out) both;
+}
+.reelStage {
+  position: relative;
+  width: min(900px, 94vw);
+  animation: nx-pop var(--dur-3) var(--ease-spring) both;
+}
+.reelClose {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--chrome-border-strong);
+  background: var(--chrome-bg);
+  color: var(--chrome-fg);
+  box-shadow: var(--shadow-2);
+  transition: transform var(--dur-1), color var(--dur-1), border-color var(--dur-1);
+}
+.reelClose:hover {
+  transform: scale(1.08);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.reelClose svg {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 560px) {
+  .reelClose {
+    top: 8px;
+    right: 8px;
+  }
+}
