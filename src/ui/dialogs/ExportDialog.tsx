@@ -4,12 +4,14 @@ import {
   exportDiagramSvg,
   formatHasScope,
   runExport,
+  sceneNetworkDoc,
   type ExportFormat,
   type ExportOptions,
   type ExportScene,
 } from '@/io/export';
 import { RasterSizeError } from '@/io/export/raster';
 import { documentRules } from '@/io/export/rulesReport';
+import { networkDocToMarkdown, type DocSection } from '@/io/export/networkDoc';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -25,6 +27,8 @@ const FORMATS: { key: ExportFormat; label: string }[] = [
   { key: 'jpg', label: 'JPG' },
   { key: 'svg', label: 'SVG' },
   { key: 'html', label: 'HTML (viewer)' },
+  { key: 'doc-html', label: 'Documentation (HTML)' },
+  { key: 'doc-md', label: 'Documentation (Markdown)' },
   { key: 'pdf', label: 'PDF' },
   { key: 'zip', label: 'ZIP package' },
   { key: 'csv-inventory', label: 'CSV · Inventory' },
@@ -40,6 +44,13 @@ const PREVIEW_BASE = {
   orientation: 'landscape',
   fileName: '',
 } as const;
+
+/** Rows a section (and its subsections) lists, for the documentation outline. */
+function sectionRows(s: DocSection): number {
+  return (s.table?.rows.length ?? 0) + (s.subsections ?? []).reduce((n, c) => n + sectionRows(c), 0);
+}
+
+const MD_PREVIEW_LINES = 120;
 
 type Scope = 'all' | 'selection';
 type ExportMessage = { tone: 'success' | 'warning' | 'error'; text: string };
@@ -70,6 +81,9 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const isImage = format === 'png' || format === 'jpg' || format === 'svg';
   const supportsTransparent = format === 'png' || format === 'svg';
   const isCsv = format.startsWith('csv');
+  const isDoc = format === 'doc-html' || format === 'doc-md';
+  // doc-md has no diagram; doc-html embeds one, so it keeps the render options.
+  const hasDiagramOptions = !isCsv && format !== 'doc-md';
   const declaredRules = useProjectStore((s) => s.invariantsEnabled.size + s.customRules.length);
   const hasScope = formatHasScope(format);
   const effectiveScope: Scope = hasScope ? scope : 'all';
@@ -152,13 +166,25 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     }),
     [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern],
   );
+  // The as-built document, rebuilt only when the design or project name changes (the
+  // scene's identity), never for the filename or other option edits.
+  const networkDoc = useMemo(() => (isDoc ? sceneNetworkDoc(scene) : null), [isDoc, scene]);
+  const mdPreview = useMemo(
+    () =>
+      format === 'doc-md' && networkDoc
+        ? networkDocToMarkdown(networkDoc).split('\n').slice(0, MD_PREVIEW_LINES).join('\n')
+        : '',
+    [format, networkDoc],
+  );
   const deferredInput = useDeferredValue(previewInput);
   const previewStale = deferredInput !== previewInput;
   const previewUrl = useMemo(
     () =>
-      'data:image/svg+xml;charset=utf-8,' +
-      encodeURIComponent(exportDiagramSvg(deferredInput.scene, deferredInput.opts)),
-    [deferredInput],
+      isDoc
+        ? ''
+        : 'data:image/svg+xml;charset=utf-8,' +
+          encodeURIComponent(exportDiagramSvg(deferredInput.scene, deferredInput.opts)),
+    [deferredInput, isDoc],
   );
 
   async function doExport() {
@@ -187,7 +213,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     objects: scene.objects.length,
   };
   const count = counts.devices + counts.links + counts.objects;
-  const empty = count === 0 && !isCsv;
+  const empty = count === 0 && !isCsv && !isDoc;
   const countSummary = `${counts.devices} device${counts.devices === 1 ? '' : 's'}, ${counts.links} link${
     counts.links === 1 ? '' : 's'
   }, ${counts.objects} object${counts.objects === 1 ? '' : 's'}`;
@@ -216,7 +242,42 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
 
-          {!isCsv && (
+          {isDoc && networkDoc && (
+            <div
+              aria-label="Documentation preview"
+              style={{
+                marginBottom: 12,
+                borderRadius: 8,
+                border: '1px solid var(--chrome-border)',
+                maxHeight: 220,
+                overflow: 'auto',
+                padding: 10,
+                fontSize: 12,
+              }}
+            >
+              {format === 'doc-md' ? (
+                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 11 }}>{mdPreview}</pre>
+              ) : (
+                <ol style={{ margin: 0, paddingLeft: 20 }}>
+                  {networkDoc.sections.map((sec) => {
+                    const rows = sectionRows(sec);
+                    return (
+                      <li key={sec.id}>
+                        {sec.title}
+                        {rows > 0 && (
+                          <span style={{ color: 'var(--chrome-fg-muted)' }}>
+                            {` · ${rows} row${rows === 1 ? '' : 's'}`}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          )}
+
+          {!isCsv && !isDoc && (
             <div
               style={{
                 marginBottom: 12,
@@ -335,7 +396,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 />
               </>
             )}
-            {!isCsv && (
+            {hasDiagramOptions && (
               <>
                 <label>Labels</label>
                 <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -368,7 +429,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 </label>
               </>
             )}
-            {!isCsv && (
+            {hasDiagramOptions && (
               <>
                 {/* The grid is label | control pairs: this row needs its label cell. */}
                 <label>Risks</label>
@@ -392,7 +453,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className={styles.summary}>
-            {format === 'csv-rules'
+            {isDoc && networkDoc
+              ? `${networkDoc.sections.length} sections · ${scene.doc.devices.length} device${
+                  scene.doc.devices.length === 1 ? '' : 's'
+                } · whole design${format === 'doc-html' ? ' · diagram embedded, opens offline' : ''}`
+              : format === 'csv-rules'
               ? declaredRules === 0
                 ? 'No rules declared yet — declare some in the Rules tab (or type one in ⌘K).'
                 : `Exports ${declaredRules} declared rule${declaredRules === 1 ? '' : 's'} with status and, for each broken one, every offender and why — checked against the whole design.`

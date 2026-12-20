@@ -49,3 +49,40 @@ describe('ExportDialog preview', () => {
     expect(spy.mock.calls.length).toBe(initial + 1);
   });
 });
+
+describe('ExportDialog documentation formats', () => {
+  it.each([
+    ['Documentation (HTML)', /sections? ·/],
+    ['Documentation (Markdown)', /sections? ·/],
+  ])('%s hides Scope, shows a text preview and a contents summary', async (label, summary) => {
+    render(<ExportDialog onClose={() => {}} />);
+    expect(screen.getByLabelText('Scope')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+    });
+    expect(screen.queryByLabelText('Scope')).toBeNull();
+    expect(screen.queryByAltText('Export preview')).toBeNull();
+    expect(screen.getByLabelText('Documentation preview')).toBeTruthy();
+    expect(screen.getByText(summary)).toBeTruthy();
+    expect(screen.queryByText('Scale / DPI')).toBeNull();
+    if (label.includes('Markdown')) {
+      expect(screen.queryByLabelText('Projection')).toBeNull();
+      expect(screen.getByLabelText('Documentation preview').querySelector('pre')).toBeTruthy();
+    } else {
+      expect(screen.getByLabelText('Projection')).toBeTruthy();
+      expect(screen.getByLabelText('Documentation preview').querySelector('ol')).toBeTruthy();
+    }
+  });
+
+  it('does not rebuild the document while typing a filename', async () => {
+    render(<ExportDialog onClose={() => {}} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Documentation (Markdown)' }));
+    });
+    const before = screen.getByLabelText('Documentation preview').textContent;
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Filename'), { target: { value: 'x' } });
+    });
+    expect(screen.getByLabelText('Documentation preview').textContent).toBe(before);
+  });
+});
