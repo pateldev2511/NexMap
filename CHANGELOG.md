@@ -861,6 +861,27 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Fixed
 
+- **The home screen fits short windows.** On a wide but short window (around
+  1280×560) or a phone held sideways, Network Designer and Rack Designer had
+  slipped below the fold. They now stay in view without scrolling.
+- **The home screen's model rests when nothing is moving.** With motion set to
+  Subtle it used to redraw every frame; it now draws only while something is
+  changing, so an idle home screen costs no battery.
+- **Clicking a device on the home screen no longer cuts a cable hidden behind it.**
+- **Lasso and drag stay smooth on big diagrams.** A long lasso stroke no longer
+  re-scans the whole diagram on every pointer move, and the canvas no longer
+  rebuilds its scene lists for hover, lasso and menu updates. (#79)
+- **The stress-test lens answers faster.** Failure previews reuse one prepared
+  graph instead of rebuilding it for every hover, and each device's preview is
+  remembered until the design changes. Results are identical. (#80)
+- **Tab stays inside quick launch.** The focus trap treated arrow-key-only items
+  as Tab stops, so Tab could escape a dialog that had a list in it.
+- **The Description toolbar is a proper toolbar.** One Tab stop, arrow keys move
+  between buttons (without nudging the selected device), and the buttons are
+  disabled with an explanation in a browser that cannot format text. (#84)
+- **Rack hints no longer cut each other short**, and a pending "jump to this
+  field" is cancelled when you move on. (#84)
+
 - **PDF export's sanitizer library is patched.** DOMPurify moves to 3.5.1, closing two
   published advisories (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j). `npm audit` is clean.
 

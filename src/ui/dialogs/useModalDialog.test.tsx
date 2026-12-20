@@ -80,6 +80,20 @@ describe('useModalDialog', () => {
     expect(first).toHaveFocus();
   });
 
+  it('wraps at the last control in the Tab order, ignoring tabindex="-1" items after it', () => {
+    // A listbox's option buttons are tabindex="-1": reachable by arrow keys, not by Tab.
+    render(
+      <Modal title="Quick launch" onClose={() => {}}>
+        <button tabIndex={-1}>Option</button>
+      </Modal>,
+    );
+    const first = screen.getByRole('button', { name: 'First' });
+    const last = screen.getByRole('button', { name: 'Last' });
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(first).toHaveFocus();
+  });
+
   it('pulls focus back when it lands outside', () => {
     const outside = document.createElement('button');
     document.body.appendChild(outside);

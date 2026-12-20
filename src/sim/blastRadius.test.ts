@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { blastRadius, blastVerdict, networkAnchor, egressNodes, baseAdjacency } from './blastRadius';
+import {
+  blastRadius,
+  blastVerdict,
+  networkAnchor,
+  egressNodes,
+  baseAdjacency,
+  prepareBlastGraph,
+  type BlastResult,
+} from './blastRadius';
 import { createDevice, createLink } from '@/model/schema';
-import type { Device, DeviceType } from '@/model/types';
+import type { Device, DeviceType, Link } from '@/model/types';
 
 const L = 'layer';
 const dev = (type: DeviceType, name: string): Device =>
@@ -357,5 +365,76 @@ describe('shared adjacency gives identical results (#80)', () => {
     snap([coreA.id, coreB.id]);
     snap([]);
     expect(snap([coreA.id])).toBe(first);
+  });
+});
+
+describe('a prepared graph gives identical results (#80)', () => {
+  // Every field, in iteration order, so a reuse that changed even the order of
+  // the rerouted detour walk would show.
+  const snap = (r: BlastResult) =>
+    JSON.stringify([
+      [...r.failed],
+      [...r.isolated],
+      [...r.survived],
+      r.destinations,
+      [...r.alreadyCut],
+      r.anchor,
+      [...r.deadLinks],
+      [...r.rerouted],
+    ]);
+  const TYPES: DeviceType[] = ['isp', 'modem', 'router', 'firewall', 'load-balancer', 'switch', 'server', 'end-user'];
+  let seed = 41;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+
+  for (let g = 0; g < 40; g++) {
+    it(`random graph ${g}`, () => {
+      const n = 3 + Math.floor(rnd() * 30);
+      // Some graphs with no egress device, so the highest-degree fallback is covered.
+      const pool = rnd() < 0.3 ? TYPES.slice(5) : TYPES;
+      const devices: Device[] = [];
+      for (let i = 0; i < n; i++) devices.push(dev(pool[Math.floor(rnd() * pool.length)]!, `D${i}`));
+      const links: Link[] = [];
+      const m = n + Math.floor(rnd() * n);
+      for (let i = 0; i < m; i++) {
+        links.push(link(devices[Math.floor(rnd() * n)]!, devices[Math.floor(rnd() * n)]!));
+      }
+      const graph = prepareBlastGraph(devices, links);
+      expect(networkAnchor(devices, links, graph)).toBe(networkAnchor(devices, links));
+      for (let k = 0; k < 5; k++) {
+        const failed = devices.filter(() => rnd() < 0.2).map((d) => d.id);
+        const targets = rnd() < 0.3 ? [devices[Math.floor(rnd() * n)]!.id] : undefined;
+        const fresh = snap(blastRadius(devices, links, failed, { targets }));
+        expect(snap(blastRadius(devices, links, failed, { targets, graph }))).toBe(fresh);
+      }
+    });
+  }
+
+  it('reusing one prepared graph across many calls leaves it unchanged', () => {
+    const isp = dev('isp', 'ISP');
+    const a = dev('router', 'A');
+    const b = dev('router', 'B');
+    const leaves = [0, 1, 2].map((i) => dev('server', `S${i}`));
+    const devices = [isp, a, b, ...leaves];
+    const links = [link(isp, a), link(isp, b), ...leaves.flatMap((s) => [link(a, s), link(b, s)])];
+    const graph = prepareBlastGraph(devices, links);
+    const before = JSON.stringify([[...graph.adj].map(([k, v]) => [k, [...v]]), graph.egress]);
+    const first = snap(blastRadius(devices, links, [a.id], { graph }));
+    for (const d of devices) blastRadius(devices, links, [d.id], { graph });
+    blastRadius(devices, links, [a.id, b.id], { graph, targets: [leaves[0]!.id] });
+    expect(JSON.stringify([[...graph.adj].map(([k, v]) => [k, [...v]]), graph.egress])).toBe(before);
+    expect(snap(blastRadius(devices, links, [a.id], { graph }))).toBe(first);
+  });
+
+  it('a graph prepared from other arrays is ignored, never trusted', () => {
+    const isp = dev('isp', 'ISP');
+    const sw = dev('switch', 'SW');
+    const srv = dev('server', 'SRV');
+    const devices = [isp, sw, srv];
+    const links = [link(isp, sw), link(sw, srv)];
+    const stale = prepareBlastGraph(devices, links.slice(0, 1)); // SRV not linked yet
+    const r = blastRadius(devices, links, [sw.id], { graph: stale });
+    expect(snap(r)).toBe(snap(blastRadius(devices, links, [sw.id])));
+    expect([...r.isolated]).toEqual([srv.id]);
+    expect(networkAnchor(devices, links, prepareBlastGraph([sw, srv], []))).toBe(isp.id);
   });
 });

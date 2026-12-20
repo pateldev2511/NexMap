@@ -76,17 +76,27 @@ function addressFields(device: Device, address: string): { key: string; label: s
  * rendered — a few frames at most; if the Inspector is collapsed, the device is
  * still selected and centered, which is the canvas jump everything else gets.
  */
+let addressFocusFrame: number | null = null;
+
+/** Stops a pending focus retry (a newer request, or the panel unmounting). */
+function cancelAddressFocus(): void {
+  if (addressFocusFrame != null) cancelAnimationFrame(addressFocusFrame);
+  addressFocusFrame = null;
+}
+
 function focusAddressField(deviceId: string, key: string): void {
+  cancelAddressFocus();
   const selector = `[data-address-field="${deviceId}:${key}"]`;
   let tries = 0;
   const attempt = () => {
+    addressFocusFrame = null;
     const el = document.querySelector<HTMLInputElement>(selector);
     if (el) {
       el.focus();
       el.select();
-    } else if (++tries < 10) requestAnimationFrame(attempt);
+    } else if (++tries < 10) addressFocusFrame = requestAnimationFrame(attempt);
   };
-  requestAnimationFrame(attempt);
+  addressFocusFrame = requestAnimationFrame(attempt);
 }
 
 export function BottomPanel() {
@@ -100,6 +110,7 @@ export function BottomPanel() {
       return next;
     });
   const [tab, setTab] = useState<Tab>('validation');
+  useEffect(() => cancelAddressFocus, []);
   // The command palette's "Check a path" opens this panel on its tab.
   useEffect(
     () =>
