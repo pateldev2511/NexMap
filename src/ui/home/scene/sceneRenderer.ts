@@ -296,8 +296,16 @@ export type Renderer = {
    */
   setDocFrame(frame: DocFrame | null): void;
   draw(state: FrameState): void;
-  /** The link whose cable passes within `tolerance` px of the point, as last drawn; else -1. */
+  /**
+   * The link whose cable passes within `tolerance` px of the point, as last drawn; else
+   * -1. Only what can be seen can be hit: a point on a device (or the cloud) hits nothing,
+   * and neither does a stretch of cable that runs underneath one.
+   */
   hitTest(x: number, y: number, tolerance: number): number;
+  /** Whether something solid (a device, the rack, the cloud) was last drawn over the point. */
+  covered(x: number, y: number): boolean;
+  /** Where a point in the room was last drawn, in canvas pixels. */
+  project(x: number, y: number, z: number): { x: number; y: number };
 };
 
 export function createRenderer(ctx: CanvasRenderingContext2D): Renderer {
@@ -1113,8 +1121,91 @@ export function createRenderer(ctx: CanvasRenderingContext2D): Renderer {
     hasDrawn = true;
   }
 
+  // ---- hit testing --------------------------------------------------------------------
+  // Everything solid is painted after the cables, so it hides whatever cable runs under
+  // it. These tests use the camera of the last frame drawn.
+
+  /** Whether the point is inside the quad with these corners of `C` (any winding). */
+  function inQuad(x: number, y: number, i0: number, i1: number, i2: number, i3: number) {
+    let sign = 0;
+    for (let k = 0; k < 4; k++) {
+      const a = k === 0 ? i0 : k === 1 ? i1 : k === 2 ? i2 : i3;
+      const b = k === 0 ? i1 : k === 1 ? i2 : k === 2 ? i3 : i0;
+      const ax = C[a * 2]!;
+      const ay = C[a * 2 + 1]!;
+      const cross = (C[b * 2]! - ax) * (y - ay) - (C[b * 2 + 1]! - ay) * (x - ax);
+      if (cross === 0) continue;
+      const side = cross > 0 ? 1 : -1;
+      if (sign === 0) sign = side;
+      else if (side !== sign) return false;
+    }
+    return sign !== 0;
+  }
+
+  function inEllipse(x: number, y: number, cx: number, cy: number, rx: number, ry: number) {
+    const dx = (x - cx) / rx;
+    const dy = (y - cy) / ry;
+    return dx * dx + dy * dy <= 1;
+  }
+
+  /** The faces drawBox paints for this shape, as one area. */
+  function boxCovers(s: Shape, x: number, y: number): boolean {
+    for (let i = 0; i < 8; i++) {
+      C[i * 2] = sx(i & 1 ? s.x1 : s.x0, i & 2 ? s.y1 : s.y0);
+      C[i * 2 + 1] = sy(i & 1 ? s.x1 : s.x0, i & 2 ? s.y1 : s.y0, i & 4 ? s.z1 : s.z0);
+    }
+    if (inQuad(x, y, 4, 5, 7, 6)) return true;
+    if (visSide === 1 && inQuad(x, y, 7, 5, 1, 3)) return true;
+    if (visSide === -1 && inQuad(x, y, 4, 6, 2, 0)) return true;
+    if (visFront === 1 && inQuad(x, y, 6, 7, 3, 2)) return true;
+    if (visFront === -1 && inQuad(x, y, 5, 4, 0, 1)) return true;
+    return false;
+  }
+
+  /** The access point's disc (its thin post hides nothing worth counting). */
+  function apCovers(s: Shape, x: number, y: number): boolean {
+    const cx = (s.x0 + s.x1) / 2;
+    const cy = (s.y0 + s.y1) / 2;
+    const px = sx(cx, cy);
+    const under = sy(cx, cy, AP_DISC_Z);
+    const over = sy(cx, cy, s.z1);
+    const rx = AP_RADIUS * cam.scale;
+    const ry = Math.max(rx * m.dz, 0.01);
+    if (inEllipse(x, y, px, over, rx, ry) || inEllipse(x, y, px, under, rx, ry)) return true;
+    return (
+      Math.abs(x - px) <= rx && y >= Math.min(over, under) && y <= Math.max(over, under)
+    );
+  }
+
+  function cloudCovers(x: number, y: number): boolean {
+    const n = NODES[0]!;
+    if (n.kind !== 'internet') return false;
+    const [cx, cy] = n.pos;
+    let inside = false;
+    const count = CLOUD.length / 2;
+    for (let k = 0, j = count - 1; k < count; j = k++) {
+      const ax = sx(cx + CLOUD[k * 2]!, cy + CLOUD[k * 2 + 1]!);
+      const ay = sy(cx + CLOUD[k * 2]!, cy + CLOUD[k * 2 + 1]!, 0);
+      const bx = sx(cx + CLOUD[j * 2]!, cy + CLOUD[j * 2 + 1]!);
+      const by = sy(cx + CLOUD[j * 2]!, cy + CLOUD[j * 2 + 1]!, 0);
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+    }
+    return inside;
+  }
+
+  function covered(x: number, y: number): boolean {
+    if (!hasDrawn) return false;
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i]!;
+      if (s.kind === 'ap' ? apCovers(s, x, y) : boxCovers(s, x, y)) return true;
+    }
+    return cloudCovers(x, y);
+  }
+
   function hitTest(x: number, y: number, tolerance: number): number {
     if (!hasDrawn) return -1;
+    // A click on a device is a click on the device, not on the cable behind it.
+    if (covered(x, y)) return -1;
     let best = -1;
     let bestD = tolerance * tolerance;
     for (let i = 0; i < screens.length; i++) {
@@ -1126,10 +1217,14 @@ export function createRenderer(ctx: CanvasRenderingContext2D): Renderer {
         const by = scr[k + 3]! - ay;
         const len2 = bx * bx + by * by;
         const t = len2 > 0 ? clamp(((x - ax) * bx + (y - ay) * by) / len2, 0, 1) : 0;
-        const dx = x - (ax + bx * t);
-        const dy = y - (ay + by * t);
+        const nx = ax + bx * t;
+        const ny = ay + by * t;
+        const dx = x - nx;
+        const dy = y - ny;
         const d = dx * dx + dy * dy;
-        if (d < bestD) {
+        // The nearest stretch of this cable must itself be in view: one that is under a
+        // device is not what the pointer is beside.
+        if (d < bestD && !covered(nx, ny)) {
           bestD = d;
           best = i;
         }
@@ -1157,6 +1252,10 @@ export function createRenderer(ctx: CanvasRenderingContext2D): Renderer {
     },
     draw,
     hitTest,
+    covered,
+    project(x, y, z) {
+      return { x: sx(x, y), y: sy(x, y, z) };
+    },
   };
 }
 

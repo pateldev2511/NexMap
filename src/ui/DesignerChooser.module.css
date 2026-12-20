@@ -971,12 +971,137 @@
   }
 }
 
-/* Short and narrow (a phone on its side): a pinned model would cover the way in, so it
-   scrolls away with the page instead. */
+/* Short and narrow (a small phone on its side): a pinned model would cover the way in,
+   so it scrolls away with the page instead. */
 @media (max-width: 900px) and (max-height: 560px) {
   .sceneCol {
     position: relative;
     top: auto;
+  }
+}
+
+/* ── Short windows: the two designers stay above the fold ──────────────────
+   Only the hero tightens, and only when the window is short; a tall window keeps
+   the roomy layout above. */
+
+/* Wide but short (a laptop with the dock and devtools open, a half-height window). */
+@media (min-width: 901px) and (max-height: 700px) {
+  .hero {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+  .eyebrow {
+    margin-bottom: 12px;
+  }
+  .headline {
+    font-size: clamp(30px, min(4.5vw, 8vh), 72px);
+  }
+  .sub {
+    margin-top: 14px;
+  }
+  .ports {
+    margin-top: 18px;
+  }
+  .minor {
+    margin-top: 12px;
+  }
+  .scrollCue {
+    margin-top: 12px;
+  }
+}
+@media (min-width: 901px) and (max-height: 540px) {
+  .hero {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .headline {
+    font-size: clamp(28px, min(4.5vw, 7.5vh), 72px);
+  }
+  .sub {
+    margin-top: 10px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .ports {
+    margin-top: 14px;
+  }
+  .port {
+    padding: 10px 14px 12px;
+  }
+  .portSilk {
+    display: none;
+  }
+  .portTitle {
+    margin-top: 8px;
+  }
+}
+
+/* A phone on its side, or a short tablet split: wide enough for the model to sit beside
+   the text again (so it no longer pushes the way in off the screen), with a hero small
+   enough to fit the height. */
+@media (min-width: 641px) and (max-width: 900px) and (max-height: 560px) {
+  .story {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .sceneCol {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    position: sticky;
+    top: var(--bar);
+    height: calc(100vh - var(--bar));
+    height: calc(100dvh - var(--bar));
+    min-height: 200px;
+    background: none;
+    border-bottom: 0;
+  }
+  .hero,
+  .step {
+    padding-right: 12px;
+  }
+  .hero {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .hero::before {
+    top: 20px;
+  }
+  .eyebrow {
+    margin-bottom: 8px;
+    font-size: 10.5px;
+  }
+  .headline {
+    font-size: clamp(24px, 8vh, 36px);
+  }
+  .sub {
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .ports {
+    margin-top: 12px;
+  }
+  /* Two small ports side by side: the name and what it is for, nothing else. */
+  .port {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'title'
+      'desc';
+    padding: 10px 12px;
+  }
+  .portSilk,
+  .jack,
+  .portGo {
+    display: none;
+  }
+  .portTitle {
+    margin-top: 0;
+    font-size: 16px;
+  }
+  .minor {
+    margin-top: 8px;
+  }
+  .scrollCue {
+    margin-top: 8px;
   }
 }
 

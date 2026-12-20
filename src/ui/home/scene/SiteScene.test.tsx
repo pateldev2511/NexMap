@@ -3,7 +3,8 @@ import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPrefsMemoryForTests, setMotionLevel, setReduceMotion } from '@/lib/prefs';
 import DefaultSiteScene, { SiteScene, type SiteSceneHandle, type SiteSceneStatus } from './SiteScene';
-import { DEFAULT_FAILED_LINK, LINK_ORDER, NODES } from './siteModel';
+import { blankFrameState, createRenderer } from './sceneRenderer';
+import { DEFAULT_FAILED_LINK, LINKS, LINK_ORDER, LINK_PATHS, NODES } from './siteModel';
 
 /** jsdom has no canvas: a context where every method does nothing and any property can be set. */
 function stubContext() {
@@ -27,6 +28,9 @@ function stubContext() {
 function useContext(ctx: CanvasRenderingContext2D | null) {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never);
 }
+
+/** The same, for helpers: a name the hooks lint rule does not take for a React hook. */
+const provideContext = useContext;
 
 /** A hand-cranked requestAnimationFrame, so a test decides when frames happen. */
 function manualFrames() {
@@ -208,6 +212,75 @@ describe('SiteScene', () => {
     expect(last()?.failedLink).toBe(DEFAULT_FAILED_LINK);
   });
 
+  describe('clicking the scene', () => {
+    const WIDTH = 900;
+    const HEIGHT = 700;
+
+    afterEach(() => {
+      // Back to the sizes jsdom inherits from Element (always 0).
+      const proto = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
+      delete proto.clientWidth;
+      delete proto.clientHeight;
+    });
+
+    /** Give the canvas a size (jsdom lays nothing out) and a twin renderer to aim with. */
+    function sizedScene() {
+      setMotionLevel('off');
+      Object.defineProperty(HTMLCanvasElement.prototype, 'clientWidth', {
+        configurable: true,
+        get: () => WIDTH,
+      });
+      Object.defineProperty(HTMLCanvasElement.prototype, 'clientHeight', {
+        configurable: true,
+        get: () => HEIGHT,
+      });
+      vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({
+        left: 0, top: 0, right: WIDTH, bottom: HEIGHT, x: 0, y: 0, width: WIDTH, height: HEIGHT,
+        toJSON: () => ({}),
+      });
+      provideContext(stubContext().ctx);
+      const view = mount();
+      // The still frame at stage 0 is drawn from exactly this state, so this renderer
+      // puts everything where the mounted one did.
+      const aim = createRenderer(stubContext().ctx);
+      aim.setSize(WIDTH, HEIGHT, 1);
+      aim.draw(blankFrameState());
+      const canvas = view.container.querySelector('canvas')!;
+      const click = (p: { x: number; y: number }) =>
+        act(() => {
+          canvas.dispatchEvent(new MouseEvent('click', { clientX: p.x, clientY: p.y, bubbles: true }));
+        });
+      return { ...view, aim, click };
+    }
+
+    it('cuts the cable that is clicked', () => {
+      const { aim, click, last } = sizedScene();
+      const link = LINKS.findIndex((l) => l.id === LINK_ORDER[1]);
+      const pts = LINK_PATHS[link]!.pts;
+      let spot: { x: number; y: number } | null = null;
+      for (let k = 0; k + 3 < pts.length && !spot; k += 2) {
+        const p = aim.project((pts[k]! + pts[k + 2]!) / 2, (pts[k + 1]! + pts[k + 3]!) / 2, 0);
+        if (aim.hitTest(p.x, p.y, 2) === link) spot = p;
+      }
+      expect(spot).not.toBeNull();
+      click(spot!);
+      expect(last()?.failedLink).toBe(LINK_ORDER[1]);
+    });
+
+    it('does not cut a cable that runs behind the device that was clicked', () => {
+      const { aim, click, onStatus } = sizedScene();
+      expect(onStatus).toHaveBeenCalledTimes(1);
+      for (const n of NODES) {
+        if (n.kind === 'internet' || n.kind === 'ap') continue;
+        // On the floor under the device, where its cables end, and on its lid.
+        click(aim.project(n.pos[0], n.pos[1], 0));
+        click(aim.project(n.pos[0], n.pos[1], n.size[2]));
+      }
+      // Nothing was cut: the scene never reported anything but the healthy site.
+      expect(onStatus).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('motion policy', () => {
     it('runs no animation loop with Reduced motion on: a still frame, redrawn per chapter', () => {
       vi.useFakeTimers();
@@ -279,6 +352,126 @@ describe('SiteScene', () => {
       expect(frames.request).toHaveBeenCalled();
       act(() => frames.run(5));
       expect(calls.arc ?? 0).toBe(0);
+    });
+
+    describe('at subtle, where nothing moves by itself', () => {
+      /** Run frames until the loop stops asking for more; fails if it never does. */
+      const settle = (frames: ReturnType<typeof manualFrames>) => {
+        for (let i = 0; i < 600 && frames.pending() > 0; i++) act(() => frames.run(1));
+        expect(frames.pending(), 'the loop goes idle').toBe(0);
+      };
+
+      const mountSubtle = (stage = 0) => {
+        setMotionLevel('subtle');
+        const { ctx, calls } = stubContext();
+        provideContext(ctx);
+        const frames = manualFrames();
+        const view = mount(stage);
+        const canvas = view.container.querySelector('canvas')!;
+        /** Frames asked for and frames drawn, so far. */
+        const work = () => ({
+          asked: frames.request.mock.calls.length,
+          drawn: calls.clearRect ?? 0,
+        });
+        return { ...view, frames, canvas, work };
+      };
+
+      it('stops drawing and stops asking for frames once the scene is at rest', () => {
+        const { frames, work } = mountSubtle();
+        settle(frames);
+        const idle = work();
+        expect(idle.drawn).toBeGreaterThan(0);
+        // Time passes; nothing changes; nothing happens.
+        act(() => frames.run(60));
+        expect(work()).toEqual(idle);
+      });
+
+      it('wakes for a scroll, eases to the new stage, and rests again', () => {
+        const { frames, work, stageRef, last } = mountSubtle();
+        settle(frames);
+        const idle = work();
+
+        stageRef.current = 2;
+        act(() => {
+          window.dispatchEvent(new Event('scroll'));
+        });
+        expect(frames.pending()).toBe(1);
+        act(() => frames.run(3));
+        // Still easing: one draw per frame, and another frame on order.
+        expect(work().drawn).toBe(idle.drawn + 3);
+        expect(frames.pending()).toBe(1);
+        settle(frames);
+        expect(last()?.failedLink).toBe(DEFAULT_FAILED_LINK);
+        const rested = work();
+        act(() => frames.run(60));
+        expect(work()).toEqual(rested);
+      });
+
+      it('wakes when told the stage moved without a scroll', () => {
+        const { frames, work, stageRef, handle } = mountSubtle();
+        settle(frames);
+        const idle = work();
+        stageRef.current = 1;
+        act(() => handle.current!.wake());
+        expect(frames.pending()).toBe(1);
+        settle(frames);
+        expect(work().drawn).toBeGreaterThan(idle.drawn);
+      });
+
+      it('wakes for the pointer and for a cut or a repair, then rests', () => {
+        const { frames, work, canvas, handle, last } = mountSubtle();
+        settle(frames);
+
+        act(() => {
+          canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 10, clientY: 10 }));
+        });
+        expect(frames.pending()).toBe(1);
+        settle(frames);
+        act(() => {
+          canvas.dispatchEvent(new MouseEvent('pointerleave'));
+        });
+        expect(frames.pending()).toBe(1);
+        settle(frames);
+
+        // A cut fades in over several frames rather than jumping.
+        const before = work();
+        act(() => handle.current!.failNext());
+        expect(last()?.failedLink).toBe(LINK_ORDER[0]);
+        expect(frames.pending()).toBe(1);
+        settle(frames);
+        expect(work().drawn).toBeGreaterThan(before.drawn + 5);
+        act(() => handle.current!.heal());
+        expect(frames.pending()).toBe(1);
+        settle(frames);
+
+        const rested = work();
+        act(() => frames.run(60));
+        expect(work()).toEqual(rested);
+      });
+
+      it('redraws once, without starting the loop, when the theme changes', async () => {
+        const { frames, work } = mountSubtle();
+        settle(frames);
+        const idle = work();
+        await act(async () => {
+          document.documentElement.dataset.theme = 'dark';
+          await Promise.resolve();
+        });
+        delete document.documentElement.dataset.theme;
+        expect(work()).toEqual({ asked: idle.asked, drawn: idle.drawn + 1 });
+      });
+    });
+
+    it('keeps drawing at full, where packets and lights are always moving', () => {
+      const { ctx, calls } = stubContext();
+      useContext(ctx);
+      const frames = manualFrames();
+      mount();
+      act(() => frames.run(300));
+      const drawn = calls.clearRect ?? 0;
+      act(() => frames.run(10));
+      expect(calls.clearRect).toBe(drawn + 10);
+      expect(frames.pending()).toBe(1);
     });
 
     it('draws packets at full', () => {
