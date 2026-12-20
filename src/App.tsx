@@ -55,7 +55,7 @@ import { canOpenPicker } from './persistence/fsaccess';
 import { severityRank } from './model/validate';
 import { defaultDeviceName } from './model/schema';
 import { QUICK_CREATE_TYPES } from './canvas/QuickCreateMenu';
-import { TEMPLATES } from './model/templates';
+import { TEMPLATES, buildTemplate } from './model/templates';
 import shell from './ui/shell/AppShell.module.css';
 
 // Code-split (#44). The launch screen needs none of these: each designer, the
@@ -345,6 +345,21 @@ export function App() {
       setMode(m);
       writePref('nexmap.mode', m);
     }
+  }
+
+  /** Launch screen: start from a ready-made design, in the designer that suits it. */
+  async function startFromTemplate(key: string) {
+    if (persistence.readOnly) return;
+    if (!TEMPLATES.some((t) => t.key === key)) return;
+    // Unsaved work from last time comes first: go in and let the recovery prompt ask,
+    // rather than cover the draft with a template.
+    if (persistence.recoverable) {
+      pickMode('network');
+      return;
+    }
+    if (!(await confirmReplace('starting from a template')())) return;
+    useProjectStore.getState().loadDoc(buildTemplate(key, new Date().toISOString()));
+    enterOpened();
   }
 
   async function openPicked(file: PickedFile) {
@@ -728,6 +743,7 @@ export function App() {
         <DesignerChooser
           onPick={pickMode}
           onOpen={() => void handleOpen()}
+          onTemplate={persistence.readOnly ? undefined : (key) => void startFromTemplate(key)}
           theme={theme}
           onToggleTheme={toggleTheme}
         />

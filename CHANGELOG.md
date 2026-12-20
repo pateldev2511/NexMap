@@ -808,6 +808,35 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Changed
 
+- **A new home screen: from the room to the map.** The page you see before a
+  design is open is now a drafting sheet rather than a landing page. The two
+  designers are the first thing on it, drawn as ports you plug into, with Open,
+  templates and search (⌘K) beside them, all above the fold on a laptop and on a
+  phone. Next to them is a small 3D model of a comms room that you can nudge
+  with the pointer. Scrolling tells the product's story with that one model: it
+  flattens into the network diagram (draw), a cable is pulled and everything
+  that loses its way out is marked (test: click any cable, or use the buttons,
+  to try another), and it settles into a drawing sheet with a title block
+  (document). Below that, every starter template opens straight from the home
+  screen, in the designer that suits it, and a rating plate states what NexMap
+  does not do: no account, no cloud, no uploads.
+  - Scrolling is smoothed with the bundled [Lenis](https://github.com/darkroomengineering/lenis)
+    library (MIT, about 7 kB gzipped, loaded after first paint). The page still
+    scrolls a real element, so the keyboard, scrollbar, touch and screen readers
+    behave as usual.
+  - The model is drawn on a canvas with NexMap's own projection code: no 3D
+    library, no WebGL. It is a separate chunk that loads after the entry buttons
+    work, stops when the tab is hidden or it scrolls away, and is precached for
+    offline use like everything else.
+  - With Reduced motion on (in Settings or in the system), or the Settings motion
+    dial at Off, the page is static and scrolls natively; at Subtle the model
+    still follows the scroll but nothing blinks or travels.
+  - The artwork was drawn from scratch in VectorCraft by `scripts/home-art.py`:
+    the hardware faceplates on the model, the drawing-sheet frame and the red-pen
+    marks. Nothing is fetched at runtime.
+  - The old launch screen's particle backdrop and gradient headline are gone.
+    The tested contract is unchanged: the `Choose a designer` dialog, one
+    `Network Designer` and one `Rack Designer` button, and `Open a .nexmap file`.
 - **Switch designer keeps your project.** Moving between the Network and Rack
   designers opens the same project in the other view, with its unsaved changes,
   undo history, file and autosave. New is how you start a different project; the

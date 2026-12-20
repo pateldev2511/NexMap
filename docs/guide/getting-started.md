@@ -9,15 +9,19 @@ word might be new, there's a link to the [glossary](glossary.md).
 Go to **[nexmap.xyz](https://nexmap.xyz/)** in Chrome, Edge, Firefox or Safari.
 There's nothing to install and no account to create.
 
-You'll see the launch screen with two choices:
+You'll see the home screen with two choices:
 
 <p align="center">
-  <img src="../assets/screens/launch.jpg" alt="The NexMap launch screen with a headline, a search bar and two big choices: Network Designer and Rack Designer" width="90%">
+  <img src="../assets/screens/launch.jpg" alt="The NexMap home screen: a headline, two big choices (Network Designer and Rack Designer), and a small 3D model of a network room beside them" width="90%">
 </p>
 
 - **Network Designer**: draw how devices connect to each other. Start here.
 - **Rack Designer**: plan which equipment goes where in a server
   [rack](glossary.md#rack). See [The Rack Designer](rack-designer.md).
+
+Scroll down for a short tour (the model in the picture shows what NexMap does as
+you scroll) and for ready-made designs you can start from. You don't have to:
+the two choices are always at the top.
 
 > [!TIP]
 > Press <kbd>Ctrl</kbd>+<kbd>K</kbd> (<kbd>⌘</kbd>+<kbd>K</kbd> on a Mac) on this
