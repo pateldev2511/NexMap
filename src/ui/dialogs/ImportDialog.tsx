@@ -22,6 +22,12 @@ import {
   stripExternalSvgReferences,
   type ImportResult,
 } from '@/io/import/graphImport';
+import {
+  detectShowOutput,
+  looksLikeShowOutput,
+  parseShowOutput,
+  type ShowKind,
+} from '@/io/import/showCommands';
 import type { Subnet, Vlan } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { readFileAsDataUrl } from '@/io/readFileAsDataUrl';
@@ -32,6 +38,18 @@ const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 32_000_000;
 const MAX_IMAGE_EDGE = 10_000;
+/** Plain-text extensions that may hold pasted-from-a-terminal command output. */
+const SHOW_TEXT_EXTS = new Set(['txt', 'log', 'cfg']);
+const SHOW_KIND_LABELS: Record<ShowKind, string> = {
+  'cdp-detail': 'CDP neighbours (detail)',
+  'cdp-brief': 'CDP neighbours',
+  'lldp-detail': 'LLDP neighbours (detail)',
+  'lldp-brief': 'LLDP neighbours',
+  arp: 'ARP table',
+};
+const SHOW_NOT_RECOGNISED =
+  'NexMap looked for CDP or LLDP neighbour output (show cdp neighbors, show lldp neighbors, with or without "detail") and ARP tables (show ip arp, arp -a) and found none. Nothing was imported.';
+const SHOW_PASTE_TOO_BIG = `That is more than ${MAX_IMPORT_BYTES / 1024 / 1024} MB of text. Paste a smaller piece (one device at a time works well).`;
 
 type Done = { count: number; warnings: string[]; skipped: number; noun: string };
 type SemanticResult = {
@@ -96,13 +114,34 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [graphResult, setGraphResult] = useState<{
     name: string;
     result: ImportResult;
+    /** True for pasted/loaded CLI output (shows the inferred-link and name notes). */
+    show?: boolean;
   } | null>(null);
   const [semanticResult, setSemanticResult] = useState<SemanticResult | null>(null);
   const [mediaResult, setMediaResult] = useState<MediaResult | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const fields = kind === 'devices' ? DEVICE_FIELDS : LINK_FIELDS;
   const parsed = useMemo(() => (text ? parseCsv(text) : null), [text]);
+  const pasteTooBig = pasteText.length > MAX_IMPORT_BYTES;
+  const pasteKinds = useMemo(
+    () => (pasteOpen && !pasteTooBig ? detectShowOutput(pasteText) : []),
+    [pasteOpen, pasteTooBig, pasteText],
+  );
+
+  function previewPasted() {
+    if (pasteTooBig || pasteKinds.length === 0) return;
+    setDone(null);
+    setFileName('Pasted command output');
+    clearPending();
+    setGraphResult({
+      name: 'Pasted command output',
+      result: parseShowOutput(pasteText, store().defaultLayerId()),
+      show: true,
+    });
+  }
 
   function clearPending() {
     setText(null);
@@ -192,6 +231,32 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         size.height,
         warnings,
       );
+      return;
+    }
+
+    // CLI output (show cdp/lldp neighbors, ARP tables). Only plain-text extensions are
+    // claimed outright; other unknown extensions are tried here, but CSV never is.
+    if (SHOW_TEXT_EXTS.has(ext)) {
+      if (!looksLikeShowOutput(raw)) {
+        emptyImport(file.name, SHOW_NOT_RECOGNISED);
+        return;
+      }
+      setGraphResult({
+        name: file.name,
+        result: parseShowOutput(raw, layer),
+        show: true,
+      });
+      return;
+    }
+    if (
+      !['graphml', 'drawio', 'xml', 'json', 'csv', 'tsv'].includes(ext) &&
+      looksLikeShowOutput(raw)
+    ) {
+      setGraphResult({
+        name: file.name,
+        result: parseShowOutput(raw, layer),
+        show: true,
+      });
       return;
     }
 
@@ -318,6 +383,17 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     if (result) commitResult(result);
   }
 
+  const existingNames = useMemo(() => {
+    if (!graphResult?.show) return 0;
+    const have = new Set(store().devicesAll().map((d) => d.name.trim().toLowerCase()));
+    return graphResult.result.devices.filter((d) => have.has(d.name.trim().toLowerCase()))
+      .length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphResult]);
+  const inferredLinks = graphResult?.show
+    ? graphResult.result.links.filter((l) => l.inferred).length
+    : 0;
+
   const pending = !!(text || graphResult || semanticResult || mediaResult);
   const canCommit = graphResult
     ? graphResult.result.devices.length + graphResult.result.links.length > 0
@@ -341,11 +417,72 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           {!pending && !done && (
             <div className={styles.dropzone} onClick={() => inputRef.current?.click()}>
               Choose a file: CSV (devices/links/IP/VLANs), GraphML, draw.io XML, Nmap XML,
-              topology/NetBox JSON, or an image/SVG background underlay.
+              topology/NetBox JSON, switch command output (.txt: CDP/LLDP neighbours, ARP
+              tables), or an image/SVG background underlay.
               <br />
               CSV headers are auto-detected; SVG underlays are sanitized on import.
               <br />
               Tip: you can also paste CSV or an image straight onto the canvas (Ctrl/Cmd+V).
+            </div>
+          )}
+
+          {!pending && !done && (
+            <div className={styles.pasteSection}>
+              <button
+                type="button"
+                className={styles.linkBtn}
+                aria-expanded={pasteOpen}
+                onClick={() => setPasteOpen((o) => !o)}
+              >
+                Paste command output
+              </button>
+              {pasteOpen && (
+                <>
+                  <label className={styles.pasteLabel} htmlFor="import-paste-text">
+                    Command output from your switch or router
+                  </label>
+                  <textarea
+                    id="import-paste-text"
+                    className={styles.pasteArea}
+                    value={pasteText}
+                    spellCheck={false}
+                    placeholder={
+                      'core-sw1#show cdp neighbors detail\nDevice ID: dist-sw2\nInterface: GigabitEthernet1/0/1, Port ID (outgoing port): GigabitEthernet0/1'
+                    }
+                    onChange={(e) => setPasteText(e.target.value)}
+                  />
+                  <div className={styles.pasteStatus} role="status">
+                    {pasteTooBig
+                      ? SHOW_PASTE_TOO_BIG
+                      : pasteKinds.length > 0
+                        ? `Found: ${pasteKinds.map((k) => SHOW_KIND_LABELS[k]).join(', ')}`
+                        : 'Nothing recognised yet — paste the output of show cdp neighbors detail, show lldp neighbors detail, or arp -a'}
+                  </div>
+                  <div className={styles.pasteActions}>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.primary}`}
+                      disabled={pasteTooBig || pasteKinds.length === 0}
+                      onClick={previewPasted}
+                    >
+                      Preview
+                    </button>
+                  </div>
+                  <details className={styles.pasteHelp}>
+                    <summary>What can I paste?</summary>
+                    <ul>
+                      <li>Cisco IOS / IOS-XE / NX-OS: show cdp neighbors [detail], show lldp neighbors [detail], show ip arp</li>
+                      <li>Arista and Juniper: show lldp neighbors [detail]</li>
+                      <li>Linux: lldpctl, ip neigh, arp -a</li>
+                      <li>Windows and macOS: arp -a</li>
+                    </ul>
+                    <p>
+                      You can paste several commands, or several devices, at once. It is read
+                      on this computer only and never uploaded.
+                    </p>
+                  </details>
+                </>
+              )}
             </div>
           )}
 
@@ -429,6 +566,19 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                   `, ${graphResult.result.skipped} skipped`}
                 .
               </div>
+              {inferredLinks > 0 && (
+                <div className={styles.summary}>
+                  {inferredLinks} of the links {inferredLinks === 1 ? 'is' : 'are'} inferred
+                  from ARP: they show which addresses were seen, not how they are cabled.
+                </div>
+              )}
+              {existingNames > 0 && (
+                <div className={styles.summary}>
+                  <WarningLine
+                    text={`${existingNames} of these names already exist in your design — they'll be added as separate devices.`}
+                  />
+                </div>
+              )}
               {graphResult.result.warnings.length > 0 && (
                 <div className={styles.warnings}>
                   {graphResult.result.warnings.slice(0, 30).map((w, i) => (
@@ -545,7 +695,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           <input
             ref={inputRef}
             type="file"
-            accept=".csv,.graphml,.drawio,.xml,.json,.svg,.png,.jpg,.jpeg,.webp,.gif,text/csv,application/xml,application/json,image/*"
+            accept=".csv,.graphml,.drawio,.xml,.json,.txt,.log,.cfg,.svg,.png,.jpg,.jpeg,.webp,.gif,text/csv,text/plain,application/xml,application/json,image/*"
             style={{ display: 'none' }}
             onChange={async (e) => {
               const file = e.target.files?.[0];

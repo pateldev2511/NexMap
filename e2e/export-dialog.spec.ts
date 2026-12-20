@@ -102,6 +102,12 @@ test('a ZIP with a selection is still the whole project, rendered as previewed',
   await dialog.getByLabel('Projection').selectOption('blueprint');
   await dialog.getByLabel('Include device names').uncheck();
 
+  // The preview is deferred (it re-renders after the option change paints), so
+  // wait for it to catch up before comparing it with what was exported.
+  await expect(dialog.getByText('Updating preview…')).toHaveCount(0);
+  await expect
+    .poll(async () => (await dialog.getByRole('img', { name: 'Export preview' }).getAttribute('src')) ?? '')
+    .not.toContain(encodeURIComponent('>ISP<'));
   const src = (await dialog.getByRole('img', { name: 'Export preview' }).getAttribute('src'))!;
   const preview = decodeURIComponent(src.replace(/^data:image\/svg\+xml;charset=utf-8,/, ''));
 

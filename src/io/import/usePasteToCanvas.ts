@@ -2,10 +2,13 @@ import { useEffect } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { isTextTarget } from '@/input/router';
 import { importPastedCsv, looksLikeCsv } from './clipboardImport';
+import { looksLikeShowOutput, parseShowOutput } from './showCommands';
 import { pasteSource, writeMarkerOnEvent } from './canvasClipboard';
 import { readFileAsDataUrl } from '../readFileAsDataUrl';
 
 const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+/** Largest command-output paste handled straight on the canvas (about 2 MB). */
+const MAX_PASTED_SHOW_CHARS = 2_000_000;
 
 /**
  * The network canvases that are mounted, newest last, each saying whether it is
@@ -85,6 +88,36 @@ export function usePasteToCanvas(): void {
             },
             () => useProjectStore.getState().setFlash('Could not read the pasted image.'),
           );
+        }
+        return;
+      }
+
+      // 1b) Switch/router CLI output (CDP/LLDP neighbours, ARP) → devices + links,
+      // before the CSV check: LLDP/CDP lines contain commas and must not become rows.
+      // Parsing runs on the paste event itself, so keep it to what a person would
+      // paste; anything larger goes through Import, which shows a preview first.
+      const oversized = src.text.length > MAX_PASTED_SHOW_CHARS;
+      if (looksLikeShowOutput(oversized ? src.text.slice(0, 64_000) : src.text)) {
+        e.preventDefault();
+        if (oversized) {
+          store.setFlash('That command output is too large to paste here. Use Import → Paste command output instead.');
+          return;
+        }
+        try {
+          const res = parseShowOutput(src.text, store.defaultLayerId());
+          if (res.devices.length || res.links.length) {
+            store.importObjects(res.devices, res.links);
+            store.select(res.devices.map((d) => d.id));
+            store.runValidation();
+          }
+          const n = res.warnings.length;
+          store.setFlash(
+            res.devices.length
+              ? `Pasted ${res.devices.length} devices and ${res.links.length} links from command output${n ? ` (${n} warning${n === 1 ? '' : 's'})` : ''}.`
+              : 'Could not read any devices from the pasted command output.',
+          );
+        } catch {
+          store.setFlash('Could not import the pasted command output.');
         }
         return;
       }
