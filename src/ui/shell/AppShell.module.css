@@ -42,8 +42,9 @@
 }
 
 .brand {
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .brand span {
@@ -97,7 +98,7 @@
 
 .topbarActions {
   display: flex;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
   justify-content: flex-end;
   /* This child SHRINKS (min-width 0) while its buttons don't (flex 0 0 auto),
@@ -117,9 +118,26 @@
 /* When the topbar gets tight, collapse action buttons to icons (tooltips remain)
    so they never overlap. The More trigger (a plain .topbarBtn) collapses too;
    its aria-label keeps the accessible name stable regardless of the span. */
+@media (max-width: 1640px) {
+  .shell:not(.roomy) .topbarActions > .topbarBtn span {
+    /* Visually hidden, not display:none — the label stays the accessible name. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The rack designer has fewer actions, so its labels survive much narrower. */
 @media (max-width: 1240px) {
-  .topbarActions > .topbarBtn span {
-    display: none;
+  .roomy .topbarActions > .topbarBtn span {
+    /* Visually hidden, not display:none — the label stays the accessible name. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -131,12 +149,15 @@
   /* Never shrink below content — shrinking made labels overlap and click targets
      collide. Buttons keep their size; labels collapse to icons when space is tight. */
   flex: 0 0 auto;
+  position: relative;
   background: transparent;
-  border: 1px solid var(--chrome-border);
+  border: 1px solid transparent;
   color: var(--chrome-fg);
-  border-radius: 6px;
-  padding: 4px 10px;
-  min-height: 28px;
+  border-radius: 8px;
+  padding: 4px 9px;
+  min-width: 32px;
+  min-height: 32px;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -149,7 +170,15 @@
 }
 
 .topbarBtn:hover:not(:disabled) {
-  background: var(--canvas-bg);
+  background: var(--control-hover);
+}
+
+.topbarBtn[aria-pressed='true'] {
+  background: var(--control-bg);
+}
+
+select.topbarBtn {
+  background: var(--control-bg);
 }
 
 .topbarBtn:focus-visible {
@@ -184,8 +213,8 @@ select.topbarBtn {
   padding: 6px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+  border-radius: 12px;
+  box-shadow: var(--float);
 }
 
 .menuItem {
@@ -210,7 +239,7 @@ select.topbarBtn {
 
 .menuItem:hover,
 .menuItem[aria-pressed='true'] {
-  background: var(--canvas-bg);
+  background: var(--control-hover);
 }
 
 /* Side panels recede: muted background, thin separators. */
@@ -270,7 +299,7 @@ select.topbarBtn {
 
 .panelToggles {
   display: flex;
-  gap: 6px;
+  gap: 2px;
   margin-left: 4px;
 }
 

@@ -3,6 +3,7 @@
  * and tests. A connector runs source-center → waypoints → target-center.
  */
 import type { Device, Link } from '@/model/types';
+import { placeDevice } from './sprites';
 
 export interface Pt {
   x: number;
@@ -23,8 +24,9 @@ export function iconEdgePoint(device: Device, toward: Pt): Pt {
   const dx = toward.x - c.x;
   const dy = toward.y - c.y;
   if (dx === 0 && dy === 0) return c;
-  const rx = Math.max(10, Math.min(device.width * 0.34, 22));
-  const ry = Math.max(8, Math.min(device.height * 0.38, 18));
+  const { box } = placeDevice(device, 'hero', c.x, c.y);
+  const rx = box.w / 2 + 4;
+  const ry = box.h / 2 + 4;
   const t = 1 / Math.sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry));
   return { x: c.x + dx * t, y: c.y + dy * t };
 }

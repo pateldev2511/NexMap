@@ -4,6 +4,7 @@
  */
 import type { CanvasObject, Device, Link, Rack, Subnet, Vlan } from '@/model/types';
 import { buildSvg } from './buildSvg';
+import { loadSpriteData } from '@/canvas/sprites';
 import { buildStandaloneHtml } from './html';
 import { rasterize, downloadBlob } from './raster';
 import { buildPdfBlob, type PageSize } from './pdf';
@@ -104,6 +105,7 @@ export async function runExport(
     includeLabels: opts.includeLabels,
     objects: scene.objects,
     projection: opts.projection,
+    sprites: await loadSpriteData(devices, opts.projection === 'iso' ? 'iso' : 'hero'),
     health: opts.health,
   });
 

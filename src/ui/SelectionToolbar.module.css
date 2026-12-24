@@ -14,8 +14,8 @@
   padding: 3px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  border-radius: 11px;
+  box-shadow: var(--float);
   animation: seltb-in 120ms ease-out;
 }
 

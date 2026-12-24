@@ -7,6 +7,7 @@ import { zipSync, strToU8 } from 'fflate';
 import type { CanvasObject, Device, Link, Rack, Subnet, Vlan } from '@/model/types';
 import { validate, severityRank } from '@/model/validate';
 import { buildSvg } from './buildSvg';
+import { loadSpriteData } from '@/canvas/sprites';
 import { rasterize } from './raster';
 import { buildPdfBlob } from './pdf';
 import { exportInventoryCsv, exportLinksCsv } from './csvExport';
@@ -63,6 +64,7 @@ export async function buildPackageZip(input: PackageInput, scale: number): Promi
     background: '#ffffff',
     includeLabels: true,
     objects: input.objects,
+    sprites: await loadSpriteData(input.devices, 'hero'),
   });
   const png = await rasterize(svg, {
     scale,

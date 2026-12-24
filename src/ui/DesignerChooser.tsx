@@ -1,4 +1,4 @@
-import { NexIcon } from './icons/NexIcon';
+import { DeviceThumb } from '@/canvas/DeviceSprite';
 import styles from './DesignerChooser.module.css';
 
 export type DesignerMode = 'network' | 'rack';
@@ -23,25 +23,28 @@ export function DesignerChooser({
 
       <div className={styles.cards}>
         <button className={styles.card} onClick={() => onPick('network')} autoFocus>
-          <span className={`${styles.icon} ${styles.net}`}>
-            <NexIcon name="connect" />
+          <span className={styles.art}>
+            <i style={{ left: '7%', top: 66 }}><DeviceThumb type="router" width={116} height={92} /></i>
+            <i style={{ left: '34%', top: 12 }}><DeviceThumb type="cloud" width={112} height={84} /></i>
+            <i style={{ right: '5%', top: 70 }}><DeviceThumb type="firewall" width={116} height={92} /></i>
           </span>
           <h3>Network Designer</h3>
           <p>
-            Draw topologies: routers, switches, firewalls, cloud. Connect devices, label links,
-            validate, and switch to isometric. The full diagram canvas.
+            Draw topologies, connect devices, label links and validate as you go, in 2D or 3D.
           </p>
           <span className={styles.go}>Start designing a network →</span>
         </button>
 
         <button className={styles.card} onClick={() => onPick('rack')}>
-          <span className={`${styles.icon} ${styles.rack}`}>
-            <NexIcon name="rack" />
+          <span className={styles.art}>
+            <i style={{ left: '8%', top: 14 }}><DeviceThumb type="rack" width={120} height={148} /></i>
+            <i style={{ right: '6%', top: 22 }}><DeviceThumb type="switch" width={158} height={66} /></i>
+            <i style={{ right: '6%', top: 90 }}><DeviceThumb type="server" width={158} height={74} /></i>
           </span>
           <h3>Rack Designer</h3>
           <p>
-            Build rack elevations: pick a rack, mount switches, servers, patch panels and PDUs at any
-            U, cable port-to-port with color &amp; labels, export PNG/PDF + a cable schedule.
+            Mount real gear, cable it port to port, walk around it in 3D, and hand off a cable
+            schedule.
           </p>
           <span className={styles.go}>Start designing a rack →</span>
         </button>

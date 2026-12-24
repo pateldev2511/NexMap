@@ -144,28 +144,31 @@ describe('buildSvg — connectors + annotation cards', () => {
   });
 });
 
-describe('buildSvg — projection icons', () => {
-  it('flat export uses the flat device-model art, not the 3D iso model', () => {
-    const a = createDevice('router', 0, 0, L, { name: 'R1' });
-    const svg = buildSvg([a], [], { background: '#fff', includeLabels: true });
-    expect(svg).toContain('data-flat-icon');
+describe('buildSvg — device artwork', () => {
+  const uri = 'data:image/webp;base64,AAAA';
+  const sprites = new Map([['router', uri]] as const);
+  const scale = (s: string) => Number(/href="#dev-router"[^>]*scale\(([\d.]+)\)/.exec(s)?.[1]);
+
+  it('embeds each render once, however many devices use it', () => {
+    const many = [0, 200, 400].map((x) => createDevice('router', x, 0, L));
+    const svg = buildSvg(many, [], { background: '#fff', includeLabels: true, sprites });
+    expect(svg.split(uri)).toHaveLength(2);
+    expect(svg.match(/href="#dev-router"/g)).toHaveLength(3);
   });
 
-  it('flat export scales the icon by device.iconScale', () => {
-    const base = createDevice('router', 0, 0, L);
-    const big = createDevice('router', 0, 0, L, { iconScale: 2 });
-    const svgBase = buildSvg([base], [], { background: '#fff', includeLabels: false });
-    const svgBig = buildSvg([big], [], { background: '#fff', includeLabels: false });
-    // The flat art is wrapped in a scale() transform driven by icon size.
-    const scale = (s: string) =>
-      Number(/data-flat-icon="1" transform="translate\([^)]*\) scale\(([\d.]+)\)"/.exec(s)?.[1]);
-    expect(scale(svgBig)).toBeGreaterThan(scale(svgBase));
+  it('scales the artwork by device.iconScale', () => {
+    const opts = { background: '#fff', includeLabels: false, sprites };
+    const base = buildSvg([createDevice('router', 0, 0, L)], [], opts);
+    const big = buildSvg([createDevice('router', 0, 0, L, { iconScale: 2 })], [], opts);
+    expect(scale(big)).toBeCloseTo(scale(base) * 2, 1);
   });
 
-  it('iso export keeps the 3D model (no flat-icon marker)', () => {
-    const a = createDevice('router', 0, 0, L, { name: 'R1' });
-    const svg = buildSvg([a], [], { background: '#fff', includeLabels: true, projection: 'iso' });
-    expect(svg).not.toContain('data-flat-icon');
+  it('draws a lettered tile when the artwork is not loaded, in both projections', () => {
+    for (const projection of ['flat', 'iso'] as const) {
+      const svg = buildSvg([createDevice('router', 0, 0, L)], [], { background: null, includeLabels: false, projection });
+      expect(svg).toContain('>R</text>');
+      expect(svg).not.toContain('<image');
+    }
   });
 });
 
@@ -179,7 +182,6 @@ describe('buildSvg', () => {
     expect(svg).toContain('<path');
     expect(svg).toContain(`data-id="${a.id}"`); // IDs preserved for round-trip
     expect(svg).toContain('R1');
-    // Phase 9.7: devices render a pictographic icon group, not a letter glyph.
     expect(svg).toContain('stroke-linecap="round"');
   });
 
@@ -212,9 +214,8 @@ describe('buildSvg', () => {
       projection: 'iso',
     });
     expect(isoSvg.startsWith('<svg')).toBe(true);
-    // Floor layer is sheared by the iso matrix; devices render as isometric 3D solids.
+    // Floor layer is sheared by the iso matrix; devices stand upright on it.
     expect(isoSvg).toContain('matrix(');
-    expect(isoSvg).toContain('<polygon'); // iso device faces
     expect(isoSvg).toContain('R1'); // labels still present
     // The iso projection changes geometry, so the output differs from flat.
     expect(isoSvg).not.toBe(flat);

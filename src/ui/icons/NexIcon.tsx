@@ -52,6 +52,9 @@ export type NexIconName =
   | 'ungroup'
   | 'bring-forward'
   | 'send-backward'
+  | 'plug'
+  | 'effects-on'
+  | 'effects-off'
   | 'trash';
 
 interface NexIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
@@ -91,6 +94,25 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M9 7V5h6v2" />
       <path d="M7 7l1 13h8l1-13" />
       <path d="M10 11v5M14 11v5" />
+    </>
+  ),
+  plug: (
+    <>
+      <path d="M9 3v5M15 3v5" />
+      <path d="M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z" />
+      <path d="M12 17v4" />
+    </>
+  ),
+  'effects-on': (
+    <>
+      <path d="M4 10v4h3l4 3.5v-11L7 10z" />
+      <path d="M14.5 9.5a3.5 3.5 0 0 1 0 5M17 7a7 7 0 0 1 0 10" />
+    </>
+  ),
+  'effects-off': (
+    <>
+      <path d="M4 10v4h3l4 3.5v-11L7 10z" />
+      <path d="M15 10l5 5M20 10l-5 5" />
     </>
   ),
   'new-file': (
@@ -423,7 +445,7 @@ export function NexIcon({ name, size = 16, ...props }: NexIconProps) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       {...props}

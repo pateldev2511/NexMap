@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Device, DeviceType, Link, TextObject } from '@/model/types';
 import { bodyText, setBody } from '@/model/callout';
 import { DEFAULT_LEADER } from '@/model/leader';
@@ -7,6 +7,9 @@ import { useProjectStore, type AlignEdge, type ProjectStore } from '@/store/proj
 import { CanvasSearch } from './CanvasSearch';
 import { MiniMap } from './MiniMap';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
+import { playFx } from '@/fx/fx';
+import { LiveCable, PlugFlash } from '@/fx/LiveCable';
+import { LINK_REACH_PX, distanceToDevice, nearestDevice } from './linkSnap';
 import { SelectionToolbar, ToolbarSep } from '@/ui/SelectionToolbar';
 import { QuickCreateMenu } from './QuickCreateMenu';
 import { placeToolbar } from '@/ui/toolbarPlace';
@@ -27,6 +30,7 @@ import { IsoDeviceNode } from './IsoDeviceNode';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
 import { IsoTextNode } from './IsoTextNode';
 import { ObjectNode } from './ObjectNode';
+import { placeDevice } from './sprites';
 import { CalloutLeaderLayer } from './CalloutLeaderLayer';
 import { CalloutFormatControls } from './CalloutFormatControls';
 import { CanvasToolbar } from './CanvasToolbar';
@@ -171,6 +175,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const [linkTarget, setLinkTarget] = useState<string | null>(null);
   const [pendingSource, setPendingSource] = useState<string | null>(null);
   const pendingSourceRef = useRef<string | null>(null);
+  /** The link that was just made — played once, then cleared. */
+  const [linkFlash, setLinkFlash] = useState<{ id: string; tick: number } | null>(null);
+  useEffect(() => {
+    if (!linkFlash) return;
+    const t = setTimeout(() => setLinkFlash(null), 900);
+    return () => clearTimeout(t);
+  }, [linkFlash]);
   // Swallows inertial trackpad wheel events after an Escape-cancel.
   const momentum = useRef(new MomentumGuard());
   // ── Input-machine adapter ────────────────────────────────────────────────
@@ -209,6 +220,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const setPending = useCallback((id: string | null) => {
     pendingSourceRef.current = id;
     setPendingSource(id);
+    if (id) playFx('pick');
+    setLinkCursor(null);
+    setLinkTarget(null);
   }, []);
 
   // Leader-attach: the callout awaiting a target while the user picks one
@@ -233,7 +247,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const canUndo = useProjectStore((s) => s.canUndo);
   const canRedo = useProjectStore((s) => s.canRedo);
   const cameraTick = useProjectStore((s) => s.cameraTick);
-  const health = useProjectStore((s) => s.health);
+  const fullHealth = useProjectStore((s) => s.health);
+  const showHealth = useProjectStore((s) => s.showHealth);
+  // Conflicts are mistakes and always show red; single points of failure are advice.
+  const health = useMemo(
+    () => (showHealth ? fullHealth : { criticalLinkPairs: [], conflictLinkIds: fullHealth.conflictLinkIds }),
+    [fullHealth, showHealth],
+  );
   const store = useProjectStore.getState;
 
   // Point a callout's leader at `targetId` (or clear it when null). One undo entry.
@@ -633,15 +653,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         } else if (ef.gesture === 'lasso') {
           setLassoPts((prev) => (prev ? [...prev, { x: ef.x, y: ef.y }] : [{ x: ef.x, y: ef.y }]));
         } else if (ef.gesture === 'link' || ef.gesture === 'relink') {
-          const c = toFlat(ef.x, ef.y);
-          setLinkCursor(c);
-          const excl =
+          trackLink(
+            toFlat(ef.x, ef.y),
             ef.gesture === 'link'
               ? (ef.data as { sourceId: string }).sourceId
-              : (ef.data as { otherId: string }).otherId;
-          const hit = store().hitTest(c.x, c.y);
-          const target = hit.find((id) => id !== excl && store().getDevice(id));
-          setLinkTarget(target ?? null);
+              : (ef.data as { otherId: string }).otherId,
+          );
         } else if (ef.gesture === 'pan') {
           const prev = panPrev.current;
           panPrev.current = { x: ef.x, y: ef.y };
@@ -734,20 +751,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           const cm = getConnectMode();
           const movedFar = Math.hypot(ef.x - d.startX, ef.y - d.startY) > 8;
           const releasePt = toFlat(ef.x, ef.y);
-          // Resolve the drop target from a FRESH hit-test at the release
-          // point — the linkTarget hover state can lag one pointermove when
-          // move and up land in the same frame (fast flick, touch).
-          const releaseHits = store().hitTest(releasePt.x, releasePt.y);
-          const target =
-            releaseHits.find((id) => store().getDevice(id) && id !== d.sourceId) ??
-            linkTarget;
-          const overEmpty = !releaseHits.some((id) => store().getDevice(id));
-          if (cm !== 'click' && target && target !== d.sourceId) {
-            const id = store().connect(d.sourceId, target);
-            if (id) {
-              store().select([id]);
-              store().runValidation();
-            }
+          // Resolve the drop target FRESH at the release point — the linkTarget
+          // hover state can lag one pointermove when move and up land in the
+          // same frame (fast flick, touch).
+          const target = linkTargetAt(releasePt, d.sourceId);
+          const overEmpty = !store()
+            .hitTest(releasePt.x, releasePt.y)
+            .some((id) => store().getDevice(id));
+          if (cm !== 'click' && target && movedFar) {
+            plugLink(d.sourceId, target);
             setPending(null);
           } else if (movedFar && overEmpty) {
             setQuickCreate({ sx: ef.x, sy: ef.y, fx: releasePt.x, fy: releasePt.y, sourceId: d.sourceId });
@@ -763,12 +775,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             endpoint: 'source' | 'target';
             otherId: string;
           };
-          const target = linkTarget;
+          const target = linkTargetAt(toFlat(ef.x, ef.y), d.otherId);
           setLinkCursor(null);
           setLinkTarget(null);
           // Drop on a valid device → re-wire; drop in air or on the other
           // endpoint (relinkEndpoint rejects self-loop) → snap back.
-          if (target) store().relinkEndpoint(d.linkId, d.endpoint, target);
+          if (target && store().relinkEndpoint(d.linkId, d.endpoint, target)) {
+            setLinkFlash({ id: d.linkId, tick: performance.now() });
+            playFx('plug');
+          }
         } else if (ef.gesture === 'pan') {
           // data is null for a machine-seeded survivor pan (pinch → one
           // finger) — that's a touch pan, never a right-drag.
@@ -886,6 +901,77 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     },
     [projection, size],
   );
+
+  /** Connect two devices and make it felt. The one path every link gesture ends in. */
+  const plugLink = useCallback(
+    (sourceId: string, targetId: string) => {
+      const id = store().connect(sourceId, targetId);
+      if (id) {
+        store().select([id]);
+        store().runValidation();
+        setLinkFlash({ id, tick: performance.now() });
+      }
+      playFx(id ? 'plug' : 'reject');
+    },
+    [store],
+  );
+  /** What a link end at this canvas point attaches to: under the pointer, else within reach. */
+  const linkTargetAt = useCallback(
+    (p: { x: number; y: number }, exclude: string): string | null => {
+      const under = store()
+        .hitTest(p.x, p.y)
+        .find((id) => id !== exclude && store().getDevice(id));
+      if (under) return under;
+      // Still over the source: they haven't gone anywhere yet, don't leap to a neighbour.
+      const src = store().getDevice(exclude);
+      if (src && distanceToDevice(src, p) === 0) return null;
+      const reach = LINK_REACH_PX / viewportRef.current.scale;
+      return nearestDevice(store().devicesAll(), p, reach, exclude)?.id ?? null;
+    },
+    [store],
+  );
+  const trackLink = (p: { x: number; y: number }, exclude: string) => {
+    const target = linkTargetAt(p, exclude);
+    if (target && target !== linkTarget) playFx('snap');
+    setLinkCursor(p);
+    setLinkTarget(target);
+  };
+
+  // Frame content that arrives wholesale (template, opened file, import) and re-frame when
+  // switching between 2D and 3D, whose projections put the same diagram somewhere else.
+  const frameContent = () => {
+    let b = store().contentBounds();
+    if (size.w === 0 || b.width <= 0 || b.height <= 0) return;
+    if (projection === 'iso') {
+      // Projecting the bounding BOX leaves big empty corners; frame what's really there.
+      const pts = [...store().devicesAll(), ...store().objectsAll()].flatMap((o) =>
+        [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) =>
+          isoProjectPx(o.x + i! * o.width, o.y + j! * o.height, GRID_SIZE, ISO_TILE),
+        ),
+      );
+      const x = Math.min(...pts.map((p) => p.x));
+      const y = Math.min(...pts.map((p) => p.y)) - 60; // name cards float above the tiles
+      b = { x, y, width: Math.max(...pts.map((p) => p.x)) - x, height: Math.max(...pts.map((p) => p.y)) - y };
+    }
+    // Keep clear of the floating chrome: toolbar on top, zoom bar and minimap below.
+    const TOP = 64;
+    const h = Math.max(200, size.h - TOP - 90);
+    const v = fitToBox(b, size.w, h, 56);
+    const scale = Math.min(v.scale, 1.5); // three devices shouldn't fill the screen
+    const mid = screenToCanvas(v, size.w / 2, h / 2);
+    setViewport({ scale, tx: size.w / 2 - mid.x * scale, ty: TOP + h / 2 - mid.y * scale });
+  };
+  const deviceCount = store().devicesAll().length;
+  const framedRef = useRef({ count: deviceCount, projection, sized: false });
+  useLayoutEffect(() => {
+    if (size.w === 0) return;
+    const prev = framedRef.current;
+    const arrived = deviceCount >= 3 && (prev.count === 0 || !prev.sized);
+    const turned = prev.projection !== projection;
+    framedRef.current = { count: deviceCount, projection, sized: true };
+    if (arrived || turned) frameContent();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceCount, projection, size.w > 0]);
 
   const zoomToSelection = useCallback(() => {
     const b = selectionBounds(useProjectStore.getState());
@@ -1015,6 +1101,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const onLinkDown = useCallback(
     (e: React.PointerEvent, id: string) => {
       if (e.button !== 0) return; // let right/middle pan
+      // A second finger (pinch/pan) or a cable in hand: the root owns this press, and a
+      // link that happens to be underneath must not swallow it.
+      if (machine.current.phase !== 'idle' || pendingSourceRef.current) return;
       if (store().mode === 'connect') return;
       e.stopPropagation();
       store().select([id], e.shiftKey);
@@ -1073,20 +1162,18 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           return;
         }
       }
+      // Click-to-connect: with a source waiting, a press on any other device lands the
+      // link — whichever tool is active, because the cable is visibly in hand.
+      const pending = pendingSourceRef.current;
+      if (pending && store().getDevice(id)) {
+        e.stopPropagation();
+        if (pending !== id) plugLink(pending, id);
+        setPending(null);
+        return;
+      }
       // In connect mode, pressing a DEVICE starts a link drag (not objects).
       if (store().mode === 'connect') {
         if (!store().getDevice(id)) return;
-        // Click-to-connect: a second click on a different device completes the link.
-        const pending = pendingSourceRef.current;
-        if (pending && pending !== id) {
-          const lid = store().connect(pending, id);
-          if (lid) {
-            store().select([lid]);
-            store().runValidation();
-          }
-          setPending(null);
-          return;
-        }
         startLinkFrom(e, id);
         return;
       }
@@ -1120,7 +1207,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         y: sy,
       });
     },
-    [spaceHeld, store, localPoint, startLinkFrom, setPending, readOnly, attachCalloutTo, setAnchorPick],
+    [spaceHeld, store, localPoint, startLinkFrom, plugLink, setPending, readOnly, attachCalloutTo, setAnchorPick],
   );
 
   const onLabelDoubleClick = useCallback(
@@ -1170,6 +1257,14 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         return;
       }
       if (e.button !== 0) return; // any other non-left press: ignore
+      const waiting = pendingSourceRef.current;
+      if (waiting) {
+        // Cable in hand: land it on whatever the magnet has hold of, else put it down.
+        const target = linkTargetAt(toFlat(sx, sy), waiting);
+        if (target) plugLink(waiting, target);
+        setPending(null);
+        return;
+      }
       if (store().mode === 'connect') return; // empty press in connect mode = noop
       if (store().mode === 'text') {
         const c = toFlat(sx, sy);
@@ -1222,8 +1317,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         y: sy,
       });
     },
-    [spaceHeld, store, localPoint, readOnly, toFlat],
+    [spaceHeld, store, localPoint, readOnly, toFlat, linkTargetAt, plugLink, setPending],
   );
+
+  const trackLinkRef = useRef(trackLink);
+  trackLinkRef.current = trackLink;
 
   // Keyboard selection: Tab focuses a device node, Enter/Space selects it.
   const onActivateNode = useCallback((id: string) => store().select([id]), [store]);
@@ -1243,7 +1341,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       const { sx, sy } = localPoint(e);
       const canvasPt = toFlat(sx, sy);
       const hit = store().hitTest(canvasPt.x, canvasPt.y);
-      const top = hit.find((id) => store().getDevice(id)) ?? null;
+      let top = hit.find((id) => store().getDevice(id)) ?? null;
+      const waiting = pendingSourceRef.current;
+      if (waiting) trackLinkRef.current(canvasPt, waiting);
+      // The connect handles straddle the device's edge: keep them while the pointer is on
+      // its way to one, instead of snatching them away at the boundary.
+      const last = !top && hoveredId ? store().getDevice(hoveredId) : undefined;
+      if (last && distanceToDevice(last, canvasPt) <= 30 / viewportRef.current.scale) top = last.id;
       if (top !== hoveredId) setHoveredId(top);
     },
     [store, localPoint, hoveredId, toFlat],
@@ -1280,6 +1384,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       const id = s.addDeviceAt(type, x, y);
       s.select([id]);
       s.runValidation();
+      playFx('place');
     },
     // toFlat, not viewport: see startLinkFrom (stale-projection fix).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1498,7 +1603,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       : machine.current.gesture === 'relink'
         ? // anchor the rubber at the FIXED endpoint
           store().getDevice((machine.current.data as { otherId: string }).otherId)
-        : undefined;
+        : pendingSource
+          ? store().getDevice(pendingSource)
+          : undefined;
 
   // While a link is selected its relink endpoint handles own the device edges, so the
   // hover connect-ports yield to avoid overlapping click targets (eng-review lock).
@@ -1836,14 +1943,28 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           {linkSource &&
             linkCursor &&
             (() => {
-              const start = iconEdgePoint(linkSource, linkCursor);
+              const target = linkTarget ? store().getDevice(linkTarget) : undefined;
+              const head = target ? iconEdgePoint(target, center(linkSource)) : linkCursor;
+              const d = machine.current.data as { startX?: number } | null;
+              const canCreate = machine.current.gesture === 'link' && d?.startX != null;
+              const away = distanceToDevice(linkSource, linkCursor) * viewport.scale > 30;
               return (
-                <line
-                  className={styles.rubber}
-                  x1={start.x}
-                  y1={start.y}
-                  x2={linkCursor.x}
-                  y2={linkCursor.y}
+                <LiveCable
+                  testId="link-drag"
+                  from={iconEdgePoint(linkSource, head)}
+                  to={head}
+                  state={target ? 'ready' : 'loose'}
+                  color="#2563eb"
+                  unit={1 / viewport.scale}
+                  label={
+                    projection === 'iso'
+                      ? null // the floor plane would shear the text
+                      : target
+                        ? target.name
+                        : canCreate && away
+                          ? 'Release to add a device'
+                          : null
+                  }
                 />
               );
             })()}
@@ -1863,6 +1984,29 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                 onLabelDoubleClick={onLabelDoubleClick}
               />
             ))}
+
+          {linkFlash &&
+            (() => {
+              const l = store().getLink(linkFlash.id);
+              const a = l && store().getDevice(l.sourceId);
+              const b = l && store().getDevice(l.targetId);
+              if (!l || !a || !b) return null;
+              const noWp = (l.waypoints?.length ?? 0) === 0;
+              const pts =
+                l.routing === 'orthogonal' && noWp
+                  ? orthogonalIconPoints(a, b)
+                  : connectorIconPoints(l, a, b);
+              return (
+                <PlugFlash
+                  key={linkFlash.tick}
+                  d={pathD(pts)}
+                  a={pts[0]!}
+                  b={pts[pts.length - 1]!}
+                  color="#22c55e"
+                  unit={1 / viewport.scale}
+                />
+              );
+            })()}
 
           {/* Callout leaders render in BOTH projections: they're scene-space lines,
               so the enclosing ISO_MATRIX group projects them for free in iso (W5). */}
@@ -1909,29 +2053,16 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             mode === 'select' &&
             handleDevice &&
             !anyLinkSelected &&
+            !pendingSource &&
             machine.current.phase === 'idle' &&
-            (() => {
-              const c = center(handleDevice);
-              const dirs = [
-                { x: c.x + 100, y: c.y },
-                { x: c.x - 100, y: c.y },
-                { x: c.x, y: c.y - 100 },
-                { x: c.x, y: c.y + 100 },
-              ];
-              return dirs.map((to, i) => {
-                const h = iconEdgePoint(handleDevice, to);
-                return (
-                  <circle
-                    key={i}
-                    className={styles.connectHandle}
-                    cx={h.x}
-                    cy={h.y}
-                    r={5 / viewport.scale}
-                    onPointerDown={(e) => startLinkFrom(e, handleDevice.id)}
-                  />
-                );
-              });
-            })()}
+            connectHandles(handleDevice).map((h, i) => (
+              <ConnectHandle
+                key={i}
+                at={h}
+                unit={1 / viewport.scale}
+                onPointerDown={(e) => startLinkFrom(e, handleDevice.id)}
+              />
+            ))}
         </g>
 
         {/* Upright iso layer (Phase 9.3): device tiles + connect handle, NOT
@@ -1975,30 +2106,16 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               mode === 'select' &&
               handleDevice &&
               !anyLinkSelected &&
+              !pendingSource &&
               machine.current.phase === 'idle' &&
-              (() => {
-                const c = center(handleDevice);
-                const dirs = [
-                  { x: c.x + 100, y: c.y },
-                  { x: c.x - 100, y: c.y },
-                  { x: c.x, y: c.y - 100 },
-                  { x: c.x, y: c.y + 100 },
-                ];
-                return dirs.map((to, i) => {
-                  const edge = iconEdgePoint(handleDevice, to);
-                  const p = isoProjectPx(edge.x, edge.y, GRID_SIZE, ISO_TILE);
-                  return (
-                    <circle
-                      key={i}
-                      className={styles.connectHandle}
-                      cx={p.x}
-                      cy={p.y}
-                      r={5 / viewport.scale}
-                      onPointerDown={(e) => startLinkFrom(e, handleDevice.id)}
-                    />
-                  );
-                });
-              })()}
+              connectHandles(handleDevice).map((h, i) => (
+                <ConnectHandle
+                  key={i}
+                  at={isoProjectPx(h.x, h.y, GRID_SIZE, ISO_TILE)}
+                  unit={1 / viewport.scale}
+                  onPointerDown={(e) => startLinkFrom(e, handleDevice.id)}
+                />
+              ))}
           </g>
         )}
 
@@ -2129,6 +2246,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               : s.addDeviceAt(type, x, y);
             s.select([id]);
             s.runValidation();
+            playFx(quickCreate.sourceId ? 'plug' : 'place');
             setQuickCreate(null);
           }}
         />
@@ -2372,6 +2490,41 @@ function FlatSelectionToolbar({
   );
 }
 
+/** Where a device offers its connect handles: the middle of each side. */
+function connectHandles(d: Device): { x: number; y: number }[] {
+  const c = center(d);
+  const { box } = placeDevice(d, 'hero', c.x, c.y);
+  return [
+    { x: box.x + box.w + 7, y: c.y },
+    { x: box.x - 7, y: c.y },
+    { x: c.x, y: box.y - 7 },
+    { x: c.x, y: box.y + box.h + 7 },
+  ];
+}
+
+/** A handle you can actually hit: a modest dot inside a generous invisible target. */
+function ConnectHandle({
+  at,
+  unit,
+  onPointerDown,
+}: {
+  at: { x: number; y: number };
+  unit: number;
+  onPointerDown: (e: React.PointerEvent) => void;
+}) {
+  return (
+    <g
+      className={styles.handleHit}
+      transform={`translate(${at.x} ${at.y}) scale(${unit})`}
+      onPointerDown={onPointerDown}
+    >
+      <circle r={12} fill="transparent" />
+      <circle className={styles.connectHandle} r={6} />
+      <path d="M-2.6 0h5.2M0 -2.6v5.2" stroke="#fff" strokeWidth={1.5} strokeLinecap="round" pointerEvents="none" />
+    </g>
+  );
+}
+
 /**
  * The connector layer: shadow (iso), hit path, styled link path, and the three
  * label kinds, for every visible link. Memoized (W1c) — all props hold identity
@@ -2451,6 +2604,8 @@ const LinkLayer = memo(function LinkLayer({
               markerEnd={arrow === 'end' || arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
               markerStart={arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
             />
+            {/* Traffic, only along what's selected: it says "this is what connects here". */}
+            {(sel || incident) && <path className={styles.linkFlow} d={d} />}
             {lblAt && (
               <text
                 className={styles.linkLabel}

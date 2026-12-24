@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { getPanelOpen, setPanelOpen } from '@/lib/prefs';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -39,6 +39,12 @@ export function BottomPanel() {
   useProjectStore((s) => s.rev); // refresh on model change
   const issues = useProjectStore((s) => s.issues);
   const store = useProjectStore.getState;
+  // Risk colours belong to the question "what's fragile here?". Always on, they painted
+  // almost every link of a simple tree amber, and a finished diagram looked broken.
+  useEffect(() => {
+    store().setShowHealth(open && tab === 'health');
+    return () => store().setShowHealth(false);
+  }, [open, tab, store]);
 
   const devices = store().devicesAll();
   const links = store().linksAll();
@@ -667,6 +673,8 @@ function HealthPanel({ devices }: { devices: Device[] }) {
         <span className={`${styles.scoreBadge} ${scoreTone}`}>{health.score}</span>
         <span className={styles.scoreLabel}>
           Topology soundness{health.scanDerived ? ' · some links are scan-inferred' : ''}
+          {health.criticalLinkPairs.length > 0 &&
+            ' · amber links have no backup path (shown while this tab is open)'}
         </span>
       </div>
 

@@ -25,3 +25,10 @@
   stroke-width: 1.5;
   pointer-events: none;
 }
+
+/* On a phone it would cover a third of the diagram it is a map of. */
+@media (max-width: 640px) {
+  .miniMap {
+    display: none;
+  }
+}

@@ -22,7 +22,9 @@ import { CommandPalette, type PaletteCommand } from './ui/CommandPalette';
 import { keyboardRouter } from './input/router';
 import { useQuietChrome } from './ui/useQuietChrome';
 import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
+import { applyFx, setFx, useFx } from './fx/fx';
 import { applyReduceMotion, getReduceMotion } from './lib/prefs';
+import { preloadSprites } from './canvas/sprites';
 import { installTooltips } from './ui/tooltip';
 import { ReadOnlyBanner, ErrorToast, NoticeToast } from './ui/dialogs/ReadOnlyBanner';
 import { NexIcon } from './ui/icons/NexIcon';
@@ -84,6 +86,7 @@ function EditableTitle() {
 
 export function App() {
   const [theme, toggleTheme] = useTheme();
+  const effects = useFx();
   const [view, setView] = useState<'editor' | 'perf'>('editor');
   const [firstRunDone, setFirstRunDone] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -117,6 +120,9 @@ export function App() {
   // Apply the saved reduced-motion preference on launch.
   useEffect(() => {
     applyReduceMotion(getReduceMotion());
+    applyFx();
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
+    idle(() => preloadSprites());
   }, []);
 
   // Hover/focus tooltips: one body-level singleton that auto-covers every control
@@ -257,6 +263,15 @@ export function App() {
       >
         <NexIcon name={mode === 'rack' ? 'rack' : 'connect'} />
         <span>{mode === 'rack' ? 'Rack designer' : 'Network designer'}</span>
+      </button>
+      <button
+        className={shell.topbarBtn}
+        onClick={() => setFx(!effects)}
+        aria-pressed={effects}
+        aria-label="Sounds and effects"
+        title={effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on'}
+      >
+        <NexIcon name={effects ? 'effects-on' : 'effects-off'} />
       </button>
       <MoreMenu>
         {(close) => (
@@ -489,6 +504,7 @@ export function App() {
                 { id: 'redo', label: 'Redo', hint: '⌘⇧Z', run: doRedo },
                 { id: 'switch', label: 'Switch designer…', run: switchDesigner },
                 { id: 'theme', label: 'Toggle theme', run: toggleTheme },
+                { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', run: () => setShowHelp(true) },
                 { id: 'about', label: 'About & privacy', run: () => setShowAbout(true) },
               ];

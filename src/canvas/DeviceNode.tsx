@@ -3,9 +3,10 @@ import type { Device } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { defaultDeviceName } from '@/model/schema';
 import { deviceVisual, LOD_GLYPH_ONLY, LOD_LABEL_HIDE } from './deviceVisuals';
-import { FlatIcon } from './FlatIcon';
+import { DeviceSprite } from './DeviceSprite';
+import { placeDevice } from './sprites';
 import { NodeInfoCard } from './NodeInfoCard';
-import { clampIconScale, DEFAULT_LABEL_HEIGHT } from './nodeCard';
+import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
 import styles from './Canvas.module.css';
 
 interface DeviceNodeProps {
@@ -55,9 +56,9 @@ function DeviceNodeImpl({
   const detailed = scale >= LOD_GLYPH_ONLY;
   const { width, height } = device;
   const cx = width / 2;
-  const cy = height / 2 - 1;
-  const iconSize =
-    Math.max(22, Math.min(width * 0.72, height * 0.82)) * clampIconScale(device.iconScale);
+  const cy = height / 2;
+  const art = placeDevice(device, 'hero', cx, cy);
+  const { x: ax, y: ay, w: aw, h: ah } = art.box;
 
   return (
     <g
@@ -78,23 +79,25 @@ function DeviceNodeImpl({
       }}
       data-id={device.id}
     >
-      <rect className={styles.hitArea} width={width} height={height} rx={8} />
+      {/* The artwork is larger than the model box; the press target covers both. */}
+      <rect
+        className={styles.hitArea}
+        x={Math.min(0, ax)}
+        y={Math.min(0, ay)}
+        width={Math.max(width, aw)}
+        height={Math.max(height, ah)}
+        rx={8}
+      />
       <rect
         className={styles.deviceTileHalo}
-        x={cx - iconSize / 2 - 3}
-        y={cy - iconSize / 2 - 3}
-        width={iconSize + 6}
-        height={iconSize + 6}
-        rx={iconSize * 0.24 + 3}
+        x={ax - 7}
+        y={ay - 7}
+        width={aw + 14}
+        height={ah + 14}
+        rx={14}
       />
       {detailed ? (
-        <FlatIcon
-          type={device.type}
-          accent={visual.accent}
-          cx={cx}
-          cy={cy}
-          size={iconSize}
-        />
+        <DeviceSprite className={styles.sprite} type={device.type} view="hero" at={art} />
       ) : (
         <text className={styles.glyph} x={cx} y={cy} fill={visual.accent}>
           {visual.glyph}
@@ -105,7 +108,7 @@ function DeviceNodeImpl({
           name={device.name}
           descriptionHtml={device.descriptionHtml}
           cx={cx}
-          anchorY={cy - iconSize / 2}
+          anchorY={ay}
           labelHeight={device.labelHeight ?? DEFAULT_LABEL_HEIGHT}
           selected={selected}
           onDoubleClickName={(e) => onLabelDoubleClick?.(e, device.id)}
@@ -116,15 +119,15 @@ function DeviceNodeImpl({
           name="lock"
           className={styles.lockMark}
           size={12}
-          x={cx + iconSize * 0.33}
-          y={cy + iconSize * 0.22}
+          x={ax + aw - 6}
+          y={ay + ah - 6}
         />
       )}
       {/* Validation badge: color plus vector mark for non-color recognition. */}
       {hasIssue && detailed && (
         <g
           className={styles.issueBadge}
-          transform={`translate(${cx + iconSize * 0.46} ${cy - iconSize * 0.45})`}
+          transform={`translate(${ax + aw} ${ay})`}
         >
           <circle r={7} />
           <path d="M0 -3.8v4.3" />

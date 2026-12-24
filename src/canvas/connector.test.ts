@@ -56,9 +56,9 @@ describe('connector geometry', () => {
   it('trims rendered connectors to the visible icon edge', () => {
     const pts = connectorIconPoints(createLink(a.id, b.id, L), a, b);
     expect(pts[0]!.x).toBeGreaterThan(28);
-    expect(pts[0]!.x).toBeLessThan(55);
+    expect(pts[0]!.x).toBeLessThan(80);
     expect(pts[1]!.x).toBeLessThan(228);
-    expect(pts[1]!.x).toBeGreaterThan(200);
+    expect(pts[1]!.x).toBeGreaterThan(176);
   });
 });
 

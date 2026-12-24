@@ -286,6 +286,9 @@ export interface ProjectStore {
   issues: ValidationIssue[];
   /** Topology-health report, recomputed on the same debounce as validation. */
   health: HealthReport;
+  /** Colour links by topology risk. On only while the Health panel is open. */
+  showHealth: boolean;
+  setShowHealth(on: boolean): void;
   canUndo: boolean;
   canRedo: boolean;
   dirty: boolean;
@@ -527,6 +530,13 @@ export interface ProjectStore {
   placeInRack(deviceId: string, rackId: string, slot: Slot): FitResult;
   /** Clear a device's rack placement (move to the unplaced tray). */
   unmountFromRack(deviceId: string): void;
+  /** Create a device already mounted in a rack, as ONE undo. Null if the slot can't take it. */
+  mountNewDevice(
+    type: DeviceType,
+    fields: Partial<Device>,
+    rackId: string,
+    slot: Slot,
+  ): string | null;
   /** Add a physical cable; returns its id, or null if the connection is invalid. */
   connectRackCable(
     aEnd: RackCableEnd,
@@ -535,6 +545,12 @@ export interface ProjectStore {
     label?: string,
     lengthFt?: number,
   ): string | null;
+  /** Run several cables as ONE undo entry, skipping any that are invalid. Returns count made. */
+  connectRackCables(
+    runs: { aEnd: RackCableEnd; bEnd: RackCableEnd; color: string; lengthFt?: number }[],
+  ): number;
+  /** Move one plug of a cable to another free port (one undo). False if the port can't take it. */
+  moveRackCableEnd(id: string, end: 'a' | 'b', to: RackCableEnd, lengthFt?: number): boolean;
   updateRackCable(id: string, before: Partial<RackCable>, after: Partial<RackCable>): void;
   /** Estimate + fill length (ft) from rack geometry for every cable missing one. Returns count updated. */
   autoLengthRackCables(): number;
@@ -567,6 +583,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     const active = get()?.activeLayerId; // get() is undefined during store init
     if (active && model.layers.has(active)) return active;
     return model.layers.keys().next().value ?? 'default';
+  }
+
+  /** Is this a real port on a real device? */
+  function portExists(end: RackCableEnd): boolean {
+    return (model.devices.get(end.deviceId)?.interfaces ?? []).some((i) => i.id === end.ifaceId);
   }
 
   /** Generated content for a title-block / legend, from current project data. */
@@ -649,6 +670,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     selection: new Set<string>(),
     selectedPort: null,
     issues: [],
+    showHealth: false,
+    setShowHealth(on) {
+      if (get().showHealth !== on) set({ showHealth: on });
+    },
     health: {
       issues: [],
       score: 100,
@@ -2439,6 +2464,24 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       history.commitCoalesceBoundary();
       return { ok: true };
     },
+    mountNewDevice(type, fields, rackId, slot) {
+      const rack = model.racks.get(rackId);
+      if (!rack) return null;
+      const occupants = [...model.devices.values()].filter((d) => d.rackId === rackId);
+      const depth = isFullDepth(type) ? 'full' : 'shallow';
+      if (!canFit(rack, occupants, { ...slot, depth }).ok) return null;
+      const { ru, ruSpan, mount, side, bay } = slot;
+      // Parked far off the network canvas: rack gear isn't part of that drawing.
+      const device: Device = {
+        ...createDevice(type, -9999, -9999, firstLayerId()),
+        ...fields,
+        rackId, ru, ruSpan, mount, side, bay,
+      };
+      commit(new AddDeviceCommand(device));
+      index.insert(device.id, deviceBox(device));
+      history.commitCoalesceBoundary();
+      return device.id;
+    },
     unmountFromRack(deviceId) {
       const d = model.devices.get(deviceId);
       if (!d || d.rackId == null) return;
@@ -2453,11 +2496,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
     connectRackCable(aEnd, bEnd, color, label, lengthFt) {
       const existing = [...model.rackCables.values()];
-      const hasEnd = (end: RackCableEnd) => {
-        const d = model.devices.get(end.deviceId);
-        return (d?.interfaces ?? []).some((iface) => iface.id === end.ifaceId);
-      };
-      if (!hasEnd(aEnd) || !hasEnd(bEnd)) return null;
+      if (!portExists(aEnd) || !portExists(bEnd)) return null;
       if (!checkConnect(existing, aEnd, bEnd).ok) return null;
       const cable = createRackCable(aEnd, bEnd, color, {
         ...(label ? { label } : {}),
@@ -2466,6 +2505,44 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       commit(new AddRackCableCommand(cable));
       history.commitCoalesceBoundary();
       return cable.id;
+    },
+    connectRackCables(runs) {
+      const planned = [...model.rackCables.values()];
+      const cmds: Command[] = [];
+      for (const r of runs) {
+        if (!portExists(r.aEnd) || !portExists(r.bEnd)) continue;
+        if (!checkConnect(planned, r.aEnd, r.bEnd).ok) continue;
+        const cable = createRackCable(
+          r.aEnd,
+          r.bEnd,
+          r.color,
+          r.lengthFt ? { lengthFt: r.lengthFt } : {},
+        );
+        planned.push(cable); // later runs must respect earlier ones in the same batch
+        cmds.push(new AddRackCableCommand(cable));
+      }
+      if (!cmds.length) return 0;
+      commit(transaction('Connect ports', cmds));
+      history.commitCoalesceBoundary();
+      return cmds.length;
+    },
+    moveRackCableEnd(id, end, to, lengthFt) {
+      const cable = model.rackCables.get(id);
+      if (!cable || !portExists(to)) return false;
+      const others = [...model.rackCables.values()].filter((c) => c.id !== id);
+      const fixed = end === 'a' ? cable.bEnd : cable.aEnd;
+      if (!checkConnect(others, fixed, to).ok) return false;
+      const key = end === 'a' ? 'aEnd' : 'bEnd';
+      history.commitCoalesceBoundary(); // two re-plugs in a row are two undos
+      commit(
+        new UpdateRackCableCommand(
+          id,
+          { [key]: cable[key], lengthFt: cable.lengthFt },
+          { [key]: to, lengthFt: lengthFt ?? cable.lengthFt },
+        ),
+      );
+      history.commitCoalesceBoundary();
+      return true;
     },
     updateRackCable(id, before, after) {
       commit(new UpdateRackCableCommand(id, before, after));

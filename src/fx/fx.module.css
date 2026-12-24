@@ -1,0 +1,63 @@
+/* Decorative motion only. Everything here is inert unless <html data-fx="on">, and the
+   reduced-motion rules (OS and in-app) switch it off independently of sound. */
+
+.halo {
+  transform-origin: 0 0;
+}
+
+.flash {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(:root[data-fx='on']:not([data-reduce-motion='true'])) .halo {
+    animation: fxHalo 700ms ease-in-out infinite alternate;
+  }
+
+  :global(:root[data-fx='on']:not([data-reduce-motion='true'])) .flash {
+    display: inline;
+  }
+
+  .ring {
+    animation: fxRing 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .surge {
+    stroke-dasharray: 0.12 1;
+    animation: fxSurge 620ms ease-in-out both;
+  }
+}
+
+@keyframes fxHalo {
+  from {
+    transform: scale(0.88);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes fxRing {
+  from {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes fxSurge {
+  from {
+    stroke-dashoffset: 0.12;
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  to {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
