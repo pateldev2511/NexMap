@@ -1,3 +1,4 @@
+import { isStorageKept, keepStorage } from '@/persistence/keepStorage';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clearPrefs, prefsPersistent } from '@/lib/prefs';
 import {
@@ -544,6 +545,8 @@ const idbAvailable = typeof indexedDB !== 'undefined';
 
 function Capabilities() {
   const [usage, setUsage] = useState('…');
+  const [safe, setSafe] = useState<boolean | null>(null);
+  useEffect(() => void isStorageKept().then(setSafe), []);
   useEffect(() => {
     const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
     const estimate = navigator.storage?.estimate?.();
@@ -558,6 +561,9 @@ function Capabilities() {
     [files, files ? 'Save writes back to your file' : 'Save downloads a new file each time'],
     [idbAvailable, idbAvailable ? 'Autosave and recovery are on' : 'Autosave is off, so save often'],
     [kept, kept ? 'Settings are remembered' : 'Settings last for this session only'],
+    ...(safe === null
+      ? []
+      : [[safe, safe ? 'The browser will keep your autosaves' : 'The browser may delete autosaves if the disk fills up'] as [boolean, string]]),
   ];
   return (
     <ul className={styles.caps}>
@@ -571,6 +577,13 @@ function Capabilities() {
           {text}
         </li>
       ))}
+      {safe === false && (
+        <li>
+          <button className={shared.btn} onClick={() => void keepStorage().then(setSafe)}>
+            Ask it to keep them
+          </button>
+        </li>
+      )}
       <li className={styles.usage}>Storage used: {usage}</li>
     </ul>
   );

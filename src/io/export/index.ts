@@ -3,11 +3,13 @@
  * the dialog stays declarative and the build/download wiring lives in one place.
  */
 import type { CanvasObject, Device, Link, NexMapDocument, Rack, Subnet, Vlan } from '@/model/types';
+import { protectText, type Lock } from '@/persistence/vault';
 import { buildDiagramSvg, type DiagramRenderOptions } from './diagram';
 import { loadSpriteData } from '@/canvas/sprites';
 import { buildStandaloneHtml } from './html';
 import { rasterize, downloadBlob, scaleWarning } from './raster';
-import { buildPdf, pdfWarning, type PageSize } from './pdf';
+import { buildPdf, pdfWarning, type PageSize, buildPagedPdf, drawingArea, viewBoxOf, MIN_LEGIBLE_PT, type PdfPage } from './pdf';
+import { drawnAt, planAreas, planSheets, type PdfPages } from './pdfPages';
 import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport';
 import { buildRulesReport, hasDeclaredRules, type RulesReportInput } from './rulesReport';
 import { buildPackageZip, packageSvg } from './zip';
@@ -50,6 +52,8 @@ export interface ExportScene {
   doc: NexMapDocument;
   /** The whole design + its declared rules, for the rules report (never scoped). */
   rules?: RulesReportInput;
+  /** The open project's password: its editable file inside a package keeps it. */
+  lock?: Lock | null;
   /** Validation issues the app already computed, for the network documentation (else it computes them). */
   issues?: readonly ValidationIssueLike[];
 }
@@ -61,6 +65,8 @@ export interface ExportOptions extends DiagramRenderOptions {
   pageSize: PageSize;
   orientation: 'portrait' | 'landscape';
   fileName: string;
+  /** PDF only: how it is spread over pages. Default: one page. */
+  pages?: PdfPages;
 }
 
 function renderOptions(opts: ExportOptions): DiagramRenderOptions {
@@ -93,6 +99,29 @@ function safeName(name: string, ext: string): string {
       .replace(/[\\/:*?"<>|]+/g, '_')
       .slice(0, 80) || 'nexmap';
   return base.endsWith(`.${ext}`) ? base : `${base}.${ext}`;
+}
+
+/** The pages of a multi-page PDF, from the same builder as every other export. */
+export function pdfPages(scene: ExportScene, opts: ExportOptions, whole = exportDiagramSvg(scene, opts)): PdfPage[] {
+  if (opts.pages === 'areas') {
+    const areas = planAreas(scene, scene.doc);
+    if (areas)
+      return [
+        { title: 'Overview', svg: whole },
+        ...areas.map((a) => ({
+          title: a.name,
+          svg: exportDiagramSvg({ ...scene, devices: a.devices, links: a.links, objects: a.objects }, opts),
+          crossings: a.crossings,
+        })),
+      ];
+  }
+  const iso = opts.projection === 'iso';
+  const { sheets, ratio } = planSheets(viewBoxOf(whole), drawingArea(opts), scene.devices.map((d) => drawnAt(d, iso)));
+  if (sheets.length < 2) return [{ title: 'Diagram', svg: whole }];
+  return [
+    { title: 'Which sheet is where', svg: whole, sheets },
+    ...sheets.map((s) => ({ title: `Sheet ${s.name}`, svg: whole, crop: s, ratio })),
+  ];
 }
 
 export interface ExportOutcome {
@@ -160,6 +189,7 @@ export async function runExport(
     const { blob, warning } = await buildPackageZip(
       { doc: scene.doc, projectName: scene.projectName },
       { scale: opts.scale, render: renderOptions(opts) },
+      scene.lock ? await protectText(JSON.stringify(scene.doc, null, 2), scene.lock) : undefined,
     );
     const fn = safeName(opts.fileName || `${scene.projectName}-package`, 'zip');
     downloadBlob(blob, fn);
@@ -187,6 +217,20 @@ export async function runExport(
     const fn = safeName(opts.fileName || scene.projectName, 'html');
     downloadBlob(new Blob([html], { type: 'text/html' }), fn);
     return { fileName: fn };
+  }
+
+  if (opts.format === 'pdf' && opts.pages && opts.pages !== 'one') {
+    const pages = pdfPages(scene, opts, svg);
+    const made = await buildPagedPdf(pages, { pageSize: opts.pageSize, orientation: opts.orientation, scale: opts.scale }, rulesReport, scene.projectName, localDate());
+    const fn = safeName(opts.fileName || scene.projectName, 'pdf');
+    downloadBlob(made.blob, fn);
+    return {
+      fileName: fn,
+      warning:
+        made.smallest < MIN_LEGIBLE_PT
+          ? `Made ${made.pages} pages. The names on the fullest one print at about ${Math.max(1, Math.round(made.smallest))} pt: try larger paper, or sheets.`
+          : undefined,
+    };
   }
 
   if (opts.format === 'pdf') {

@@ -4,7 +4,7 @@
  * Eng-review A2: this is the export-side renderer. It emits LITERAL hex colors and
  * integer width/height (no CSS var(), no foreignObject, no CSS classes) so the string
  * rasterizes correctly out of document context via the existing rasterize()/
- * buildPdfBlob(). The live editor shares only the LAYOUT math (rackLayout.ts), never
+ * buildPagedPdf(). The live editor shares only the LAYOUT math (rackLayout.ts), never
  * this markup. Every user string is run through escapeXml.
  */
 import type { Device, Location, Rack, RackCable, RackCableEnd, TextObject } from '@/model/types';

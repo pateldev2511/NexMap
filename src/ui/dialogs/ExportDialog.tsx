@@ -9,12 +9,15 @@ import {
   type ExportOptions,
   type ExportScene,
 } from '@/io/export';
+import { MIN_LEGIBLE_PT, drawingArea, viewBoxOf, type PageSize } from '@/io/export/pdf';
+import { drawnAt, planAreas, planSheets, suggestPages, type PdfPages } from '@/io/export/pdfPages';
 import { RasterSizeError } from '@/io/export/raster';
 import { documentRules } from '@/io/export/rulesReport';
 import { networkDocToMarkdown, type DocSection } from '@/io/export/networkDoc';
 import { loadSpriteData, type SpriteData } from '@/canvas/sprites';
 import { currentColourView, useColourStore } from '@/canvas/colour/colourStore';
 import { COLOUR_BY, type ColourBy } from '@/model/colourBy';
+import { lockForCopy } from '@/persistence/passwordPrompt';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -40,6 +43,8 @@ const FORMATS: { key: ExportFormat; label: string }[] = [
 ];
 
 /** Render-irrelevant defaults for the preview's options (see previewInput). */
+type Orientation = ExportOptions['orientation'];
+
 const PREVIEW_BASE = {
   scale: 2,
   quality: 0.92,
@@ -150,6 +155,22 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     };
   }, [scene, format, projection, blueprint]);
 
+  // How a PDF would come out, to suggest pages that can be read and say what each choice gives.
+  const [pageSize, setPageSize] = useState<PageSize>(() => (/^en-(US|CA)$/i.test(navigator.language) ? 'letter' : 'a4'));
+  const [orientation, setOrientation] = useState<Orientation>('landscape');
+  const [pages, setPages] = useState<PdfPages | null>(null);
+  const layout = useMemo(() => {
+    const none = { namePt: Infinity, sheets: 1, areas: null, suggest: 'one' as PdfPages };
+    if (format !== 'pdf' || scene.devices.length === 0) return none;
+    const whole = viewBoxOf(exportDiagramSvg(scene, { ...PREVIEW_BASE, format, background: '#ffffff', includeLabels, projection, modern, colour }));
+    const room = drawingArea({ pageSize, orientation });
+    const areas = planAreas(scene, scene.doc);
+    const { sheets } = planSheets(whole, room, scene.devices.map((d) => drawnAt(d, projection === 'iso')));
+    return { namePt: 11 * Math.min(room.w / whole.w, room.h / whole.h), sheets: sheets.length, areas, suggest: suggestPages(whole, room, areas) };
+  }, [format, scene, includeLabels, projection, modern, colour, pageSize, orientation]);
+  const possible = (p: PdfPages) => p === 'one' || (p === 'areas' ? !!layout.areas : layout.sheets > 1);
+  const pagesNow = pages && possible(pages) ? pages : layout.suggest;
+
   // One option set for the preview AND the export, so the file is what you saw.
   const health = useProjectStore((s) => s.health);
   const opts = useMemo(
@@ -159,15 +180,16 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       background: supportsTransparent && transparent ? null : bgColor,
       includeLabels,
       quality,
-      pageSize: 'a4',
-      orientation: 'landscape',
+      pageSize,
+      orientation,
+      pages: pagesNow,
       fileName,
       projection,
       health: highlightHealth ? health : null,
       modern,
       colour,
     }),
-    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, fileName, projection, highlightHealth, health, modern, colour],
+    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, pageSize, orientation, pagesNow, fileName, projection, highlightHealth, health, modern, colour],
   );
   // The preview only depends on what changes the SVG: the scope and these render
   // fields. Scale, quality, filename and page settings never do, so they are kept
@@ -214,10 +236,12 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   );
 
   async function doExport() {
+    const kept = format === 'zip' ? await lockForCopy() : { lock: null };
+    if (!kept) return;
     setBusy(true);
     setMsg(null);
     try {
-      const outcome = await runExport(scene, opts);
+      const outcome = await runExport({ ...scene, lock: kept.lock }, opts);
       setMsg(
         outcome.warning
           ? { tone: 'warning', text: outcome.warning }
@@ -480,6 +504,34 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                   />
                   Highlight risks (SPOF / conflicts)
                 </label>
+              </>
+            )}
+            {format === 'pdf' && (
+              <>
+                <label htmlFor="export-pages">Pages</label>
+                <select id="export-pages" value={pagesNow} onChange={(e) => setPages(e.target.value as PdfPages)}>
+                  <option value="one">
+                    Everything on one page{layout.namePt < MIN_LEGIBLE_PT ? ` (names print at ${Math.max(1, Math.round(layout.namePt))} pt)` : ''}
+                  </option>
+                  {layout.sheets > 1 && <option value="sheets">Readable size, over {layout.sheets} sheets and an index</option>}
+                  {layout.areas && (
+                    <option value="areas">
+                      A page for each area: {layout.areas.length} and an overview
+                    </option>
+                  )}
+                </select>
+                <label htmlFor="export-paper">Paper</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <select id="export-paper" value={pageSize} onChange={(e) => setPageSize(e.target.value as PageSize)}>
+                    <option value="a4">A4</option>
+                    <option value="letter">Letter</option>
+                    <option value="a3">A3</option>
+                  </select>
+                  <select aria-label="Orientation" value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)}>
+                    <option value="landscape">Landscape</option>
+                    <option value="portrait">Portrait</option>
+                  </select>
+                </div>
               </>
             )}
             <label htmlFor="export-filename">Filename</label>

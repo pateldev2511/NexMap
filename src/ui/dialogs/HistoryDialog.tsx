@@ -26,6 +26,7 @@ import {
   type Miniature,
   type SnapshotMeta,
 } from '@/persistence/snapshotModel';
+import { lockForCopy } from '@/persistence/passwordPrompt';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { CompareDialog } from './CompareDialog';
 import { useModalDialog } from './useModalDialog';
@@ -225,8 +226,10 @@ export function HistoryDialog({
     const p = (n: number) => String(n).padStart(2, '0');
     const stamp = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}.${p(at.getMinutes())}`;
     const base = `${open.doc.project.name.slice(0, 40)} - ${(selected.name ?? '').slice(0, 20)} ${stamp}`;
+    const kept = await lockForCopy();
+    if (!kept) return;
     try {
-      const saved = await saveDocument(open.doc, null, base.replace(/\s+/g, ' '));
+      const saved = await saveDocument(open.doc, null, base.replace(/\s+/g, ' '), kept.lock);
       setMessage(`Saved a copy as ${saved.fileName}. This project still saves to its own file.`);
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') setMessage('The copy could not be saved.');
