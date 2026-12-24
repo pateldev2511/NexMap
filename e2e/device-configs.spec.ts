@@ -95,6 +95,7 @@ test('More and the palette open it; search and arrow keys pick a device', async 
 
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox', { name: 'Command' }).fill('device configs');
+  await expect(page.getByRole('option', { name: /Device configs/ }).first()).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(dialog(page)).toBeVisible();
 });

@@ -106,7 +106,9 @@ function DeviceMatches({ pasted, review, devices }: { pasted: PastedOutput; revi
           const automatic = target === m?.target;
           const note =
             m?.by === 'ambiguous' && automatic
-              ? `${m.candidates.length} devices match. Choose one.`
+              ? m.candidates.length === 1
+                ? 'Another device in this paste matches the same one. Choose which it is.'
+                : `${m.candidates.length} devices match. Choose one.`
               : automatic && m?.by && m.by !== 'ambiguous'
                 ? BY[m.by]
                 : '';

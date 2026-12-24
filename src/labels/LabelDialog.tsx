@@ -341,7 +341,7 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
       <div
         {...dialogProps}
         className={shell.dialog}
-        style={{ width: 'min(1040px, 100%)', height: 'min(780px, 92vh)', maxHeight: '92vh' }}
+        style={{ width: 'min(1040px, 100%)', height: 'min(780px, calc(92vh / var(--ui-zoom, 1)))', maxHeight: 'calc(92vh / var(--ui-zoom, 1))' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={shell.head}>

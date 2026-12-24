@@ -131,3 +131,16 @@ test('devices and patch panels; a narrow window keeps every control reachable', 
   await expect(dialog.getByRole('button', { name: 'Download PDF' })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('the buttons stay on screen with the largest interface text', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('nexmap.textSize', 'larger'));
+  await page.goto('/');
+  await page.getByRole('button', { name: /Rack Designer/ }).first().click();
+  await page.getByRole('button', { name: /Enterprise core/ }).first().click();
+  await expect(page.locator('html')).toHaveAttribute('data-text-size', 'larger');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox', { name: 'Command' }).fill('print labels');
+  await page.getByRole('option', { name: /Print labels/ }).first().click();
+  await expect(page.getByRole('button', { name: 'Download PDF' })).toBeInViewport({ ratio: 1 });
+});

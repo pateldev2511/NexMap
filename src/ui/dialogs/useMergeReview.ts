@@ -97,7 +97,14 @@ export function useMergeReview(input: PastedOutput | null): MergeReviewState {
   return {
     matches,
     targets,
-    setTarget: (key, target) => setChoice({ ...chosen, targets: { ...chosen.targets, [key]: target } }),
+    setTarget: (key, target) => {
+      const next = { ...chosen.targets, [key]: target };
+      // Two pasted devices can't both be the same one: the latest choice wins.
+      if (target !== 'new' && target !== 'skip') {
+        for (const [other, t] of targets) if (other !== key && t === target) next[other] = 'skip';
+      }
+      setChoice({ ...chosen, targets: next });
+    },
     changes,
     isOn,
     setOn: (list, on) =>
