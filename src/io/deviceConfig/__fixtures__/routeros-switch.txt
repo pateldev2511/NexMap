@@ -1,0 +1,39 @@
+# access-sw-1 (HQ network)
+# MikroTik RouterOS
+#
+# Starting point made by NexMap from the network diagram. Review it before use.
+# It holds only what the diagram records. TODO marks what is missing.
+# Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+
+/system identity set name="access-sw-1"
+
+# VLAN filtering stays off until the end, so a mistake does not lock you out.
+/interface bridge add name=bridge1 vlan-filtering=no
+
+/interface ethernet set [ find default-name=ether1 ] comment="to core-sw Gi1/0/1"
+/interface bridge port add bridge=bridge1 interface=ether1 pvid=99
+
+/interface ethernet set [ find default-name=ether2 ] comment="to app01 eth0"
+/interface bridge port add bridge=bridge1 interface=ether2 pvid=10 frame-types=admit-only-untagged-and-priority-tagged
+
+/interface ethernet set [ find default-name=ether3 ] comment="to Front desk"
+/interface bridge port add bridge=bridge1 interface=ether3 pvid=20 frame-types=admit-only-untagged-and-priority-tagged
+
+/interface ethernet set [ find default-name=ether4 ] comment="to Front desk"
+# TODO: access VLAN, trunk or address is not set in the design
+
+# VLAN 99 comes from subnet 10.0.99.0/24 in the IP plan
+/interface vlan add name=vlan99 interface=bridge1 vlan-id=99
+
+/interface bridge vlan add bridge=bridge1 vlan-ids=10 tagged=ether1 untagged=ether2 comment="Staff"
+/interface bridge vlan add bridge=bridge1 vlan-ids=20 tagged=ether1 untagged=ether3 comment="Voice"
+/interface bridge vlan add bridge=bridge1 vlan-ids=21 tagged=ether1
+/interface bridge vlan add bridge=bridge1 vlan-ids=99 tagged=bridge1 untagged=ether1 comment="Mgmt-net"
+
+/ip address add address=10.0.99.2/24 interface=vlan99
+/ip route add dst-address=0.0.0.0/0 gateway=10.0.99.1
+
+# TODO: VLAN filtering is off, so VLANs are not separated yet; check the VLANs above, then turn it on
+# /interface bridge set bridge1 vlan-filtering=yes
+
+# Left out: 1 port with no link, VLAN or address in the diagram (ether5)

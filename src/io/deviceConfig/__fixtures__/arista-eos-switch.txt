@@ -1,0 +1,53 @@
+! access-sw-1 (HQ network)
+! Arista EOS
+!
+! Starting point made by NexMap from the network diagram. Review it before use.
+! It holds only what the diagram records. TODO marks what is missing.
+! Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+!
+hostname access-sw-1
+!
+vlan 10
+   name Staff
+   exit
+vlan 20
+   name Voice
+   exit
+vlan 99
+   name Mgmt-net
+   exit
+!
+interface Ethernet1
+   description to core-sw Gi1/0/1
+   switchport mode trunk
+   switchport trunk native vlan 99
+   switchport trunk allowed vlan 10,20-21,99
+   exit
+!
+interface Ethernet2
+   description to app01 eth0
+   switchport mode access
+   switchport access vlan 10
+   exit
+!
+interface Et3
+   description to Front desk
+   switchport mode access
+   switchport access vlan 20
+   exit
+!
+interface Et4
+   description to Front desk
+   ! TODO: access VLAN or trunk is not set in the design
+   exit
+!
+interface Vlan99
+   description Management
+   ! VLAN 99 comes from subnet 10.0.99.0/24 in the IP plan
+   ip address 10.0.99.2/24
+   exit
+!
+ip route 0.0.0.0/0 10.0.99.1
+! TODO: trunks carry VLANs that are not in the design's VLAN list, so they are not created: 21
+!
+! Left out: 1 port with no link, VLAN or address in the diagram (Et5)
