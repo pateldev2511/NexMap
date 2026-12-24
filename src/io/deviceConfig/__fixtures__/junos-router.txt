@@ -1,0 +1,21 @@
+# edge router (HQ network)
+# Juniper Junos (set)
+#
+# Starting point made by NexMap from the network diagram. Review it before use.
+# It holds only what the diagram records. TODO marks what is missing.
+# Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+
+set system host-name edge-router
+
+set interfaces ge-0/0/0 description "to ISP"
+set interfaces ge-0/0/0 unit 0 family inet address 192.0.2.2/30
+
+set interfaces ge-0/0/1 description "to core-sw"
+
+set interfaces ge-0/0/1 vlan-tagging
+set interfaces ge-0/0/1 unit 10 vlan-id 10
+set interfaces ge-0/0/1 unit 10 family inet address 10.0.10.1/24
+
+set interfaces lo0 unit 0 family inet6 address 2001:db8::1/64
+
+# TODO: no default route: the diagram does not record the next hop

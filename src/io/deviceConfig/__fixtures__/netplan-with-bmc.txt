@@ -1,0 +1,20 @@
+# app01 (HQ network)
+# Linux netplan
+#
+# Starting point made by NexMap from the network diagram. Review it before use.
+# It holds only what the diagram records. TODO marks what is missing.
+# Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+
+# Netplan does not set the hostname. Run this once instead:
+# hostnamectl set-hostname app01
+
+network:
+  version: 2
+  ethernets:
+    "eth0": {}
+      # to access-sw-1 Gi1/0/2
+      # TODO: the port has no address in the design
+
+# TODO: default gateway 10.0.10.1 is not set: no port above is in its subnet
+# idrac is the out-of-band controller; set its address there.
+# TODO: management IP 10.0.10.20/24 is not assigned: it may belong to the out-of-band controller

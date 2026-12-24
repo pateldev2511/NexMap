@@ -1,0 +1,33 @@
+! edge router (HQ network)
+! Aruba AOS-CX
+!
+! Starting point made by NexMap from the network diagram. Review it before use.
+! It holds only what the diagram records. TODO marks what is missing.
+! Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+!
+hostname edge-router
+!
+interface 1/1/1
+   description to ISP
+   routing
+   ip address 192.0.2.2/30
+   no shutdown
+   exit
+!
+interface 1/1/2
+   description to core-sw
+   routing
+   no shutdown
+   exit
+!
+interface 1/1/2.10
+   encapsulation dot1q 10
+   ip address 10.0.10.1/24
+   no shutdown
+   exit
+!
+interface loopback 0
+   ipv6 address 2001:db8::1/64
+   exit
+!
+! TODO: no default route: the diagram does not record the next hop

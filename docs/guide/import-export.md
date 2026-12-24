@@ -93,3 +93,26 @@ Everything about the project in one file, always the whole project:
 - `rules.csv`: your declared rules, if you have any
 
 For racks, use **Export handoff** in the [Rack Designer](rack-designer.md#hand-it-over-export-handoff).
+
+## Device configs
+
+NexMap can write a starter configuration for each switch, router, firewall and
+server. Select a device and press **Config…** in the inspector, or open
+**More → Device configs**.
+
+It fills in the hostname, VLANs, port descriptions ("to core-sw Gi1/0/1"),
+access and trunk settings, addresses and the default gateway, as far as the
+diagram records them. Anything missing becomes a `TODO` comment, and the same
+list shows above the preview.
+
+- **Syntax**: Cisco IOS / IOS-XE, Arista EOS, Juniper Junos (`set` commands),
+  Aruba AOS-CX, MikroTik RouterOS or Linux netplan. NexMap picks one from the
+  vendor and model; change it if that's wrong.
+- **Copy**, **Download**, or **Download all** as a ZIP. The ZIP skips devices
+  whose vendor has no matching syntax, unless you pick one for them.
+- **Port names** must be the platform's own (`Gi1/0/1`, `ge-0/0/0`, `ether1`).
+  Lines for any other port are commented out until you rename it.
+
+> [!IMPORTANT]
+> These are starting points, not finished configurations. Review every line
+> before you use it. NexMap never writes logins, SNMP settings or access rules.

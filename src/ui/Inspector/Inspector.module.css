@@ -119,6 +119,22 @@
   cursor: default;
 }
 
+.configBtn {
+  width: 100%;
+  border: 1px solid var(--chrome-border);
+  background: transparent;
+  color: var(--chrome-fg);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.configBtn:hover {
+  background: var(--canvas-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* First-class interfaces (Stage 3). */
 .ifaceEmpty {
   font-size: 11px;
