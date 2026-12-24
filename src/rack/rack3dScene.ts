@@ -36,7 +36,7 @@ import { releaseCable, type CablingHost } from './cablingHost';
 
 import { BASE, CAB_W, CAP, CHANNEL_X, DEPTH, FACE_Z, GAP, createCabinetKit, isOpenFrame, rackX } from './rack3dCabinet';
 import { cableMesh, createPlugKit, route, type CableEnd, type Run } from './rack3dCables';
-import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, frontHoles, neutralMetal, readFace, rearHoles, type GearParts } from './rack3dGear';
+import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, holesFor, neutralMetal, readFace, type GearParts } from './rack3dGear';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
 
 const SCALE = 0.01;
@@ -392,8 +392,8 @@ export function createRackScene(container: HTMLElement): RackScene {
       faces.add(m);
       return m;
     };
-    const plates = [plate(front, art.plate, frontHoles({ front: art, ports }), false)];
-    if (rearArt) plates.push(plate(rear, rearArt.plate, rearHoles(rearArt), true));
+    const plates = [plate(front, art.plate, holesFor(art), false)];
+    if (rearArt) plates.push(plate(rear, rearArt.plate, holesFor(rearArt), true));
 
     const outline = noPick(new THREE.Mesh(frameGeometry(r.w + (rail ? 6 : EAR_W * 2 + 4), r.h + 3, len + 8), accent));
     outline.visible = false;
