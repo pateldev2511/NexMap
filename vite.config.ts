@@ -32,6 +32,15 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // Lazily imported, so the dev server would otherwise discover it mid-session and
+  // force a full page reload.
+  optimizeDeps: {
+    include: [
+      'three',
+      'three/examples/jsm/controls/OrbitControls.js',
+      'three/examples/jsm/environments/RoomEnvironment.js',
+    ],
+  },
   test: {
     globals: true,
     environment: 'jsdom',
