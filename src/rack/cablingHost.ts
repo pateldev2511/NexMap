@@ -7,7 +7,7 @@ import type { PortTarget } from './portHit';
 export interface CablingHost {
   /** The Cable tool: press anywhere on a device, at any zoom. */
   tool: boolean;
-  /** Colour the next new cable will get, so the one in hand already matches. */
+  /** Color the next new cable will get, so the one in hand already matches. */
   nextColor: string;
   /** Cables that were just plugged in (played once per `tick`). */
   flash: { ids: readonly string[]; tick: number } | null;

@@ -11,6 +11,8 @@ import { escapeXml } from '@/io/export/buildSvg';
 import type { Rect } from './rackLayout';
 import { panelKindFor, type PanelKind } from './panelKind';
 import { devicePortLayout } from './portLayouts';
+import { portParts, uplinkParts } from './portArt';
+import { supplyPart } from './gearParts';
 import {
   REAR_LABEL_INSET,
   drivePart,
@@ -19,9 +21,7 @@ import {
   labelPart,
   lcdPart,
   ledPart,
-  outletPart,
   platePart,
-  sfpPart,
   ventPart,
 } from './faceParts';
 import {
@@ -143,6 +143,9 @@ function familyByKeyword(device: Device): SkinFamily | null {
   return null;
 }
 
+/** Does the user's own photo cover this face? */
+export const hasRackPhoto = (device: Device, face: RackFace): boolean => dataUriForFace(device, face) !== null;
+
 /** Stable key for tests/UI feature detection. */
 export function rackPhotoSkinKey(device: Device): string | null {
   if (dataUriForFace(device, 'front') || dataUriForFace(device, 'rear')) return 'custom-data-uri';
@@ -244,7 +247,7 @@ function serverFrontSkin(device: Device, p: Rect, opts: { accent: string; bezel:
   }
   for (const f of fanCircles(z.fans, z.tall ? 3 : 2)) out.push(fanPart(f.cx, f.cy, f.r));
   if (z.vents) out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
-  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
+  out.push(...portParts(device, p));
   out.push(...serverControls(p, opts.accent));
   return out;
 }
@@ -280,7 +283,7 @@ function storageFrontSkin(device: Device, p: Rect): string[] {
       out.push(drivePart(x, p.y + 8 + r * (bayH + gap), bayW, bayH));
     }
   }
-  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
+  out.push(...portParts(device, p));
   return out;
 }
 
@@ -290,11 +293,8 @@ function switchFrontSkin(device: Device, p: Rect, opts: { faceplate: string; acc
   // drift and no jack can land under a vent slat or an SFP cage.
   const z = switchFaceZones(p);
   out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
-  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
-  const cages = z.cages!;
-  for (let i = 0; i < 2; i++) {
-    out.push(sfpPart(cages.x, cages.y + cages.h / 2 - 10.5 + i * 11, cages.w, 10));
-  }
+  out.push(...portParts(device, p));
+  out.push(...uplinkParts(device, p));
   out.push(`<path d="M ${n(p.x + 7)} ${n(p.y + p.h - 3.2)} h ${n(Math.min(86, p.w * 0.22))}" stroke="${opts.accent}" stroke-width="1.4"/>`);
   return out;
 }
@@ -306,7 +306,7 @@ function applianceFrontSkin(device: Device, p: Rect, opts: { faceplate: string; 
   const z = applianceFaceZones(p);
   // Drawn from the hit-test layout itself: this skin also dresses firewalls, whose ports
   // are laid out like a switch's, and computing our own put the jacks where clicks weren't.
-  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
+  out.push(...portParts(device, p));
   out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
   out.push(`<rect x="${n(p.x + 8)}" y="${n(p.y + p.h - 4.6)}" width="18" height="1.8" rx="0.9" fill="${opts.accent}"/>`);
   return out;
@@ -315,8 +315,8 @@ function applianceFrontSkin(device: Device, p: Rect, opts: { faceplate: string; 
 function patchPanelSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: 'url(#rkPatch)', darkText: true });
   const ports = devicePortLayout(device, p);
+  out.push(...portParts(device, p, ports));
   ports.forEach((j, i) => {
-    out.push(jackPart(j.x, j.y, j.w, j.h, true));
     // Top row numbered above, bottom row below — as real two-row panels are marked,
     // and so row 2's numbers don't print on row 1's jacks.
     if (j.w >= 12) {
@@ -350,7 +350,7 @@ function upsFrontSkin(device: Device, p: Rect): string[] {
   const ventX = zu.battery.x;
   const ventW = Math.max(18, zu.outlets.x - 10 - ventX);
   out.push(ventPart(ventX, p.y + 8, ventW, Math.max(12, p.h - 16)));
-  for (const o of devicePortLayout(device, p)) out.push(outletPart(o.x, o.y, o.w, o.h));
+  out.push(...portParts(device, p));
   return out;
 }
 
@@ -370,14 +370,7 @@ function serverRearSkin(device: Device, p: Rect): string[] {
   out.push(`<rect x="${n(ioX + 20)}" y="${n(ioY + 4)}" width="10" height="8" rx="1.2" fill="#020617" stroke="#64748b" stroke-width="0.6"/>`);
   const psuW = Math.min(54, p.w * 0.13);
   const psuH = Math.min(p.h - 8, p.h >= 54 ? 34 : 24);
-  const psuY = p.y + (p.h - psuH) / 2;
-  for (let i = 0; i < 2; i++) {
-    const x = p.x + p.w - 8 - (i + 1) * psuW - i * 6;
-    out.push(`<rect x="${n(x)}" y="${n(psuY)}" width="${n(psuW)}" height="${n(psuH)}" rx="2" fill="#101821" stroke="#64748b" stroke-width="0.75"/>`);
-    out.push(`<rect x="${n(x + psuW / 2 - 7)}" y="${n(psuY + psuH / 2 - 5)}" width="14" height="10" rx="1" fill="#030712" stroke="#64748b" stroke-width="0.55"/>`);
-    out.push(`<circle cx="${n(x + 6)}" cy="${n(psuY + 5)}" r="1.5" fill="url(#rkLedG)"/>`);
-    out.push(ventPart(x + 5, psuY + psuH - 8, psuW - 10, 4));
-  }
+  for (let i = 0; i < 2; i++) out.push(supplyPart({ x: p.x + p.w - 8 - (i + 1) * psuW - i * 6, y: p.y + (p.h - psuH) / 2, w: psuW, h: psuH }));
   return out;
 }
 
@@ -385,8 +378,7 @@ function networkRearSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: '#232d39', inset: REAR_LABEL_INSET });
   const x0 = rearStart(device, p);
   const psuW = Math.min(58, p.w * 0.14);
-  out.push(`<rect x="${n(p.x + p.w - psuW - 9)}" y="${n(p.y + 6)}" width="${n(psuW)}" height="${n(p.h - 12)}" rx="2" fill="#101821" stroke="#64748b" stroke-width="0.8"/>`);
-  out.push(`<rect x="${n(p.x + p.w - psuW / 2 - 8)}" y="${n(p.y + p.h / 2 - 5)}" width="16" height="10" rx="1" fill="#030712" stroke="#64748b" stroke-width="0.55"/>`);
+  out.push(supplyPart({ x: p.x + p.w - psuW - 9, y: p.y + (p.h - Math.min(p.h - 8, 34)) / 2, w: psuW, h: Math.min(p.h - 8, 34) }));
   out.push(ventPart(x0 + 24, p.y + Math.max(5, p.h * 0.22), Math.max(70, p.w * 0.34), Math.max(8, p.h * 0.5)));
   out.push(fanPart(x0 + 8, p.y + p.h / 2, Math.min(9, p.h * 0.28)));
   return out;

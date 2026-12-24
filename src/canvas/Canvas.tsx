@@ -11,6 +11,7 @@ import { BLUEPRINT } from './blueprintArt';
 import { CanvasSearch } from './CanvasSearch';
 import { MiniMap } from './MiniMap';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
+import { getSetting, getZoomOptions, useSetting } from '@/lib/settings';
 import { playFx } from '@/fx/fx';
 import { LiveCable, PlugFlash } from '@/fx/LiveCable';
 import { LINK_REACH_PX, distanceToDevice, nearestDevice } from './linkSnap';
@@ -39,6 +40,13 @@ import { ObjectNode } from './ObjectNode';
 import { placeDevice } from './sprites';
 import { CalloutLeaderLayer } from './CalloutLeaderLayer';
 import { CalloutFormatControls } from './CalloutFormatControls';
+import { NO_TAG, type GroupTag } from '@/model/colourBy';
+import { ColourLegend, ColourMenu } from './colour/ColourLegend';
+import { clearIsolated, useCanvasColour } from './colour/colourStore';
+import { stripes } from './colour/tagArt';
+import colourStyles from './colour/Colour.module.css';
+import { PathLine, PathPickHint, PathStops } from './path/PathOverlay';
+import { isPickingPath, pickPathEnd, usePathStore } from './path/pathStore';
 import { CanvasToolbar } from './CanvasToolbar';
 import { FlowSceneOverlay, FlowHud } from './FlowOverlay';
 import {
@@ -54,6 +62,7 @@ import {
   labelAnchor,
   connectorLabelLines,
   deriveLinkStroke,
+  linkRenderPoints,
   signalColor,
   type StrokeHealth,
 } from './connector';
@@ -65,7 +74,7 @@ import {
   initialViewport,
   pan,
   screenToCanvas,
-  snap,
+  snap as snapToGrid,
   visibleBox,
   zoomAt,
   type Viewport,
@@ -119,6 +128,10 @@ const PAGE = { w: 1123, h: 794 }; // A4 landscape @96dpi, in canvas units
 const ISO_TILE: IsoTile = { w: 32, h: 16 };
 // SVG affine matrix that maps flat pixel coords into iso screen space. Because
 // the iso projection is linear, the whole flat scene projects via one matrix.
+/** Grid snap, unless Alt is held or Settings turned it off. */
+const snap = (v: number, suspend: boolean) =>
+  snapToGrid(v, suspend || !getSetting('snapToGrid'));
+
 const ISO_A = ISO_TILE.w / (2 * GRID_SIZE);
 const ISO_B = ISO_TILE.h / (2 * GRID_SIZE);
 const ISO_MATRIX = `matrix(${ISO_A} ${ISO_B} ${-ISO_A} ${ISO_B} 0 0)`;
@@ -322,6 +335,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     () => (showHealth ? fullHealth : { criticalLinkPairs: [], conflictLinkIds: fullHealth.conflictLinkIds }),
     [fullHealth, showHealth],
   );
+  const colour = useCanvasColour();
+  const pickingPath = usePathStore((s) => s.picking !== null);
   const store = useProjectStore.getState;
   // Flow lens reads the FULL graph (never the viewport-culled arrays) so a blast
   // that crosses off-screen is not clipped. `rev` bumps on every model change, which
@@ -387,6 +402,18 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   useEffect(() => {
     if (focusTick === 0) return;
     const id = store().focusTarget;
+    if (id === null && size.w > 0) {
+      // Several at once (revealObjects): fit them, never closer than 100%.
+      const b = selectionBounds(store());
+      const box = b && projection === 'iso' ? projectFlatBox(b) : b;
+      if (box) {
+        const scale = Math.min(1, fitToBox(box, size.w, size.h).scale);
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        setViewport({ scale, tx: size.w / 2 - cx * scale, ty: size.h / 2 - cy * scale });
+      }
+      return;
+    }
     const d = id ? store().getDevice(id) : undefined;
     const o = id ? store().getObject(id) : undefined;
     const target = d ?? o;
@@ -455,6 +482,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // and the tool keys do nothing — but keeps find (⌘F), and Escape leaves it.
       // Escape arrives here only after the router's overlay stack (dialogs, menus)
       // and gesture-cancel stage passed on it: one layer per press.
+      if (!mod && e.key === 'Escape' && isPickingPath()) {
+        usePathStore.getState().stopPick();
+        return true;
+      }
       const flow = !readOnly && store().flowMode;
       if (flow && !mod && e.key === 'Escape') {
         momentum.current.block(performance.now());
@@ -590,7 +621,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       }
       if (e.key === 'v' || e.key === 'V') return store().setMode('select'), true;
       if (e.key === 'q' || e.key === 'Q') return store().setMode('lasso'), true;
-      if (e.key === 'h' || e.key === 'H') return store().setMode('pan'), true;
+      if ((e.key === 'h' || e.key === 'H') && !e.altKey) return store().setMode('pan'), true;
       if (e.key === 't' || e.key === 'T') return store().setMode('text'), true;
       if (e.key === 'r' || e.key === 'R') return store().setMode('shape'), true;
       if (e.key === 'c' || e.key === 'C' || e.key === 'l' || e.key === 'L')
@@ -623,7 +654,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           store().clearSelection();
           return true;
         }
-        return false;
+        return clearIsolated();
       }
       return false;
     },
@@ -696,7 +727,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       const rect = el.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const intent = resolveWheel(n, getWheelAction());
+      const intent = resolveWheel(n, getWheelAction(), getZoomOptions());
       if (intent.kind === 'zoom') setViewport((v) => zoomAt(v, intent.factor, sx, sy));
       else setViewport((v) => pan(v, intent.dx, intent.dy));
     };
@@ -1282,6 +1313,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // A second finger (pinch/pan) or a cable in hand: the root owns this press, and a
       // link that happens to be underneath must not swallow it.
       if (machine.current.phase !== 'idle' || pendingSourceRef.current) return;
+      if (isPickingPath()) return; // choosing a path end: only devices count
       if (store().flowMode) return; // Flow: links aren't selectable — the press pans
       if (store().mode === 'connect') return;
       e.stopPropagation();
@@ -1329,6 +1361,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // Only the left button selects/drags a cell. Middle/right bubble to the
       // root so they pan (draw.io: right-drag pans anywhere) or open the menu.
       if (e.button !== 0) return;
+      // Path check: this click chooses an end instead of selecting.
+      if (!spaceHeld && isPickingPath()) {
+        if (!store().getDevice(id)) return;
+        e.stopPropagation();
+        pickPathEnd(id);
+        return;
+      }
       if (readOnly || spaceHeld) return; // let the root handler pan
       // Flow (#87): a device press never selects or drags. It arms a pan with the
       // click threshold: released without moving it toggles the device's failed
@@ -1447,6 +1486,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       if (
         readOnly ||
         store().flowMode ||
+        isPickingPath() ||
         spaceHeld ||
         e.button === 1 ||
         e.button === 2 ||
@@ -1536,6 +1576,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // the same keys pull / restore the device instead (#87) — never a selection.
   const onActivateNode = useCallback(
     (id: string) => {
+      if (isPickingPath()) return pickPathEnd(id);
       if (readOnly) return; // presentation: nothing to select or fail
       if (store().flowMode) store().toggleFlowFailed(id);
       else store().select([id]);
@@ -1922,6 +1963,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     return () => clearTimeout(t);
   }, [projection]);
 
+  const gridStyle = useSetting('grid');
+  const showMiniMap = useSetting('minimap');
   const svgClass = `${styles.svg} ${
     // 'active', not merely armed: a Flow press on a device arms a pan that is
     // usually just a click, and must not flash the grabbing cursor.
@@ -1929,11 +1972,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       ? styles.panning
       : spaceHeld || mode === 'pan'
         ? styles.panMode
-        : mode === 'connect' || mode === 'lasso'
+        : mode === 'connect' || mode === 'lasso' || pickingPath
           ? styles.connectMode
           : ''
   }${flipping ? ' ' + styles.flip : ''}${flowActive ? ' ' + styles.flowDimmed : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
   const gridStep = 16 * viewport.scale;
+  // Zoomed out, a line per cell would merge into a grey wash: rule every fifth instead.
+  const gridCell = gridStyle === 'lines' && gridStep < 8 ? gridStep * 5 : gridStep;
   const blueprint = projection === 'blueprint';
 
   return (
@@ -1985,17 +2030,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         <defs>
           <pattern
             id="nexmap-grid"
-            width={gridStep}
-            height={gridStep}
+            width={gridCell}
+            height={gridCell}
             patternUnits="userSpaceOnUse"
             patternTransform={`translate(${viewport.tx} ${viewport.ty})`}
           >
-            <circle
-              cx={0}
-              cy={0}
-              r={Math.max(0.5, viewport.scale)}
-              fill="var(--canvas-grid)"
-            />
+            {gridStyle === 'lines' ? (
+              <path
+                d={`M${gridCell} 0H0V${gridCell}`}
+                fill="none"
+                stroke="var(--grid-ink)"
+                strokeWidth={1}
+              />
+            ) : (
+              <circle cx={0} cy={0} r={Math.max(0.5, viewport.scale)} fill="var(--grid-ink)" />
+            )}
           </pattern>
           <marker
             id="nexmap-arrow"
@@ -2049,12 +2098,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           </radialGradient>
         </defs>
         {blueprint ? (
-          <>
+          gridStyle !== 'none' && <>
             <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-bp-minor)" />
             <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-bp-major)" />
           </>
         ) : projection !== 'iso' ? (
-          <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />
+          gridStyle !== 'none' && <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />
         ) : (
           <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-iso-stage)" />
         )}
@@ -2098,9 +2147,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             selection={selection}
             health={health}
             projection={projection}
+            tags={colour?.view.links}
+            lit={colour?.lit?.links}
             totalLinks={store().linkCount()}
             onLinkDown={onLinkDown}
           />
+          <PathLine />
 
           {/* Relink handles for the selected connector(s) — scale-dependent, so
               they live here (a live overlay) rather than inside the memoized
@@ -2337,6 +2389,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               holdCounts={holdCounts}
               holdsEnforced={holdsEnforced}
               flowFailed={flowFailedSet ?? undefined}
+              tags={colour?.view.devices}
+              lit={colour?.lit?.devices}
               blueprint={blueprint}
               onPointerDown={onDevicePointerDown}
               onActivate={onActivateNode}
@@ -2378,6 +2432,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               onDevicePointerDown={onDevicePointerDown}
             />
           )}
+
+          {projection !== 'iso' && <PathStops iso={null} />}
 
           {/* Callout leaders render in BOTH projections: they're scene-space lines,
               so the enclosing ISO_MATRIX group projects them for free in iso (W5). */}
@@ -2425,6 +2481,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             handleDevice &&
             !anyLinkSelected &&
             !pendingSource &&
+            !pickingPath &&
             machine.current.phase === 'idle' &&
             connectHandles(handleDevice).map((h, i) => (
               <ConnectHandle
@@ -2455,10 +2512,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               holdCounts={holdCounts}
               holdsEnforced={holdsEnforced}
               flowFailed={flowFailedSet ?? undefined}
+              tags={colour?.view.devices}
+              lit={colour?.lit?.devices}
               onPointerDown={onDevicePointerDown}
               onActivate={onActivateNode}
               onLabelDoubleClick={onLabelDoubleClick}
             />
+            <PathStops iso={ISO_TILE} />
             {texts.map((o) =>
               o.kind === 'text' ? (
                 <IsoTextNode
@@ -2477,6 +2537,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               handleDevice &&
               !anyLinkSelected &&
               !pendingSource &&
+              !pickingPath &&
               machine.current.phase === 'idle' &&
               connectHandles(handleDevice).map((h, i) => (
                 <ConnectHandle
@@ -2574,6 +2635,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         />
       )}
 
+      {colour && <ColourLegend view={colour.view} />}
+      <ColourMenu />
+      <PathPickHint />
+
       {flowActive && (
         <FlowHud
           devices={flowDevices}
@@ -2642,29 +2707,31 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         />
       )}
 
-      <MiniMap
-        viewRect={
-          projection !== 'iso' && size.w > 0
-            ? {
-                x: -viewport.tx / viewport.scale,
-                y: -viewport.ty / viewport.scale,
-                width: size.w / viewport.scale,
-                height: size.h / viewport.scale,
-              }
-            : null
-        }
-        onJump={(fx, fy) => {
-          const p =
-            projection === 'iso'
-              ? isoProjectPx(fx, fy, GRID_SIZE, ISO_TILE)
-              : { x: fx, y: fy };
-          setViewport((v) => ({
-            ...v,
-            tx: size.w / 2 - p.x * v.scale,
-            ty: size.h / 2 - p.y * v.scale,
-          }));
-        }}
-      />
+      {showMiniMap && (
+        <MiniMap
+          viewRect={
+            projection !== 'iso' && size.w > 0
+              ? {
+                  x: -viewport.tx / viewport.scale,
+                  y: -viewport.ty / viewport.scale,
+                  width: size.w / viewport.scale,
+                  height: size.h / viewport.scale,
+                }
+              : null
+          }
+          onJump={(fx, fy) => {
+            const p =
+              projection === 'iso'
+                ? isoProjectPx(fx, fy, GRID_SIZE, ISO_TILE)
+                : { x: fx, y: fy };
+            setViewport((v) => ({
+              ...v,
+              tx: size.w / 2 - p.x * v.scale,
+              ty: size.h / 2 - p.y * v.scale,
+            }));
+          }}
+        />
+      )}
 
       {readout && (
         <div className={styles.dragReadout} style={{ left: readout.sx, top: readout.sy }}>
@@ -2922,6 +2989,8 @@ const DeviceLayer = memo(function DeviceLayer({
   holdCounts,
   holdsEnforced,
   flowFailed,
+  tags,
+  lit,
   blueprint = false,
   ...handlers
 }: {
@@ -2937,6 +3006,9 @@ const DeviceLayer = memo(function DeviceLayer({
   holdsEnforced: ReadonlySet<string>;
   /** Set only in Flow: the pulled devices. */
   flowFailed?: ReadonlySet<string>;
+  /** "Color by" only: each device's groups, and which devices are picked out. */
+  tags?: ReadonlyMap<string, GroupTag>;
+  lit?: ReadonlySet<string>;
   blueprint?: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onActivate: (id: string) => void;
@@ -2951,7 +3023,8 @@ const DeviceLayer = memo(function DeviceLayer({
           device: dev,
           lod,
           selected: selection.has(dev.id),
-          dimmed: selection.size > 0 && !selection.has(dev.id),
+          dimmed: !selection.has(dev.id) && (selection.size > 0 || (!!lit && !lit.has(dev.id))),
+          tag: tags && (tags.get(dev.id) ?? NO_TAG),
           validTarget: targetId === dev.id || sourceId === dev.id,
           hasIssue: errorIds.has(dev.id),
           breaksRule: ruleIds.has(dev.id),
@@ -3029,6 +3102,7 @@ const LinkView = memo(function LinkView({
   flows,
   health,
   projection,
+  tag,
   onLinkDown,
 }: {
   link: Link;
@@ -3042,15 +3116,14 @@ const LinkView = memo(function LinkView({
   flows: boolean;
   health: StrokeHealth | null;
   projection: Projection;
+  /** "Color by" only: the groups it is in. It replaces the link's own colour, not a health one. */
+  tag?: GroupTag;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
 }) {
-  const noWp = (l.waypoints?.length ?? 0) === 0;
-  const pts =
-    l.routing === 'orthogonal' && noWp
-      ? orthogonalIconPoints(a, b)
-      : parallelIconPoints(l, a, b, index, count);
+  const pts = linkRenderPoints(l, a, b, index, count);
   const d = pathD(pts);
-  const stroke = deriveLinkStroke(l, health, count === 1);
+  const stroke = deriveLinkStroke(tag ? { ...l, color: undefined } : l, health, count === 1);
+  if (tag?.marks.length === 1) stroke.color ??= `var(--cb-${tag.marks[0]!.hue})`;
   const labelLines = connectorLabelLines(l);
   const lblAt = labelLines.length ? labelAnchor(pts) : null;
   const arrow = l.arrow ?? 'end';
@@ -3063,6 +3136,17 @@ const LinkView = memo(function LinkView({
       {projection === 'iso' && (
         <path className={styles.linkShadow} d={d} style={{ strokeWidth: stroke.width + 3 }} />
       )}
+      {tag &&
+        stripes(tag.marks).map((s, i) => (
+          <path
+            key={i}
+            className={colourStyles.band}
+            d={d}
+            style={{ stroke: `var(--cb-${s.hue})` }}
+            strokeDasharray={s.dash}
+            strokeDashoffset={s.offset}
+          />
+        ))}
       <path className={styles.linkHit} d={d} onPointerDown={(e) => onLinkDown(e, l.id)} />
       <path
         className={`${styles.link} ${sel ? styles.selected : ''}`}
@@ -3135,6 +3219,8 @@ const LinkLayer = memo(function LinkLayer({
   selection,
   health,
   projection,
+  tags,
+  lit: litLinks,
   totalLinks,
   onLinkDown,
 }: {
@@ -3143,6 +3229,8 @@ const LinkLayer = memo(function LinkLayer({
   selection: ReadonlySet<string>;
   health: StrokeHealth | null;
   projection: Projection;
+  tags?: ReadonlyMap<string, GroupTag>;
+  lit?: ReadonlySet<string>;
   /** In the whole design, not just in view: zooming in must not switch the flow on. */
   totalLinks: number;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
@@ -3185,8 +3273,10 @@ const LinkLayer = memo(function LinkLayer({
             index={group.indexOf(l.id)}
             count={group.length}
             sel={sel}
-            dimmed={selection.size > 0 && !lit}
-            flows={flowsAll || (flowsSelected && lit)}
+            dimmed={!sel && ((selection.size > 0 && !lit) || (!!litLinks && !litLinks.has(l.id)))}
+            // Moving packets have a colour of their own, which a color view can't share.
+            flows={!tags && (flowsAll || (flowsSelected && lit))}
+            tag={tags && (tags.get(l.id) ?? NO_TAG)}
             health={health}
             projection={projection}
             onLinkDown={onLinkDown}

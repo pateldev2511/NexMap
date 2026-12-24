@@ -15,6 +15,8 @@ export type NexIconName =
   | 'iso'
   | 'blueprint'
   | 'flow'
+  | 'colour-by'
+  | 'target'
   | 'fabric'
   | 'hub'
   | 'auto-layout'
@@ -60,6 +62,7 @@ export type NexIconName =
   | 'effects-on'
   | 'effects-off'
   | 'trash'
+  | 'history'
   | 'search';
 
 interface NexIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
@@ -119,6 +122,14 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M9 7V5h6v2" />
       <path d="M7 7l1 13h8l1-13" />
       <path d="M10 11v5M14 11v5" />
+    </>
+  ),
+  // A clock wound back: earlier versions.
+  history: (
+    <>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.8" />
+      <path d="M4.5 4.5v4.3h4.3" />
+      <path d="M12 8v4.3l3 1.8" />
     </>
   ),
   plug: (
@@ -243,6 +254,20 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M5 4h11l3 3v13H5z" />
       <path d="M16 4v3h3" />
       <path d="M8 10h8M8 13h8M8 16h5" />
+    </>
+  ),
+  // Color by: three overlapping groups.
+  'colour-by': (
+    <>
+      <circle cx="12" cy="8.5" r="4.75" />
+      <circle cx="8.25" cy="15" r="4.75" />
+      <circle cx="15.75" cy="15" r="4.75" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="6.5" />
+      <path d="M12 3v5M12 16v5M3 12h5M16 12h5" />
     </>
   ),
   // Stress-test / blast radius: an impact burst radiating from a node.

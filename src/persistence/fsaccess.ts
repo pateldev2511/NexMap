@@ -58,9 +58,11 @@ const PICKER_OPTS = {
 export async function saveDocument(
   doc: NexMapDocument,
   handle: FsFileHandle | null,
+  /** Suggested file name (without extension), when it shouldn't be the project's. */
+  suggestedName: string = doc.project.name,
 ): Promise<SavedFile> {
   const data = serialize(doc);
-  const fileName = safeFileName(doc.project.name);
+  const fileName = safeFileName(suggestedName);
 
   if (handle) {
     const writable = await handle.createWritable();

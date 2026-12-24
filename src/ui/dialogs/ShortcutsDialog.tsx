@@ -12,6 +12,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl/Cmd + O', 'Open .nexmap'],
       ['Ctrl/Cmd + S', 'Save'],
       ['Ctrl/Cmd + E', 'Export'],
+      ['Alt/Option + H', 'Version history'],
     ],
   },
   {
@@ -43,6 +44,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
       ['Right / Middle-drag', 'Pan'],
       ['Ctrl/Cmd + 0', 'Fit to screen'],
       ['2', 'Zoom to selection'],
+      ['Ctrl/Cmd + ,', 'Settings'],
       ['Ctrl/Cmd + +/-', 'Zoom in / out'],
       ['Alt (hold)', 'Suspend grid snap'],
       ['Esc', 'Deselect / cancel'],

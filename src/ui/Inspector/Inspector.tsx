@@ -4,6 +4,8 @@ import { useProjectStore } from '@/store/projectStore';
 import type { CanvasObject, Device, DeviceType, Interface, Link } from '@/model/types';
 import { coupledPartner } from '@/model/coupling';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { isConfigurable } from '@/io/deviceConfig/syntax';
+import { requestDialog } from '@/ui/appEvents';
 import { isValidIp, isValidIpWithPrefix, stripPrefix, ipInCidr } from '@/lib/ipcidr';
 import { nextFreeHost } from '@/lib/ipam';
 import { usedAddresses } from '@/sim/autoAddress';
@@ -277,6 +279,16 @@ function DeviceInspector({ device }: { device: Device }) {
             </button>
           </div>
         </Field>
+        {isConfigurable(device) && (
+          <button
+            type="button"
+            className={styles.configBtn}
+            title="Starter configuration for this device, from the diagram"
+            onClick={() => requestDialog({ dialog: 'configs', deviceId: device.id })}
+          >
+            Config…
+          </button>
+        )}
       </div>
 
       <InterfacesSection device={device} />
@@ -1154,6 +1166,17 @@ function PortInspector({ device, iface }: { device: Device; iface: Interface }) 
             aria-label="Port access VLAN"
             onChange={(e) =>
               updateInterface(device.id, iface.id, { vlan: parseVlanId(e.target.value) })
+            }
+            onBlur={endEdit}
+          />
+        </Field>
+        <Field label="Notes">
+          <input
+            value={iface.notes ?? ''}
+            placeholder="What it connects"
+            aria-label="Port notes"
+            onChange={(e) =>
+              updateInterface(device.id, iface.id, { notes: e.target.value || undefined })
             }
             onBlur={endEdit}
           />

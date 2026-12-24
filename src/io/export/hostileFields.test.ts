@@ -14,7 +14,6 @@ import { createEmptyDocument } from '@/model/schema';
 import type { NexMapDocument, TextObject } from '@/model/types';
 import {
   buildConnectionsTableSvg,
-  buildLabelSheetSvg,
   buildPowerCordsTableSvg,
   buildPowerStripsTableSvg,
   buildRackRowFacesSvg,
@@ -25,6 +24,11 @@ import {
 import { powerCordCsv, powerStripCsv } from '@/rack/powerCords';
 import { bomCsv } from '@/rack/rackBom';
 import { useProjectStore } from '@/store/projectStore';
+import { COLOUR_BY, computeColourView } from '@/model/colourBy';
+import { buildLabels, DEFAULT_FIELDS, labelIndex } from '@/labels/labelContent';
+import { planJob } from '@/labels/labelLayout';
+import { pageSvg } from '@/labels/labelRender';
+import { SHEETS } from '@/labels/labelStock';
 import { buildSvg } from './buildSvg';
 import { exportRulesCsv } from './csvExport';
 import { buildStandaloneHtml, VIEWER_SCRIPT } from './html';
@@ -83,7 +87,24 @@ function exportAll(d: NexMapDocument): Record<string, string> {
     'iso.svg': buildSvg(d.devices, d.links, { ...o, sprites, projection: 'iso', modern: true }),
     'blueprint.svg': buildSvg(d.devices, d.links, { ...o, projection: 'blueprint' }),
     'racks.svg': buildRackRowFacesSvg(d.racks, d.devices, d.rackCables, { showRear: true, callouts }),
-    'labels.svg': buildLabelSheetSvg(d.racks, d.devices),
+    ...Object.fromEntries(
+      COLOUR_BY.map(({ key }) => [
+        `by-${key}.svg`,
+        buildSvg(d.devices, d.links, { ...o, sprites, colour: computeColourView({ ...d }, key) }),
+      ]),
+    ),
+    ...Object.fromEntries(
+      (['cables', 'devices', 'ports'] as const).map((kind) => {
+        const items = buildLabels(
+          labelIndex({ racks: d.racks, devices: d.devices, cables: d.rackCables, locations: d.locations }),
+          kind, { kind: 'all' }, { ...DEFAULT_FIELDS, qr: true },
+        );
+        const job = planJob(items, {
+          stock: SHEETS[0]!, style: 'flat', cableDia: 6, copies: 1, start: 1, tapeLength: 'auto', nudgeX: 0, nudgeY: 0,
+        });
+        return [`labels-${kind}.svg`, job.pages > 0 ? pageSvg(job.page(0)) : ''];
+      }),
+    ),
     'cables.svg': buildConnectionsTableSvg(cableScheduleRows(d.devices, d.rackCables, schedule)),
     'cords.svg': buildPowerCordsTableSvg(powerCordRows(d.racks, d.devices)),
     'strips.svg': buildPowerStripsTableSvg(d.racks, d.devices) ?? '',

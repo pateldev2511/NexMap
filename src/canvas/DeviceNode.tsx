@@ -7,6 +7,8 @@ import { BlueprintIcon } from './BlueprintIcon';
 import { DeviceSprite } from './DeviceSprite';
 import { placeDevice } from './sprites';
 import { NodeInfoCard } from './NodeInfoCard';
+import { GroupPlate } from './colour/GroupPlate';
+import type { GroupTag } from '@/model/colourBy';
 import { HoldsBadge, RuleBadge } from './RuleBadge';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
 import styles from './Canvas.module.css';
@@ -36,6 +38,8 @@ interface DeviceNodeProps {
    * is a "fail this device" toggle and reports that as its pressed state (#87).
    */
   flowFailed?: boolean;
+  /** "Color by" only: the groups it is in (none = neutral). Absent = no view on. */
+  tag?: GroupTag;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   /** Double-click the on-top name label → edit it inline. */
   onLabelDoubleClick?: (e: React.MouseEvent, id: string) => void;
@@ -60,6 +64,7 @@ function DeviceNodeImpl({
   holdsEnforced = false,
   blueprint = false,
   flowFailed,
+  tag,
   onPointerDown,
   onLabelDoubleClick,
   onActivate,
@@ -70,7 +75,7 @@ function DeviceNodeImpl({
   }
   const visual = deviceVisual(device.type);
   const typeName = defaultDeviceName(device.type);
-  const ariaLabel = `${device.name || typeName}, ${typeName}${
+  const ariaLabel = `${device.name || typeName}, ${typeName}${tag?.names ? `, ${tag.names}` : ''}${
     device.managementIp ? `, ${device.managementIp}` : ''
   }${device.locked ? ', locked' : ''}${breaksRule ? ', breaks a declared rule' : ''}${
     holdsUp > 0 ? (holdsEnforced ? ', holds up an enforced rule' : ', holds up a declared rule') : ''
@@ -110,6 +115,7 @@ function DeviceNodeImpl({
         height={Math.max(height, ah)}
         rx={8}
       />
+      {tag && <GroupPlate tag={tag} x={ax} y={ay} w={aw} h={ah} lod={lod} />}
       <rect
         className={styles.deviceTileHalo}
         x={ax - 7}
@@ -131,6 +137,7 @@ function DeviceNodeImpl({
         <NodeInfoCard
           name={device.name}
           descriptionHtml={device.descriptionHtml}
+          ip={device.managementIp}
           cx={cx}
           anchorY={ay}
           labelHeight={device.labelHeight ?? DEFAULT_LABEL_HEIGHT}

@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ReachPanel } from './ReachPanel';
+import { pickPathEnd, usePathStore } from '@/canvas/path/pathStore';
 import { useProjectStore } from '@/store/projectStore';
 import { defaultDeviceName } from '@/model/schema';
 import type { DeviceType } from '@/model/types';
@@ -166,12 +167,12 @@ describe('ReachPanel', () => {
     expect(screen.getByText('[Gi0/1]')).toBeTruthy();
   });
 
-  it('"Show on canvas" selects every hop device and link', () => {
+  it('"Select route" selects every hop device and link', () => {
     const { pc, sw, srv } = lan();
     render(<ReachPanel />);
     pick('From', label('end-user', 'PC 1', '10.0.0.2'));
     pick('To', label('server', 'SRV', '10.0.0.3'));
-    fireEvent.click(screen.getByRole('button', { name: 'Show on canvas' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select route' }));
     const links = s().linksAll().map((l) => l.id);
     expect(links).toHaveLength(2);
     expect(s().selection).toEqual(new Set([pc, sw, srv, ...links]));
@@ -234,5 +235,31 @@ describe('ReachPanel', () => {
     expect(results.filter((t) => t.includes('No path'))).toHaveLength(1);
     expect(results.filter((t) => !t.includes('No path'))).toHaveLength(1);
     expect(b).not.toBe(a);
+  });
+});
+
+describe('the path on the canvas', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+  it('picks both ends by clicking devices, hands over the route, and takes it back on close', () => {
+    const { pc, sw, srv } = lan();
+    const { unmount } = render(<ReachPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick on the canvas' }));
+    expect(usePathStore.getState().picking).toBe('from');
+    act(() => pickPathEnd(pc));
+    expect(usePathStore.getState().picking).toBe('to');
+    act(() => pickPathEnd(srv));
+    expect(usePathStore.getState().picking).toBeNull();
+    expect(value('From')).toContain('PC 1');
+    expect(usePathStore.getState().route?.deviceIds).toEqual([pc, sw, srv]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pick To on the canvas' }));
+    act(() => pickPathEnd(sw));
+    expect(usePathStore.getState()).toMatchObject({ picking: null, route: { deviceIds: [pc, sw] } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pick To on the canvas' }));
+    unmount();
+    expect(usePathStore.getState()).toMatchObject({ picking: null, route: null });
   });
 });

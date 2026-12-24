@@ -67,7 +67,7 @@ The [glossary](glossary.md) explains the terms.
 <details>
 <summary><b>Can I import my existing diagrams or inventory?</b></summary>
 
-Yes: spreadsheets (CSV), draw.io and GraphML diagrams, Nmap scans and NetBox
+Yes: spreadsheets (CSV), Visio (`.vsdx`), draw.io and GraphML diagrams, Nmap scans and NetBox
 exports. See [Import and export](import-export.md).
 </details>
 

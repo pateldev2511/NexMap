@@ -7,14 +7,21 @@
  * typed emitter keeps both free of prop-drilling and keeps the request out of the
  * project store, which holds the design and nothing about the chrome.
  *
- * 'subnet-calc' and 'compare' are answered by App; 'path-check' by the bottom panel.
+ * 'subnet-calc', 'compare', 'labels', 'configs', 'history' and 'import' are answered by App;
+ * 'path-check' by the bottom panel.
  */
-export type AppDialog = 'subnet-calc' | 'compare' | 'path-check';
+export type AppDialog = 'subnet-calc' | 'compare' | 'path-check' | 'labels' | 'configs' | 'history' | 'import';
 
 export interface AppDialogRequest {
   dialog: AppDialog;
   /** Subnet calculator only: the CIDR to open on. */
   cidr?: string;
+  /** Labels only: the rack to open on (every rack when absent). */
+  rackId?: string;
+  /** Device configs only: the device to open on. */
+  deviceId?: string;
+  /** Import only: command output to review, as if pasted into the dialog. */
+  text?: string;
 }
 
 type Listener = (request: AppDialogRequest) => void;

@@ -10,6 +10,7 @@
  */
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
+import type { MergeEdits } from '@/io/import/mergePlan';
 import type {
   CalloutBlock,
   CanvasObject,
@@ -73,6 +74,7 @@ import {
   clampRackUnits,
   isSafeImageHref,
 } from '@/model/schema';
+import { getSetting, newLinkStyle } from '@/lib/settings';
 import { cloneBlocks } from '@/model/callout';
 import { validate, resetIssueIds } from '@/model/validate';
 import { SpatialIndex, type Box } from '@/lib/spatial-index';
@@ -143,6 +145,7 @@ import {
 import { planPruneDanglingLinks, planClearDanglingIfaces } from '@/model/integrity';
 import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
 import { parsePartsList, planMount } from '@/rack/partsList';
+import { catalogPorts } from '@/rack/catalogPorts';
 import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
 import { blockedMessage, brokeMessage, evaluateDeclared, ruleFixes, type RuleFix, ruleSupports as computeRuleSupports, type RuleSupport } from '@/model/ruleStakes';
 import { buildTemplateObjects } from '@/model/templates';
@@ -158,6 +161,7 @@ import {
   AddSubnetCommand,
   AddVlanCommand,
   DeleteCommand,
+  ReplaceDocumentCommand,
   DeleteLayerCommand,
   DeleteLocationCommand,
   DeleteRackCableCommand,
@@ -457,7 +461,7 @@ export interface ProjectStore {
   issues: ValidationIssue[];
   /** Topology-health report, recomputed on the same debounce as validation. */
   health: HealthReport;
-  /** Colour links by topology risk. On only while the Health panel is open. */
+  /** Color links by topology risk. On only while the Health panel is open. */
   showHealth: boolean;
   setShowHealth(on: boolean): void;
   /** Invariant ids the current design has declared (opted into). */
@@ -725,6 +729,8 @@ export interface ProjectStore {
   fixAllSafeIssues(): number;
   /** Apply imported devices+links as ONE atomic, undoable transaction (DA-T2). */
   importObjects(devices: Device[], links: Link[]): void;
+  /** Apply a reviewed import (adds and edits) as one undo step. */
+  applyMerge(edits: MergeEdits): void;
   /** Apply imported VLANs/subnets as one atomic, undoable transaction. */
   importSemantics(subnets: Subnet[], vlans: Vlan[]): void;
   /**
@@ -868,6 +874,8 @@ export interface ProjectStore {
   sendBackward(): void;
   /** Select an object and ask the canvas to center on it (jump-to-object). */
   focusObject(id: string): void;
+  /** Select several objects and ask the canvas to bring them all into view. */
+  revealObjects(ids: string[]): void;
   undo(): void;
   redo(): void;
   runValidation(): void;
@@ -950,6 +958,12 @@ export interface ProjectStore {
   /** On-demand redundancy: count edge-disjoint paths between two devices (opt-in, not debounced). */
   checkRedundancy(sourceId: string, targetId: string): number;
   loadDoc(doc: NexMapDocument): void;
+  /**
+   * Put another version of THIS project in place of the open design, as one undo
+   * step. Unlike loadDoc it's an edit: undo history and the file binding stay, and
+   * the design is marked unsaved.
+   */
+  restoreVersion(doc: NexMapDocument): void;
   getDocument(): NexMapDocument;
   newProject(now: string): void;
 
@@ -1075,6 +1089,10 @@ export interface ProjectStore {
   contentBounds(): Box;
 }
 
+/** A link the user makes, in the style Settings gives new links. */
+const newLink = (sourceId: string, targetId: string, layerId: string): Link =>
+  createLink(sourceId, targetId, layerId, newLinkStyle());
+
 const GRID = 16;
 function snapValue(v: number, suspend: boolean): number {
   return suspend ? v : Math.round(v / GRID) * GRID;
@@ -1089,6 +1107,26 @@ const beforeSwapListeners = new Set<() => void>();
 export function onBeforeDocumentSwap(listener: () => void): () => void {
   beforeSwapListeners.add(listener);
   return () => beforeSwapListeners.delete(listener);
+}
+
+/**
+ * Callbacks run just before a large edit lands, while getDocument() still returns the
+ * design without it — version history keeps a copy here.
+ */
+export type BigEdit = 'before-import' | 'before-nextext' | 'before-template' | 'before-fixes';
+const beforeBigEditListeners = new Set<(edit: BigEdit) => void>();
+export function onBeforeBigEdit(listener: (edit: BigEdit) => void): () => void {
+  beforeBigEditListeners.add(listener);
+  return () => beforeBigEditListeners.delete(listener);
+}
+function beforeBigEdit(edit: BigEdit): void {
+  for (const fn of [...beforeBigEditListeners]) {
+    try {
+      fn(edit);
+    } catch {
+      /* a listener's failure must not block the edit */
+    }
+  }
 }
 
 export const useProjectStore = create<ProjectStore>((rawSet, get) => {
@@ -1614,7 +1652,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       });
       twins.push(twin);
       cmds.push(new AddDeviceCommand(twin));
-      for (const nId of neighborIds) cmds.push(new AddLinkCommand(createLink(twin.id, nId, layer)));
+      for (const nId of neighborIds) cmds.push(new AddLinkCommand(newLink(twin.id, nId, layer)));
     }
     return { cmds, twins };
   }
@@ -1918,6 +1956,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     dragTo(dx, dy, suspendSnap, scale = 1) {
       if (!dragOrigins) return;
+      // Settings can turn grid snapping off; lining up with neighbours still works.
+      const freeGrid = suspendSnap || !getSetting('snapToGrid');
 
       // Alignment snapping: nudge the whole selection so its closest edge/center
       // lands on a nearby static object's edge/center. Skipped when snap is
@@ -1986,9 +2026,9 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
       for (const [id, origin] of dragOrigins) {
         const x =
-          adjX !== null ? origin.x + dx + adjX : snapValue(origin.x + dx, suspendSnap);
+          adjX !== null ? origin.x + dx + adjX : snapValue(origin.x + dx, freeGrid);
         const y =
-          adjY !== null ? origin.y + dy + adjY : snapValue(origin.y + dy, suspendSnap);
+          adjY !== null ? origin.y + dy + adjY : snapValue(origin.y + dy, freeGrid);
         const d = model.devices.get(id);
         if (d) {
           model.devices.set(id, { ...d, x, y });
@@ -2168,7 +2208,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     connect(sourceId, targetId) {
       if (sourceId === targetId) return null;
       if (!model.devices.has(sourceId) || !model.devices.has(targetId)) return null;
-      const link = createLink(sourceId, targetId, firstLayerId());
+      const link = newLink(sourceId, targetId, firstLayerId());
       commit(new AddLinkCommand(link));
       history.commitCoalesceBoundary();
       return link.id;
@@ -2179,7 +2219,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const device = createDevice(type, x, y, firstLayerId(), standard ? { name: standard } : {});
       const cmds: Command[] = [new AddDeviceCommand(device)];
       if (model.devices.has(sourceId)) {
-        cmds.push(new AddLinkCommand(createLink(sourceId, device.id, firstLayerId())));
+        cmds.push(new AddLinkCommand(newLink(sourceId, device.id, firstLayerId())));
       }
       history.dispatch(transaction('Quick-create device', cmds), model);
       index.insert(device.id, deviceBox(device));
@@ -2221,7 +2261,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const neighbor =
         anchor ?? (hadCamera ? nearestDeviceTo(center.x, center.y, SUMMON_WIRE_RADIUS) : null);
       if (neighbor) {
-        cmds.push(new AddLinkCommand(createLink(neighbor.id, device.id, layer)));
+        cmds.push(new AddLinkCommand(newLink(neighbor.id, device.id, layer)));
       }
       history.dispatch(transaction(`Summon ${device.name}`, cmds), model);
       index.insert(device.id, deviceBox(device));
@@ -2244,6 +2284,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     insertTemplate(key) {
       const built = buildTemplateObjects(key, placementCenter(), firstLayerId());
       if (!built) return [];
+      beforeBigEdit('before-template');
       const { devices, links } = built;
       const cmds: Command[] = [
         ...devices.map((d) => new AddDeviceCommand(d)),
@@ -2281,7 +2322,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const cmds: Command[] = [];
       for (const [a, b] of fabricEdges(nodes)) {
         if (existing.has(`${a}|${b}`)) continue;
-        cmds.push(new AddLinkCommand(createLink(a, b, layer)));
+        cmds.push(new AddLinkCommand(newLink(a, b, layer)));
       }
       if (cmds.length === 0) return 0;
       history.dispatch(transaction('Weave fabric', cmds), model);
@@ -2310,7 +2351,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const cmds: Command[] = [];
       for (const [a, b] of starEdges(hubId, pool)) {
         if (existing.has(`${a}|${b}`)) continue;
-        cmds.push(new AddLinkCommand(createLink(a, b, layer)));
+        cmds.push(new AddLinkCommand(newLink(a, b, layer)));
       }
       if (cmds.length === 0) return 0;
       history.dispatch(transaction('Wire to hub', cmds), model);
@@ -2427,7 +2468,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         ispId = createdIsp.id;
         cmds.push(new AddDeviceCommand(createdIsp));
       }
-      cmds.push(new AddLinkCommand(createLink(ispId, plan.edgeId, layer)));
+      cmds.push(new AddLinkCommand(newLink(ispId, plan.edgeId, layer)));
       history.dispatch(transaction('Connect to internet', cmds), model);
       if (createdIsp) index.insert(createdIsp.id, deviceBox(createdIsp));
       history.commitCoalesceBoundary();
@@ -2473,7 +2514,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       });
       const cmds: Command[] = [new AddDeviceCommand(twin)];
       for (const nId of plan.neighborIds) {
-        cmds.push(new AddLinkCommand(createLink(twin.id, nId, layer)));
+        cmds.push(new AddLinkCommand(newLink(twin.id, nId, layer)));
       }
       history.dispatch(transaction(`Add redundant ${src.name}`, cmds), model);
       index.insert(twin.id, deviceBox(twin));
@@ -2859,6 +2900,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     fixAllSafeIssues() {
+      if (Object.values(get().conductorFixCounts()).some((n) => n > 0)) beforeBigEdit('before-fixes');
       // Dependency order: remove garbage links first, then clear stale port refs
       // on survivors; name/de-dupe names; then addressing — de-dupe IPs, draw
       // covering subnets, and finally adopt gateways (so it sees the new subnets).
@@ -2887,6 +2929,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     importObjects(devices, links) {
       if (devices.length === 0 && links.length === 0) return;
+      beforeBigEdit('before-import');
       const cmds: Command[] = [
         ...devices.map((d) => new AddDeviceCommand(d)),
         ...links.map((l) => new AddLinkCommand(l)),
@@ -2906,8 +2949,45 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       get().runValidation();
     },
 
+    applyMerge(edits) {
+      const pick = <T extends object>(o: T, patch: Partial<T>): Partial<T> =>
+        Object.fromEntries(Object.keys(patch).map((k) => [k, o[k as keyof T]])) as Partial<T>;
+      const cmds: Command[] = [
+        ...edits.devices.map((d) => new AddDeviceCommand(d)),
+        ...(edits.objects ?? []).map((o) => new AddObjectCommand(o)),
+        ...edits.vlans.map((v) => new AddVlanCommand(v)),
+        ...edits.devicePatches.flatMap(({ id, patch }) => {
+          const d = model.devices.get(id);
+          return d ? [new UpdateDeviceCommand(id, pick(d, patch), patch)] : [];
+        }),
+        ...edits.vlanPatches.flatMap(({ id, patch }) => {
+          const v = model.vlans.get(id);
+          return v ? [new UpdateVlanCommand(id, pick(v, patch), patch)] : [];
+        }),
+        ...edits.linkPatches.flatMap(({ id, patch }) => {
+          const l = model.links.get(id);
+          return l ? [new UpdateLinkCommand(id, pick(l, patch), patch)] : [];
+        }),
+        ...edits.links.map((l) => new AddLinkCommand(l)),
+      ];
+      if (cmds.length === 0) return;
+      beforeBigEdit('before-import');
+      history.dispatch(transaction(edits.label ?? 'Import command output', cmds), model);
+      for (const d of edits.devices) index.insert(d.id, deviceBox(d));
+      for (const o of edits.objects ?? []) index.insert(o.id, objBox(o));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+    },
+
     importSemantics(subnets, vlans) {
       if (subnets.length === 0 && vlans.length === 0) return;
+      beforeBigEdit('before-import');
       const cmds: Command[] = [
         ...subnets.map((s) => new AddSubnetCommand(s)),
         ...vlans.map((v) => new AddVlanCommand(v)),
@@ -2955,6 +3035,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         return { ok: true, changed: false, diagnostics: result.diagnostics, plan };
       }
 
+      beforeBigEdit('before-nextext');
       // One undoable transaction. Removals first (a device's links and rack cables
       // cascade with it, as with any delete), then in-place patches, then additions.
       // Canvas objects, racks and layers are deliberately not part of it.
@@ -3902,6 +3983,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       });
     },
 
+    revealObjects(ids) {
+      if (ids.length === 0) return;
+      set({ selection: new Set(ids), focusTarget: null, focusTick: get().focusTick + 1 });
+    },
+
     undo() {
       if (history.undo(model)) {
         // Rule steps change nothing on the canvas — say what came back or went.
@@ -4205,7 +4291,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         const fix = next('cut') ?? next('connect');
         if (!fix) break;
         if (fix.kind === 'connect') {
-          const link = createLink(fix.deviceId, fix.targetId, firstLayerId());
+          const link = newLink(fix.deviceId, fix.targetId, firstLayerId());
           cmds.push(new AddLinkCommand(link));
           ctx = { ...ctx, links: [...ctx.links, link] };
           done.push(`connected ${fix.deviceName} to ${fix.targetName}`);
@@ -4367,6 +4453,66 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         projection: 'flat',
         cameraTick: 0,
       });
+    },
+
+    restoreVersion(doc) {
+      if (get().readOnly) return;
+      const strings = (x: unknown): string[] =>
+        Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [];
+      const next = { ...doc, project: { ...doc.project, id: model.project.id } };
+      const invariants = new Set(strings(doc.invariants));
+      const customRules = (Array.isArray(doc.customRules) ? doc.customRules : [])
+        .map(sanitizeStoredRule)
+        .filter((r): r is CustomRuleSpec => r !== null);
+      const declared = new Set([...invariants, ...customRules.map((r) => r.id)]);
+      const enforced = new Set(strings(doc.enforcedRules).filter((id) => declared.has(id)));
+      const command = new ReplaceDocumentCommand(
+        'Restore version',
+        fromDocument(next),
+        {
+          base: next,
+          rules: { invariants, customRules, enforced },
+        },
+        {
+          read: () => ({
+            base: baseDoc,
+            rules: {
+              invariants: get().invariantsEnabled,
+              customRules: get().customRules,
+              enforced: get().rulesEnforced,
+            },
+          }),
+          write: ({ base, rules }) => {
+            baseDoc = base;
+            writeRules(rules);
+          },
+        },
+      );
+      judgePendingEdit();
+      history.commitCoalesceBoundary();
+      history.dispatch(command, model);
+      history.commitCoalesceBoundary();
+      // The restored design is the new baseline: an enforced rule it doesn't meet
+      // must not take the restore back.
+      ruleGuard = null;
+      settleRuleGuard();
+      rebuildIndex();
+      resetIssueIds();
+      activeViewHiddenLayers = null;
+      set({
+        rev: get().rev + 1,
+        selection: new Set(),
+        selectedPort: null,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        projectName: model.project.name,
+        activeLayerId: model.layers.has(get().activeLayerId)
+          ? get().activeLayerId
+          : (model.layers.keys().next().value ?? 'default'),
+        activeViewId: null,
+      });
+      get().runValidation();
     },
 
     getDocument() {
@@ -4699,11 +4845,12 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           const p = presetByKey(td.presetKey);
           if (!p) continue;
           const catalog = td.catalogId ? catalogById(td.catalogId) : undefined;
-          const interfaces = p.ports > 0
+          const ports = p.ports > 0
             ? Array.from({ length: p.ports }, (_, i) =>
                 createInterface(p.portName(i), isPowerDevice(p.type) ? { kind: DEFAULT_OUTLET_MEDIA } : {}),
               )
             : [];
+          const interfaces = (catalog && catalogPorts(ports, catalog.id)) ?? ports;
           const dev = createDevice(p.type, -9999, -9999, firstLayerId(), {
             ...(td.name ? { name: td.name } : {}),
             ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
@@ -4753,10 +4900,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         );
         const watts = catalog?.watts ?? preset.watts;
         const weightKg = catalog?.weightKg ?? preset.weightKg;
+        const ports = Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i)));
         const dev = createDevice(preset.type, -9999, -9999, firstLayerId(), {
           name,
           ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
-          interfaces: preset.ports > 0 ? Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i))) : [],
+          interfaces: (catalog && catalogPorts(ports, catalog.id)) ?? ports,
           rackId: rack.id,
           ru: item.ru,
           ruSpan: item.span,
