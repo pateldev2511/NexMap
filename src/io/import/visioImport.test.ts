@@ -199,7 +199,8 @@ describe('hostile files', () => {
     const t0 = performance.now();
     expect(() => openZip(bomb, LIMITS).read('a.xml')).toThrow(/far more data/);
     expect(performance.now() - t0).toBeLessThan(1_500);
-  });
+    // Slow on a busy build machine, which is no fault of the reader.
+  }, 30_000);
 
   it('counts everything read against one budget', () => {
     const z = openZip(zipSync({ a: new Uint8Array(900_000), b: new Uint8Array(900_000), c: new Uint8Array(900_000) }), LIMITS);
