@@ -5,36 +5,33 @@ import { createDevice, createLink, createShapeObject, createTextObject } from '@
 import type { CanvasObject } from '@/model/types';
 
 const L = 'layer';
+/** Arrowheads drawn. */
+const tips = (svg: string) => (/data-arrow="" d="([^"]*)"/.exec(svg)?.[1] ?? '').split('Z').length - 1;
 
 describe('buildSvg — link direction arrows (W1b, canvas parity)', () => {
-  it('emits the arrow marker def and defaults a link to an end arrow', () => {
+  it('defaults a link to an end arrow', () => {
     const a = createDevice('router', 0, 0, L, { name: 'R1' });
     const b = createDevice('switch', 200, 0, L, { name: 'SW1' });
     const link = createLink(a.id, b.id, L); // no arrow field → canvas default 'end'
     const svg = buildSvg([a, b], [link], { background: '#fff', includeLabels: true });
-    expect(svg).toContain('<marker id="nexmap-arrow"');
-    expect(svg).toContain('fill="#6b7785"'); // literal, not a CSS var
-    expect(svg).toContain('marker-end="url(#nexmap-arrow)"');
-    expect(svg).not.toContain('marker-start=');
+    expect(tips(svg)).toBe(1);
+    expect(svg).not.toContain('var(--'); // literals: an exported file has no theme
   });
 
-  it("arrow: 'both' emits start AND end markers", () => {
+  it("arrow: 'both' draws both ends", () => {
     const a = createDevice('router', 0, 0, L);
     const b = createDevice('switch', 200, 0, L);
     const link = createLink(a.id, b.id, L, { arrow: 'both' });
     const svg = buildSvg([a, b], [link], { background: '#fff', includeLabels: true });
-    expect(svg).toContain('marker-end="url(#nexmap-arrow)"');
-    expect(svg).toContain('marker-start="url(#nexmap-arrow)"');
+    expect(tips(svg)).toBe(2);
   });
 
-  it("arrow: 'none' emits no markers on the link", () => {
+  it("arrow: 'none' draws none", () => {
     const a = createDevice('router', 0, 0, L);
     const b = createDevice('switch', 200, 0, L);
     const link = createLink(a.id, b.id, L, { arrow: 'none' });
     const svg = buildSvg([a, b], [link], { background: '#fff', includeLabels: true });
-    // The def still exists (cheap, shared), but this link references no marker.
-    const linkPath = svg.slice(svg.indexOf(`data-id="${link.id}"`));
-    expect(linkPath.slice(0, linkPath.indexOf('/>'))).not.toContain('marker-');
+    expect(tips(svg)).toBe(0);
   });
 
   it('iso export carries arrows too (separate builder path)', () => {
@@ -46,8 +43,7 @@ describe('buildSvg — link direction arrows (W1b, canvas parity)', () => {
       includeLabels: true,
       projection: 'iso',
     });
-    expect(svg).toContain('<marker id="nexmap-arrow"');
-    expect(svg).toContain('marker-end="url(#nexmap-arrow)"');
+    expect(tips(svg)).toBe(1);
   });
 });
 
@@ -296,5 +292,42 @@ describe('CSV export', () => {
     const evil = createDevice('router', 0, 0, L, { name: '=HYPERLINK("http://evil")' });
     const csv = exportInventoryCsv([evil]);
     expect(csv).toContain("'=HYPERLINK");
+  });
+});
+
+describe('buildSvg — what each connection is', () => {
+  const fw = createDevice('firewall', 0, 0, L, { name: 'FW' });
+  const sw = createDevice('switch', 0, 400, L, { name: 'SW' });
+  const vlans = [
+    { id: 'v1', vlanId: 10, name: 'Users & <guests>' },
+    { id: 'v2', vlanId: 20, name: 'Voice' },
+  ];
+  const trunk = createLink(fw.id, sw.id, L, { name: 'Inside', bandwidth: '10G', vlan: '10,20', splitVlans: true });
+
+  it.each(['flat', 'iso', 'blueprint'] as const)('prints a labelled line per VLAN: %s', (projection) => {
+    const svg = buildSvg([fw, sw], [trunk], { background: '#fff', includeLabels: true, projection, vlans });
+    expect(svg.match(/data-strand="\d+"/g)).toEqual(['data-strand="10"', 'data-strand="20"']);
+    for (const t of ['VLAN 10 Users &amp; &lt;guests&gt;', 'VLAN 20 Voice', 'Inside', '10G']) expect(svg).toContain(`>${t}</text>`);
+  });
+
+  it('keeps parallel connections apart', () => {
+    const links = ['Data', 'Voice', 'Guest'].map((name) => createLink(fw.id, sw.id, L, { name }));
+    const svg = buildSvg([fw, sw], links, { background: '#fff', includeLabels: true });
+    const lines = [...svg.matchAll(/data-strand="" d="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(lines).size).toBe(3);
+  });
+
+  it('the page is big enough for the labels', () => {
+    const long = createLink(fw.id, sw.id, L, { name: 'A connection with quite a long name' });
+    const svg = buildSvg([fw, sw], [long], { background: '#fff', includeLabels: true, padding: 0 });
+    const [x, , w] = /viewBox="([^"]+)"/.exec(svg)![1]!.split(' ').map(Number) as [number, number, number];
+    const box = /data-link-label[^>]*><rect x="([-\d.]+)" y="[-\d.]+" width="([\d.]+)"/.exec(svg)!;
+    expect(Number(box[1])).toBeGreaterThanOrEqual(x - 0.01);
+    expect(Number(box[1]) + Number(box[2])).toBeLessThanOrEqual(x + w + 0.01);
+  });
+
+  it('leaves labels out when asked', () => {
+    const svg = buildSvg([fw, sw], [trunk], { background: '#fff', includeLabels: false, vlans });
+    expect(svg).not.toContain('Inside');
   });
 });

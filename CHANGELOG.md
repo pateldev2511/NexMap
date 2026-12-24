@@ -24,6 +24,14 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
+- **A line per VLAN.** Pick the VLANs a connection carries from your own list, tick "One line per
+  VLAN", and a firewall-to-switch trunk becomes one colored, named line for each. Lines stay side
+  by side and labels never overlap; every label sits on its line or points to it with a dot, so
+  it still reads in black and white. VLAN colors can be set in the VLANs tab.
+- **Connections drawn as cables**: a jacket with a highlight, plugs and slim arrowheads that stop
+  at the device, clean crossings, rounded bends, a curved style, and traffic pulses with a tail.
+- Labels find a clear spot by themselves, or go where you put them (Inspector, Label position).
+  Right-click a connection to change its style, or give every connection the same look.
 - **Color by VLAN, subnet, site, status or vendor.** Tints the network diagram, with a legend you
   can point at or click to pick out groups. Works in flat, 3D and blueprint views, can be included
   in exports, and never changes the project.
@@ -992,6 +1000,12 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
 
 ### Fixed
 
+- The 3D network view pans and zooms as smoothly as the flat one: about ten times faster on a
+  400-device design.
+- Exports now print connection names, speeds and VLANs, and keep parallel connections apart.
+  Before, the labels were missing and the lines lay on top of each other.
+- Parallel connections that carry a VLAN each are no longer marked as a conflict. Only members of
+  one port-channel have to agree.
 - Visiting while a new version was being deployed could leave a browser with a broken copy for up
   to a year. The page now detects a bad start and repairs itself, and the server answers missing
   files with an error instead of the home page.

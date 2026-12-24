@@ -6,7 +6,7 @@
  */
 import type { StrokeHealth } from '@/canvas/connector';
 import type { SpriteData } from '@/canvas/sprites';
-import type { CanvasObject, Device, Link } from '@/model/types';
+import type { CanvasObject, Device, Link, Vlan } from '@/model/types';
 import type { ColourView } from '@/model/colourBy';
 import { buildSvg } from './buildSvg';
 
@@ -14,6 +14,8 @@ export interface DiagramScene {
   devices: Device[];
   links: Link[];
   objects: CanvasObject[];
+  /** For the names and colours of the VLANs on connections. */
+  vlans?: Vlan[];
   /** Lettered in the blueprint title block. */
   projectName: string;
 }
@@ -48,6 +50,7 @@ export function buildDiagramSvg(
     background: opts.background,
     includeLabels: opts.includeLabels,
     objects: scene.objects,
+    vlans: scene.vlans,
     projection: opts.projection,
     health: opts.health,
     modern: opts.modern,

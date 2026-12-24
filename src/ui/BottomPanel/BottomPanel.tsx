@@ -20,6 +20,7 @@ import {
 } from '@/model/invariants';
 import type { CustomRuleSpec } from '@/model/types';
 import { severityRank } from '@/model/validate';
+import { vlanLooks } from '@/model/vlanLook';
 import type { Device, Link, Rack, Subnet, ValidationIssue, Vlan } from '@/model/types';
 import { canonicalIp, stripPrefix } from '@/lib/ipcidr';
 import { subnetUsage, type SubnetUsage } from '@/lib/ipam';
@@ -655,12 +656,14 @@ function VlanTable({
   const add = useProjectStore((s) => s.addVlan);
   const set = (v: Vlan, key: keyof Vlan, val: string | number) =>
     update(v.id, { [key]: v[key] } as Partial<Vlan>, { [key]: val } as Partial<Vlan>);
+  const looks = vlanLooks(vlans, []);
   const nextId = (vlans.reduce((m, v) => Math.max(m, v.vlanId), 0) || 0) + 1;
   return (
     <div>
       <table className={styles.table}>
         <thead>
           <tr>
+            <th>Color</th>
             <th>VLAN ID</th>
             <th>Name</th>
             <th>Zone</th>
@@ -671,6 +674,16 @@ function VlanTable({
         <tbody>
           {vlans.map((v) => (
             <tr key={v.id}>
+              <td>
+                <input
+                  type="color"
+                  value={/^#[0-9a-f]{6}$/i.exec(looks.get(v.vlanId)?.color ?? '')?.[0] ?? '#64748b'}
+                  onChange={(e) => set(v, 'color', e.target.value)}
+                  onBlur={() => useProjectStore.getState().endEdit()}
+                  aria-label={`Color of VLAN ${v.vlanId} on connections`}
+                  style={{ width: 28, height: 20, padding: 0, border: 0, background: 'none', cursor: 'pointer' }}
+                />
+              </td>
               <td>
                 <Cell
                   type="number"

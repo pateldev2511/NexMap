@@ -34,7 +34,7 @@ import {
 import { DeviceNode } from './DeviceNode';
 import { IsoDeviceNode } from './IsoDeviceNode';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
-import { nodeLod, type NodeLod } from './deviceVisuals';
+import { LODS, nodeLod, type NodeLod } from './deviceVisuals';
 import { IsoTextNode } from './IsoTextNode';
 import { ObjectNode } from './ObjectNode';
 import { placeDevice } from './sprites';
@@ -43,28 +43,17 @@ import { CalloutFormatControls } from './CalloutFormatControls';
 import { NO_TAG, type GroupTag } from '@/model/colourBy';
 import { ColourLegend, ColourMenu } from './colour/ColourLegend';
 import { clearIsolated, useCanvasColour } from './colour/colourStore';
-import { stripes } from './colour/tagArt';
-import colourStyles from './colour/Colour.module.css';
 import { PathLine, PathPickHint, PathStops } from './path/PathOverlay';
 import { isPickingPath, pickPathEnd, usePathStore } from './path/pathStore';
 import { CanvasToolbar } from './CanvasToolbar';
 import { FlowSceneOverlay, FlowHud } from './FlowOverlay';
 import {
-  connectorIconPoints,
-  parallelIconPoints,
-  orthogonalIconPoints,
   center,
   iconEdgePoint,
   pairKey,
   alongFrom,
   pathD,
   segmentMidpoints,
-  labelAnchor,
-  connectorLabelLines,
-  deriveLinkStroke,
-  linkRenderPoints,
-  signalColor,
-  type StrokeHealth,
 } from './connector';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import {
@@ -79,7 +68,13 @@ import {
   zoomAt,
   type Viewport,
 } from './viewport';
-import { isoProjectPx, isoUnprojectPx, type IsoTile } from './iso';
+import { isoProjectPx, isoUnprojectPx } from './iso';
+import { ISO_A, ISO_B, ISO_MATRIX, ISO_TILE } from './isoFloor';
+import { LinkLayer } from './LinkLayer';
+import { alongLine, carriedVlans } from './linkArt';
+import { vlanLooks as lookUpVlans } from '@/model/vlanLook';
+import { drawnLine, linkExtent } from './linkScene';
+import { useVlanLooks } from './useVlanLooks';
 import type { Box } from '@/lib/spatial-index';
 import { noteCanvasCopy } from '@/io/import/canvasClipboard';
 import { exportInventoryCsv } from '@/io/export/csvExport';
@@ -124,17 +119,10 @@ interface CanvasProps {
 
 const PAGE = { w: 1123, h: 794 }; // A4 landscape @96dpi, in canvas units
 
-// Isometric tile (Phase 9): one 16px flat cell → a 32×16 diamond (true 2:1).
-const ISO_TILE: IsoTile = { w: 32, h: 16 };
-// SVG affine matrix that maps flat pixel coords into iso screen space. Because
-// the iso projection is linear, the whole flat scene projects via one matrix.
 /** Grid snap, unless Alt is held or Settings turned it off. */
 const snap = (v: number, suspend: boolean) =>
   snapToGrid(v, suspend || !getSetting('snapToGrid'));
 
-const ISO_A = ISO_TILE.w / (2 * GRID_SIZE);
-const ISO_B = ISO_TILE.h / (2 * GRID_SIZE);
-const ISO_MATRIX = `matrix(${ISO_A} ${ISO_B} ${-ISO_A} ${ISO_B} 0 0)`;
 // Inverse of the iso linear matrix. Wrapping a text element at flat anchor (ax,ay)
 // in `translate(ax ay) ISO_COUNTER translate(-ax -ay)` cancels the group shear, so
 // the glyphs render UPRIGHT while staying pinned to their projected position.
@@ -265,11 +253,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   /** Fit everything between the toolbar and the minimap; assigned below, each render. */
   const frameContentRef = useRef<() => void>(() => undefined);
   const viewportRef = useRef<Viewport>(initialViewport);
-  // The scene groups move on the graphics card while the view is in motion.
+  // The scene moves on the graphics card while the view is in motion.
   const sceneRef = useRef<SVGGElement>(null);
-  const isoSceneRef = useRef<SVGGElement>(null);
   const sceneMoving = useGestureLayer(sceneRef);
-  const isoSceneMoving = useGestureLayer(isoSceneRef);
   const firstView = useRef(true);
   useLayoutEffect(() => {
     if (firstView.current) {
@@ -277,8 +263,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       return;
     }
     sceneMoving();
-    isoSceneMoving();
-  }, [viewport, sceneMoving, isoSceneMoving]);
+  }, [viewport, sceneMoving]);
   const projectionRef = useRef<Projection>('flat');
   const altHeld = useRef(false);
   // Set after a right-button drag-pan so the trailing contextmenu is suppressed.
@@ -1161,6 +1146,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       const y = Math.min(...pts.map((p) => p.y)) - 60; // name cards float above the tiles
       b = { x, y, width: Math.max(...pts.map((p) => p.x)) - x, height: Math.max(...pts.map((p) => p.y)) - y };
     }
+    // Labels beside a cable can reach past the outermost device.
+    const cables = linkExtent(store().linksAll(), (id) => store().getDevice(id), {
+      iso: projection === 'iso',
+      vlans: vlanLooks,
+    });
+    if (cables) {
+      const x = Math.min(b.x, cables.x);
+      const y = Math.min(b.y, cables.y);
+      b = {
+        x,
+        y,
+        width: Math.max(b.x + b.width, cables.x + cables.w) - x,
+        height: Math.max(b.y + b.height, cables.y + cables.h) - y,
+      };
+    }
     // Keep clear of the floating chrome: toolbar on top, zoom bar and minimap below.
     const TOP = 64;
     const h = Math.max(200, size.h - TOP - 90);
@@ -1705,6 +1705,17 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         return;
       }
       if (store().flowMode) return; // Flow: no editing menu (and no select-on-right-click)
+      // The right button's pan has the pointer captured, so the event's own target is the SVG.
+      const onLink = (document.elementsFromPoint?.(e.clientX, e.clientY) ?? [e.target as Element])
+        .slice(0, 1)
+        .map((el) => el.closest('[data-link], [data-link-label]'))[0];
+      const linkId = onLink?.getAttribute('data-link') ?? onLink?.getAttribute('data-link-label');
+      const link = linkId ? store().getLink(linkId) : undefined;
+      if (link) {
+        store().select([link.id]);
+        setMenu({ x: e.clientX, y: e.clientY, items: linkMenu(link) });
+        return;
+      }
       const { sx, sy } = localPoint(e);
       const c = toFlat(sx, sy);
       const hitId = store()
@@ -1878,16 +1889,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rev, store, hasSize, boxX, boxY, boxW, boxH],
   );
-  // Group parallel links (same device pair) so they fan out instead of overlapping.
-  // Depends only on the visible links' endpoint ids.
-  const linkGroups = useMemo(() => {
-    const groups = new Map<string, string[]>();
-    for (const l of links) {
-      const k = pairKey(l);
-      (groups.get(k) ?? groups.set(k, []).get(k)!).push(l.id);
-    }
-    return groups;
-  }, [links]);
+  const vlanLooks = useVlanLooks(colour?.view ?? null, projection === 'blueprint');
+  /** A connection's line as drawn, in flat coordinates, for handles and effects on it. */
+  const lineOf = (l: Link, a: Device, b: Device) =>
+    drawnLine(l, links.filter((x) => pairKey(x) === pairKey(l)), a, b, projection === 'iso', vlanLooks);
+  const onFloor = projection === 'iso' ? ISO_MATRIX : undefined;
   // Give LinkLayer an identity-stable array across viewport-only frames: reuse
   // the cached array unless the visible id-set OR the model rev changed. (W1c)
   const linksSig = useMemo(() => rev + '|' + links.map((l) => l.id).join(','), [rev, links]);
@@ -1975,10 +1981,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         : mode === 'connect' || mode === 'lasso' || pickingPath
           ? styles.connectMode
           : ''
-  }${flipping ? ' ' + styles.flip : ''}${flowActive ? ' ' + styles.flowDimmed : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
+  }${flipping ? ' ' + styles.flip : ''}${flowActive ? ' ' + styles.flowDimmed : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}${LODS[lod].label ? '' : ' ' + styles.far}`;
   const gridStep = 16 * viewport.scale;
   // Zoomed out, a line per cell would merge into a grey wash: rule every fifth instead.
   const gridCell = gridStyle === 'lines' && gridStep < 8 ? gridStep * 5 : gridStep;
+  // The floor's diamonds: two cells wide, doubling as you zoom out so they never close up.
+  let floorCell = GRID_SIZE * 2 * ISO_A * 2 * viewport.scale;
+  while (floorCell < 26) floorCell *= 2;
   const blueprint = projection === 'blueprint';
 
   return (
@@ -2030,12 +2039,19 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         <defs>
           <pattern
             id="nexmap-grid"
-            width={gridCell}
-            height={gridCell}
+            width={projection === 'iso' ? floorCell : gridCell}
+            height={projection === 'iso' ? floorCell / 2 : gridCell}
             patternUnits="userSpaceOnUse"
             patternTransform={`translate(${viewport.tx} ${viewport.ty})`}
           >
-            {gridStyle === 'lines' ? (
+            {projection === 'iso' ? (
+              // Both directions of the floor's lattice are the diagonals of one tile. Drawn as
+              // hundreds of lines instead, they cost more than the rest of the scene together.
+              <path
+                className={styles.isoGridLine}
+                d={`M0 0L${floorCell} ${floorCell / 2}M${floorCell} 0L0 ${floorCell / 2}`}
+              />
+            ) : gridStyle === 'lines' ? (
               <path
                 d={`M${gridCell} 0H0V${gridCell}`}
                 fill="none"
@@ -2105,22 +2121,19 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         ) : projection !== 'iso' ? (
           gridStyle !== 'none' && <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />
         ) : (
-          <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-iso-stage)" />
+          <>
+            {gridStyle !== 'none' && <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />}
+            <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-iso-stage)" />
+          </>
         )}
 
+        {/* One group, so the whole scene is one layer to move. In iso the flat things lie on
+            the floor through `onFloor`; cables, devices and text are placed upright. */}
         <g
           ref={sceneRef}
-          transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})${
-            projection === 'iso' ? ' ' + ISO_MATRIX : ''
-          }`}
+          transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}
         >
-          {projection === 'iso' && size.w > 0 && (
-            <IsoGrid
-              {...isoGridBounds(
-                flatBoxFromScreenRect({ x: 0, y: 0, w: size.w, h: size.h }, toFlat),
-              )}
-            />
-          )}
+          <g transform={onFloor}>
           {showPages && <PageBoundaries content={store().contentBounds()} />}
           {images.map((o) => (
             <ObjectNode
@@ -2141,18 +2154,23 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               labelUpright={projection === 'iso' ? isoUprightTransform : undefined}
             />
           ))}
+          </g>
           <LinkLayer
             links={stableLinks}
+            devices={stableDevices}
             getDevice={getDeviceStable}
             selection={selection}
             health={health}
             projection={projection}
+            vlans={vlanLooks}
             tags={colour?.view.links}
             lit={colour?.lit?.links}
             totalLinks={store().linkCount()}
             onLinkDown={onLinkDown}
-          />
-          <PathLine />
+          >
+            {projection === 'iso' ? FLOOR_ROUTE : FLAT_ROUTE}
+          </LinkLayer>
+          <g transform={onFloor}>
 
           {/* Relink handles for the selected connector(s) — scale-dependent, so
               they live here (a live overlay) rather than inside the memoized
@@ -2164,11 +2182,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                 const a = store().getDevice(l.sourceId);
                 const b = store().getDevice(l.targetId);
                 if (!a || !b) return null;
-                const group = linkGroups.get(pairKey(l)) ?? [l.id];
-                const pts =
-                  l.routing === 'orthogonal' && (l.waypoints?.length ?? 0) === 0
-                    ? orthogonalIconPoints(a, b)
-                    : parallelIconPoints(l, a, b, group.indexOf(l.id), group.length);
+                const pts = lineOf(l, a, b);
+                if (pts.length < 2) return null;
                 const first = pts[0]!;
                 const last = pts[pts.length - 1]!;
                 return (
@@ -2210,12 +2225,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             const a = store().getDevice(link.sourceId);
             const b = store().getDevice(link.targetId);
             if (!a || !b) return null;
-            const pts = connectorIconPoints(link, a, b);
             const wps = link.waypoints ?? [];
+            // On an elbow or curve there is one handle, on the line, until it has bends of its own.
+            const adds = wps.length
+              ? segmentMidpoints([center(a), ...wps, center(b)])
+              : [alongLine(lineOf(link, a, b), 0.5).p];
             const r = 5 / viewport.scale;
             return (
               <g>
-                {segmentMidpoints(pts).map((m, i) => (
+                {adds.map((m, i) => (
                   <circle
                     key={`add-${i}`}
                     className={styles.addWaypoint}
@@ -2404,11 +2422,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               const a = l && store().getDevice(l.sourceId);
               const b = l && store().getDevice(l.targetId);
               if (!l || !a || !b) return null;
-              const noWp = (l.waypoints?.length ?? 0) === 0;
-              const pts =
-                l.routing === 'orthogonal' && noWp
-                  ? orthogonalIconPoints(a, b)
-                  : connectorIconPoints(l, a, b);
+              const pts = lineOf(l, a, b);
+              if (pts.length < 2) return null;
               return (
                 <PlugFlash
                   key={linkFlash.tick}
@@ -2491,15 +2506,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                 onPointerDown={(e) => startLinkFrom(e, handleDevice.id)}
               />
             ))}
-        </g>
+          </g>
 
         {/* Upright iso layer (Phase 9.3): device tiles + connect handle, NOT
             sheared by the iso matrix so glyphs/labels stay crisp. */}
         {projection === 'iso' && (
-          <g
-            ref={isoSceneRef}
-            transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}
-          >
+          <>
             <DeviceLayer
               devices={stableDevices}
               iso
@@ -2547,8 +2559,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                   onPointerDown={(e) => startLinkFrom(e, handleDevice.id)}
                 />
               ))}
-          </g>
+          </>
         )}
+        </g>
 
         {marquee && (
           <rect
@@ -2965,14 +2978,6 @@ function FlatSelectionToolbar({
   );
 }
 
-/** Deterministic per-link phase offset (ms) for the signal-flow animation, so a
- *  field of links shimmers out of lockstep instead of pulsing as one block. */
-function flowPhase(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) & 0x3ff;
-  return -(h % 1150); // negative delay → already mid-cycle on first paint
-}
-
 /**
  * Every visible device. Memoized as a whole on top of the per-node memo: with hundreds of
  * devices, merely creating and comparing N elements per frame is what made panning heavy.
@@ -3043,6 +3048,45 @@ const DeviceLayer = memo(function DeviceLayer({
   );
 });
 
+const FLAT_ROUTE = <PathLine iso={false} />;
+const FLOOR_ROUTE = (
+  <g transform={ISO_MATRIX}>
+    <PathLine iso />
+  </g>
+);
+
+/** What a right-click on a connection offers. Everything else about it is in the Inspector. */
+function linkMenu(link: Link): MenuItem[] {
+  const s = useProjectStore.getState();
+  const change = (after: Partial<Link>) => {
+    const before = Object.fromEntries(Object.keys(after).map((k) => [k, link[k as keyof Link]]));
+    s.updateLink(link.id, before, after);
+    s.endEdit();
+  };
+  const many = carriedVlans(link, lookUpVlans(s.vlansAll(), s.linksAll())).ids.length > 1;
+  const routing = link.routing ?? 'straight';
+  return [
+    {
+      label: link.splitVlans ? 'Draw as one line' : 'Draw one line per VLAN',
+      disabled: !many && !link.splitVlans,
+      onClick: () => change({ splitVlans: link.splitVlans ? undefined : true }),
+    },
+    { label: 'Straight', disabled: routing === 'straight', separatorBefore: true, onClick: () => change({ routing: 'straight' }) },
+    { label: 'Right angles', disabled: routing === 'orthogonal', onClick: () => change({ routing: 'orthogonal' }) },
+    { label: 'Curved', disabled: routing === 'curved', onClick: () => change({ routing: 'curved' }) },
+    { label: 'Use this look for all connections', separatorBefore: true, onClick: () => s.applyLinkLook(link.id) },
+    {
+      label: 'Delete',
+      shortcut: '⌫',
+      separatorBefore: true,
+      onClick: () => {
+        s.deleteSelection();
+        s.runValidation();
+      },
+    },
+  ];
+}
+
 /** Where a device offers its connect handles: the middle of each side. */
 function connectHandles(d: Device): { x: number; y: number }[] {
   const c = center(d);
@@ -3077,270 +3121,6 @@ function ConnectHandle({
     </g>
   );
 }
-
-/**
- * The connector layer: shadow (iso), hit path, styled link path, and the three
- * label kinds, for every visible link. Memoized (W1c) — all props hold identity
- * across viewport frames (links via linksStableRef, getDevice/onLinkDown are
- * stable callbacks, selection/health are store selector refs), so pan/zoom no
- * longer re-reconciles N link subtrees. It renders ONLY the viewport-invariant
- * geometry; the SELECTED links' relink handles are scale-dependent
- * (14/scale, 5/scale) and render in a live overlay in Canvas, not here.
- * flatScene.perf.test.tsx pins the skip.
- */
-const MAX_FLOWING_LINKS = 40;
-
-/** One link. Memoized on its own ends, so dragging a device redraws only the links it holds. */
-const LinkView = memo(function LinkView({
-  link: l,
-  a,
-  b,
-  index,
-  count,
-  sel,
-  dimmed,
-  flows,
-  health,
-  projection,
-  tag,
-  onLinkDown,
-}: {
-  link: Link;
-  a: Device;
-  b: Device;
-  /** Position among the parallel links between the same two devices. */
-  index: number;
-  count: number;
-  sel: boolean;
-  dimmed: boolean;
-  flows: boolean;
-  health: StrokeHealth | null;
-  projection: Projection;
-  /** "Color by" only: the groups it is in. It replaces the link's own colour, not a health one. */
-  tag?: GroupTag;
-  onLinkDown: (e: React.PointerEvent, id: string) => void;
-}) {
-  const pts = linkRenderPoints(l, a, b, index, count);
-  const d = pathD(pts);
-  const stroke = deriveLinkStroke(tag ? { ...l, color: undefined } : l, health, count === 1);
-  if (tag?.marks.length === 1) stroke.color ??= `var(--cb-${tag.marks[0]!.hue})`;
-  const labelLines = connectorLabelLines(l);
-  const lblAt = labelLines.length ? labelAnchor(pts) : null;
-  const arrow = l.arrow ?? 'end';
-  const first = pts[0]!;
-  const last = pts[pts.length - 1]!;
-  const srcLbl = l.sourceInterface ? alongFrom(first, pts[1]!, 24) : null;
-  const tgtLbl = l.targetInterface ? alongFrom(last, pts[pts.length - 2]!, 24) : null;
-  return (
-    <g className={dimmed ? styles.dimmed : undefined}>
-      {projection === 'iso' && (
-        <path className={styles.linkShadow} d={d} style={{ strokeWidth: stroke.width + 3 }} />
-      )}
-      {tag &&
-        stripes(tag.marks).map((s, i) => (
-          <path
-            key={i}
-            className={colourStyles.band}
-            d={d}
-            style={{ stroke: `var(--cb-${s.hue})` }}
-            strokeDasharray={s.dash}
-            strokeDashoffset={s.offset}
-          />
-        ))}
-      <path className={styles.linkHit} d={d} onPointerDown={(e) => onLinkDown(e, l.id)} />
-      <path
-        className={`${styles.link} ${sel ? styles.selected : ''}`}
-        d={d}
-        style={{
-          stroke: sel ? 'var(--accent)' : (stroke.color ?? undefined),
-          strokeWidth: sel ? Math.max(stroke.width, 2.5) : stroke.width,
-        }}
-        strokeDasharray={stroke.dashed ? '6 4' : undefined}
-        markerEnd={arrow === 'end' || arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
-        markerStart={arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
-      />
-      {/* Signal flow: bright packets marching source→target over the cable.
-          A second channel that makes a static topology read as live traffic
-          (frozen to a dotted accent under reduced-motion by the global kill
-          switch). Per-link phase offset keeps the field from pulsing in
-          lockstep. */}
-      {flows && (
-      <path
-        className={`${styles.linkFlow} ${sel ? styles.selected : ''}`}
-        d={d}
-        style={{
-          stroke: signalColor(stroke, sel),
-          strokeWidth: Math.min(Math.max((sel ? stroke.width + 1 : stroke.width) + 0.5, 2), 3.4),
-          animationDelay: `${flowPhase(l.id)}ms`,
-        }}
-      />
-      )}
-      {lblAt && (
-        <text
-          className={styles.linkLabel}
-          x={lblAt.x}
-          y={lblAt.y - 4 - (labelLines.length - 1) * 11}
-          transform={projection === 'iso' ? isoUprightTransform(lblAt.x, lblAt.y) : undefined}
-        >
-          {labelLines.map((line, i) => (
-            <tspan key={i} x={lblAt.x} dy={i === 0 ? 0 : 11}>
-              {line}
-            </tspan>
-          ))}
-        </text>
-      )}
-      {srcLbl && (
-        <text
-          className={styles.ifaceLabel}
-          x={srcLbl.x}
-          y={srcLbl.y}
-          transform={projection === 'iso' ? isoUprightTransform(srcLbl.x, srcLbl.y) : undefined}
-        >
-          {l.sourceInterface}
-        </text>
-      )}
-      {tgtLbl && (
-        <text
-          className={styles.ifaceLabel}
-          x={tgtLbl.x}
-          y={tgtLbl.y}
-          transform={projection === 'iso' ? isoUprightTransform(tgtLbl.x, tgtLbl.y) : undefined}
-        >
-          {l.targetInterface}
-        </text>
-      )}
-    </g>
-  );
-});
-
-const LinkLayer = memo(function LinkLayer({
-  links,
-  getDevice,
-  selection,
-  health,
-  projection,
-  tags,
-  lit: litLinks,
-  totalLinks,
-  onLinkDown,
-}: {
-  links: Link[];
-  getDevice: (id: string) => Device | undefined;
-  selection: ReadonlySet<string>;
-  health: StrokeHealth | null;
-  projection: Projection;
-  tags?: ReadonlyMap<string, GroupTag>;
-  lit?: ReadonlySet<string>;
-  /** In the whole design, not just in view: zooming in must not switch the flow on. */
-  totalLinks: number;
-  onLinkDown: (e: React.PointerEvent, id: string) => void;
-}) {
-  if (import.meta.env.MODE === 'test') {
-    (globalThis as { __linkLayerRenders?: number }).__linkLayerRenders =
-      ((globalThis as { __linkLayerRenders?: number }).__linkLayerRenders ?? 0) + 1;
-  }
-  // Group parallel links (same device pair) so they fan out instead of overlap.
-  const linkGroups = new Map<string, string[]>();
-  for (const l of links) {
-    const k = pairKey(l);
-    (linkGroups.get(k) ?? linkGroups.set(k, []).get(k)!).push(l.id);
-  }
-  // Every flowing link repaints every frame, moving or not. A small diagram can afford all
-  // of them; a big one shows traffic only along what is selected, if that is few enough.
-  const touchesSelection = (l: Link) =>
-    selection.has(l.id) || selection.has(l.sourceId) || selection.has(l.targetId);
-  const flowsAll = totalLinks <= MAX_FLOWING_LINKS;
-  const flowsSelected =
-    !flowsAll && selection.size > 0 && links.filter(touchesSelection).length <= MAX_FLOWING_LINKS;
-  return (
-    <>
-      {links.map((l) => {
-        const a = getDevice(l.sourceId);
-        const b = getDevice(l.targetId);
-        if (!a || !b) return null;
-        const group = linkGroups.get(pairKey(l)) ?? [l.id];
-        const sel = selection.has(l.id);
-        // Focus dimming: a link stays lit when it is selected OR either endpoint is,
-        // because the links touching a selected device are exactly the context that
-        // makes the selection meaningful ("what connects to this").
-        const lit = touchesSelection(l);
-        return (
-          <LinkView
-            key={l.id}
-            link={l}
-            a={a}
-            b={b}
-            index={group.indexOf(l.id)}
-            count={group.length}
-            sel={sel}
-            dimmed={!sel && ((selection.size > 0 && !lit) || (!!litLinks && !litLinks.has(l.id)))}
-            // Moving packets have a colour of their own, which a color view can't share.
-            flows={!tags && (flowsAll || (flowsSelected && lit))}
-            tag={tags && (tags.get(l.id) ?? NO_TAG)}
-            health={health}
-            projection={projection}
-            onLinkDown={onLinkDown}
-          />
-        );
-      })}
-    </>
-  );
-});
-
-/** Isometric lattice: flat grid lines drawn inside the projected group so the
- *  iso matrix shears them into the classic diamond floor. (Phase 9.2) */
-/**
- * Quantize the viewport's flat box to grid-cell edges (with a one-cell overdraw
- * margin so a partial pan never reveals an ungridded edge). Returns primitive
- * bounds so IsoGrid — which is memoized — only re-renders when the pointer
- * crosses a CELL boundary, not on every pan frame. Cheap scalar math; the
- * expensive line generation lives behind the memo. Caps total lines so an
- * extreme zoom-out can't mint tens of thousands of <line>s.
- */
-const ISO_GRID_MAX_LINES = 320;
-function isoGridBounds(flat: Box): {
-  x0: number; x1: number; y0: number; y1: number; step: number;
-} {
-  let step = GRID_SIZE * 2; // 32px flat cells
-  while (flat.width / step > 140 || flat.height / step > 140) step *= 2;
-  // Overdraw one cell on every side so panning within a cell shows no gap.
-  let x0 = Math.floor(flat.x / step) * step - step;
-  let x1 = Math.ceil((flat.x + flat.width) / step) * step + step;
-  let y0 = Math.floor(flat.y / step) * step - step;
-  let y1 = Math.ceil((flat.y + flat.height) / step) * step + step;
-  // Hard cap (degenerate/extreme-zoom guard): grow step until the line count fits.
-  while ((x1 - x0) / step + (y1 - y0) / step > ISO_GRID_MAX_LINES) {
-    step *= 2;
-    x0 = Math.floor(x0 / step) * step;
-    x1 = Math.ceil(x1 / step) * step;
-    y0 = Math.floor(y0 / step) * step;
-    y1 = Math.ceil(y1 / step) * step;
-  }
-  return { x0, x1, y0, y1, step };
-}
-
-const IsoGrid = memo(function IsoGrid({
-  x0, x1, y0, y1, step,
-}: {
-  x0: number; x1: number; y0: number; y1: number; step: number;
-}) {
-  if (import.meta.env.MODE === 'test') {
-    (globalThis as { __isoGridRenders?: number }).__isoGridRenders =
-      ((globalThis as { __isoGridRenders?: number }).__isoGridRenders ?? 0) + 1;
-  }
-  const lines: React.ReactNode[] = [];
-  for (let x = x0; x <= x1; x += step) {
-    lines.push(
-      <line key={`v${x}`} className={styles.isoGridLine} x1={x} y1={y0} x2={x} y2={y1} vectorEffect="non-scaling-stroke" />,
-    );
-  }
-  for (let y = y0; y <= y1; y += step) {
-    lines.push(
-      <line key={`h${y}`} className={styles.isoGridLine} x1={x0} y1={y} x2={x1} y2={y} vectorEffect="non-scaling-stroke" />,
-    );
-  }
-  return <g pointerEvents="none">{lines}</g>;
-});
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];

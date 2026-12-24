@@ -17,10 +17,14 @@ export function useGestureLayer(ref: RefObject<HTMLElement | SVGElement | null>)
   return useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    if (el.style.willChange !== 'transform') el.style.willChange = 'transform';
+    if (el.style.willChange !== 'transform') {
+      el.style.willChange = 'transform';
+      el.setAttribute('data-moving', ''); // for styles: hold animations that would repaint it
+    }
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       el.style.willChange = '';
+      el.removeAttribute('data-moving');
     }, SETTLE_MS);
   }, [ref]);
 }

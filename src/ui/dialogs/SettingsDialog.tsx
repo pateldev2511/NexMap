@@ -165,7 +165,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         {
           label: 'New link style',
           hint: 'For links you draw from now on. Change existing ones in the Inspector.',
-          find: 'default routing straight orthogonal right angle cable connection',
+          find: 'default routing straight orthogonal right angle curved cable connection',
           control: (
             <Segmented
               setting="linkStyle"
@@ -173,6 +173,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               options={[
                 { value: 'straight', label: 'Straight' },
                 { value: 'orthogonal', label: 'Right angles' },
+                { value: 'curved', label: 'Curved' },
               ]}
             />
           ),

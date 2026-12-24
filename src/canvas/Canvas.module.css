@@ -203,14 +203,13 @@
   stroke-width: 1.5;
   stroke-dasharray: 2 3;
   stroke-linecap: round;
-  opacity: 0.7;
+  stroke-opacity: 0.7;
   pointer-events: none;
 }
 
 /* One-line name card, drawn as SVG. Matches .infoCardInner. */
 .plainShadow {
-  fill: #020617;
-  opacity: 0.09;
+  fill: rgba(2, 6, 23, 0.09);
   pointer-events: none;
 }
 
@@ -387,11 +386,14 @@
   }
 }
 
+/* No `opacity` on anything there is one of per device or cable: the browser then blends each as
+   a group of its own, and with a few hundred that alone made panning four times slower. Use a
+   translucent colour. */
+
 /* ISO connector cable: a soft grounded under-shadow beneath the link, so edges
    read as cables lying on the floor (2D keeps crisp flat schematic lines). */
 .linkShadow {
-  stroke: #020617;
-  opacity: 0.16;
+  stroke: rgba(2, 6, 23, 0.16);
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -442,54 +444,108 @@
   outline: none;
 }
 
+/* ── Cables ──────────────────────────────────────────────────────────────
+   Outline in the canvas colour (so one cable visibly passes over another), jacket, and a
+   thin highlight along the top of the jacket. A strand's own colour arrives as `color`. */
+.cable {
+  color: var(--link-ink);
+}
+
+.linkCasing {
+  stroke: var(--canvas-bg);
+  fill: none;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
 .link {
-  stroke: var(--chrome-fg-muted);
-  stroke-width: 1.5;
+  stroke: currentColor;
+  stroke-width: 2.25;
   stroke-linecap: round;
   stroke-linejoin: round;
   fill: none;
+  pointer-events: none;
+}
+
+.linkGloss {
+  stroke: rgba(255, 255, 255, 0.5);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.linkHead {
+  fill: currentColor;
+  stroke: var(--canvas-bg);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+.linkPlug {
+  fill: var(--canvas-bg);
+  stroke: currentColor;
+  stroke-width: 1.7;
+  pointer-events: none;
 }
 
 /* Invisible fat hit-stroke so thin links are clickable (DA-DES-3.3). */
 .linkHit {
   stroke: transparent;
-  stroke-width: 12;
+  stroke-width: 14;
   fill: none;
   cursor: pointer;
 }
 
-.link.selected {
+.linkGlow {
   stroke: var(--accent);
-  stroke-width: 2.5;
-  filter: drop-shadow(0 0 3px var(--accent-ring, rgba(76, 141, 255, 0.5)));
+  stroke-opacity: 0.26;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
-/* ── Signal flow ─────────────────────────────────────────────────────────
-   A second channel layered over every link: short bright "packets" that march
-   source→target, so a static topology reads as a live, breathing network. One
-   shared keyframe (compositor-cheap dashoffset); per-link animation-delay gives
-   an organic, out-of-phase shimmer. The global reduced-motion kill switch
-   freezes the dash, leaving a tasteful dotted accent — never motion in the
-   periphery for users who opt out. */
+/* The cable under the pointer lights up. */
+.linkHit:hover {
+  stroke: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* ── Traffic ─────────────────────────────────────────────────────────────
+   Pulses with a fading tail that run source → target, so a static topology reads as a live
+   network. Each pulse is three dashes on one clock. They hold still while the view moves:
+   repainting them then would make the browser redraw the scene it is only sliding. The
+   global reduced-motion switch stops them for good. */
 @keyframes nxSignalFlow {
-  to {
-    stroke-dashoffset: -32;
+  from {
+    stroke-dashoffset: var(--flow-from, 0);
   }
+  to {
+    stroke-dashoffset: calc(var(--flow-from, 0px) - 72px);
+  }
+}
+
+.traffic {
+  pointer-events: none;
 }
 
 .linkFlow {
   fill: none;
-  pointer-events: none;
+  stroke: color-mix(in srgb, currentColor 45%, #fff);
   stroke-linecap: round;
-  stroke-dasharray: 2.5 13.5;
-  stroke-dashoffset: 0;
-  opacity: 0.92;
-  animation: nxSignalFlow 1.15s linear infinite;
+  stroke-dashoffset: var(--flow-from, 0);
+  animation: nxSignalFlow 2.1s linear infinite;
 }
 
-.link.selected ~ .linkFlow,
-.linkFlow.selected {
-  opacity: 1;
+.linkFlowHead {
+  stroke: color-mix(in srgb, currentColor 12%, #fff);
+}
+
+[data-moving] .linkFlow {
+  animation-play-state: paused;
 }
 
 /* ── Living-motion dial (Settings → Living motion) ─────────────────────────
@@ -517,30 +573,84 @@
   filter: drop-shadow(0 0 4px var(--accent-ring, rgba(76, 141, 255, 0.5)));
 }
 
-.linkLabel {
-  fill: var(--chrome-fg-muted);
-  font-size: 10px;
-  font-family: var(--font-ui);
-  text-anchor: middle;
-  paint-order: stroke;
-  stroke: var(--canvas-bg);
-  stroke-width: 3;
-  pointer-events: none;
+/* Labels on cables: a pill per lane, a card for a cable on its own. Solid backgrounds, so a
+   cable passing underneath never runs through the words. */
+.linkLabel,
+.ifaceLabel {
+  color: var(--link-ink);
+  cursor: pointer;
 }
 
-:global(:root[data-interface-labels='off']) .ifaceLabel {
+.linkLabel > rect:not(.labelChip) {
+  fill: var(--chrome-bg);
+  stroke: currentColor;
+  stroke-width: 1.1;
+}
+
+.linkLabel text {
+  fill: var(--chrome-fg);
+  font: 500 11px var(--font-ui);
+  white-space: pre;
+}
+
+.linkLabel .labelBold {
+  font-weight: 700;
+}
+
+.linkLabel .labelMuted {
+  fill: var(--chrome-fg-muted);
+}
+
+.linkLabel .labelMono {
+  font: 500 9.5px var(--font-mono);
+}
+
+.labelLeader {
+  stroke: currentColor;
+  stroke-width: 1.2;
+  fill: none;
+}
+
+.labelDot {
+  fill: currentColor;
+  stroke: var(--canvas-bg);
+  stroke-width: 1.4;
+}
+
+.linkLabel:hover > rect:not(.labelChip),
+.labelSelected > rect:not(.labelChip) {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+
+/* Too small to read, like the devices' names. Hidden rather than taken away: putting hundreds
+   back is a long frame in the middle of a zoom. */
+.far :is(.linkLabel, .ifaceLabel) {
   display: none;
 }
 
-.ifaceLabel {
+/* Faded, not see-through: its cable must still not run through the words. */
+.labelDimmed > rect:not(.labelChip) {
+  stroke-opacity: var(--focus-dim, 0.42);
+}
+
+.labelDimmed :is(text, .labelChip, .labelDot) {
+  fill-opacity: var(--focus-dim, 0.42);
+}
+
+.labelDimmed .labelLeader {
+  stroke-opacity: var(--focus-dim, 0.42);
+}
+
+.ifaceLabel > rect {
+  fill: var(--canvas-bg);
+  stroke: var(--chrome-border);
+  stroke-width: 0.8;
+}
+
+.ifaceLabel text {
   fill: var(--chrome-fg-muted);
-  font-size: 8px;
-  font-family: var(--font-mono);
-  text-anchor: middle;
-  paint-order: stroke;
-  stroke: var(--canvas-bg);
-  stroke-width: 2.5;
-  pointer-events: none;
+  font: 500 9px var(--font-mono);
 }
 
 .waypoint {
@@ -610,7 +720,7 @@
 .isoGridLine {
   stroke: var(--grid-ink);
   stroke-width: 1;
-  opacity: 0.6;
+  opacity: 0.75;
   fill: none;
 }
 
@@ -740,8 +850,7 @@
    everything that loses its path to the network. Pure math (sim/blastRadius);
    only opacity/transform animate; the global reduced-motion switch freezes it. */
 .flowDimmed .node,
-.flowDimmed .link,
-.flowDimmed .linkFlow,
+.flowDimmed .cable,
 .flowDimmed .linkLabel,
 .flowDimmed .ifaceLabel,
 .flowDimmed .infoCardBox {
@@ -994,6 +1103,7 @@
   --chrome-border: #9fbbd8;
   --chrome-fg: #e6f0fb;
   --chrome-fg-muted: #b9cfe6;
+  --link-ink: #b9cfe6;
   --accent: #67e8f9;
   --accent-ring: rgba(103, 232, 249, 0.45);
 }
@@ -1002,15 +1112,6 @@
   pointer-events: none;
 }
 
-.blueprint .linkFlow {
-  display: none;
-}
-
-.blueprint .link {
-  stroke-width: 1.25;
-}
-
-.blueprint .link.selected,
 .blueprint .node.selected .deviceTileHalo {
   filter: none;
 }
@@ -1050,11 +1151,6 @@
   text-transform: uppercase;
 }
 
-.blueprint .linkLabel,
-.blueprint .ifaceLabel {
-  font-family: var(--font-mono);
-  letter-spacing: 0.04em;
-}
 
 /* Zones are outlined areas on a drawing; user fills would paint over the sheet. */
 .blueprint .shapeBody {

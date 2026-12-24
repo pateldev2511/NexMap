@@ -48,6 +48,9 @@ The authoritative TypeScript types live in
   fallbacks for imported endpoints.
 - **Addresses live on interfaces as well as devices.** `Device.ip` is the
   management address; `Interface.ip` (v5) is a per-port address in CIDR form.
+- **How a link is drawn** is optional: `routing` (`straight`, `orthogonal`,
+  `curved`), `splitVlans` (a line per VLAN in `vlan`) and `labelAt` (0 at the
+  source, 1 at the target). Builds that don't know a value ignore it.
 - **Rack cables are physical, links are logical.** A `RackCable` joins two
   mounted devices' ports; the patch planner relates the two.
 - **Text objects carry ordered `blocks`** (v4), not flat `text`/`heading` fields.
