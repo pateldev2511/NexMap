@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Device, Rack, RackCable } from '@/model/types';
+import { isSoftwareRenderer } from './softwareGl';
 import { motionOn, playFx } from '@/fx/fx';
 import { BAY_W, U_PX, deviceRect } from './rackLayout';
 import { deviceFaceParts, devicePortLayout } from './rackDeviceArt';
@@ -103,9 +104,25 @@ interface Hit {
   port: PortTarget | null;
 }
 
+/**
+ * No usable graphics card: the browser draws WebGL on the CPU (blocked driver, remote
+ * desktop, virtual machine). The room still works, but has to ask for far less.
+ */
+function drawsOnCpu(): boolean {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return false; // three.js reports the missing context itself
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return isSoftwareRenderer(name);
+}
+
 export function createRackScene(container: HTMLElement): RackScene {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const lite = drawsOnCpu();
+  const renderer = new THREE.WebGLRenderer({ antialias: !lite, alpha: true });
+  const FULL_RATIO = lite ? 1 : Math.min(2, window.devicePixelRatio || 1);
+  const MIN_RATIO = lite ? 0.4 : 0.6;
+  renderer.setPixelRatio(lite ? MIN_RATIO : FULL_RATIO);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // Shadows only change when something moves; orbiting and blinking reuse the last map.
@@ -126,7 +143,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   scene.add(new THREE.HemisphereLight('#eef3f9', '#4b5259', 0.25));
   const sun = new THREE.DirectionalLight('#fffaf2', 2.1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.mapSize.setScalar(lite ? 1024 : 4096);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   sun.shadow.radius = 3.5;
@@ -208,8 +225,7 @@ export function createRackScene(container: HTMLElement): RackScene {
    * drop it a notch; when the view comes to rest, draw one full-resolution frame. Motion hides
    * the softness, and a still picture is always sharp.
    */
-  const FULL_RATIO = Math.min(2, window.devicePixelRatio || 1);
-  let ratio = FULL_RATIO;
+  let ratio = lite ? MIN_RATIO : FULL_RATIO;
   let lastFrame = 0;
   let pace = 16;
   let sharpen = 0;
@@ -223,8 +239,8 @@ export function createRackScene(container: HTMLElement): RackScene {
     // Only consecutive frames say anything about speed; gaps are just idleness.
     if (dt > 0 && dt < 400) {
       pace += (Math.min(dt, 120) - pace) * 0.25;
-      if (pace > 24 && ratio > 0.6) {
-        setRatio(Math.max(0.6, ratio * 0.8));
+      if (pace > 24 && ratio > MIN_RATIO) {
+        setRatio(Math.max(MIN_RATIO, ratio * 0.8));
         pace = 16;
       }
     } else {
@@ -240,7 +256,7 @@ export function createRackScene(container: HTMLElement): RackScene {
         // Start the next movement at the speed we already know this machine manages.
         ratio = learned;
         settled = true;
-      }, 180);
+      }, lite ? 500 : 180);
     }
   }
   let settled = false;
@@ -266,7 +282,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   // ── Activity LEDs ─────────────────────────────────────────────────────────
   let blinkTimer = 0;
   let steady = false;
-  let slow = 0;
+  let slow = lite ? 4 : 0; // on the CPU, decoration never gets a turn
   function scheduleBlink() {
     if (blinkTimer || disposed || slow > 3 || document.hidden) return;
     if (!motionOn()) {
