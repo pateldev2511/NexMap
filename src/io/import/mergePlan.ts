@@ -212,7 +212,16 @@ function matchDevice(p: PastedDevice, ix: DesignIndex): Match {
 
 export function matchDevices(pasted: PastedOutput, design: readonly Device[]): Map<string, Match> {
   const ix = indexDesign(design);
-  return new Map(pasted.devices.map((p) => [p.key, matchDevice(p, ix)]));
+  const out = new Map(pasted.devices.map((p) => [p.key, matchDevice(p, ix)]));
+  // sw1.nyc and sw1.lon both look like the design's "sw1". They are two devices, so at most
+  // one of them is it: folding both in would mix their ports and serials. Ask.
+  const claims = new Map<string, string[]>();
+  for (const [key, m] of out) if (m.target !== 'new' && m.target !== 'skip') push(claims, m.target, key);
+  for (const [target, keys] of claims) {
+    if (keys.length < 2) continue;
+    for (const key of keys) out.set(key, { target: 'skip', by: 'ambiguous', candidates: [target] });
+  }
+  return out;
 }
 
 // ── Planning ────────────────────────────────────────────────────────────────────────────
@@ -342,10 +351,14 @@ export function planMerge(input: MergeInput): MergeChange[] {
     trunks: Set<string>;
   }
 
+  const taken = new Set<string>();
   for (const p of pasted.devices) {
     const target = targets.get(p.key) ?? 'new';
     if (target === 'skip') continue;
     const existing = byId.get(target);
+    // One pasted device per design device, whatever was chosen (see matchDevices).
+    if (existing && taken.has(target)) continue;
+    taken.add(target);
     const trunks = new Set([...(p.facts?.ports.values() ?? [])].filter((x) => x.trunk).map((x) => x.key));
     const land = (l: Omit<Landing, 'trunks'>) => {
       if (p.seen) landing.set(p.seen.id, { ...l, trunks });

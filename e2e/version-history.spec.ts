@@ -143,8 +143,11 @@ test('a view-only tab can look and compare but not change versions', async ({ pa
   await open(page);
   await expect(page.getByText(/^Autosaved/)).toBeVisible();
   const second = await context.newPage();
-  await open(second);
+  await second.goto('/');
+  // A view-only tab opens no files; it gets the design from the other tab's autosave.
   await expect(second.getByText(/this tab is view-only/)).toBeVisible();
+  await second.getByRole('button', { name: 'Recover', exact: true }).click();
+  await expect.poll(() => count(second)).toBe(3);
   await second.keyboard.press('Alt+h');
   await expect(dialog(second).locator('[data-version]')).toHaveCount(1, { timeout: 8000 });
   await expect(dialog(second).getByRole('button', { name: 'Restore', exact: true })).toBeDisabled();

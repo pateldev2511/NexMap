@@ -44,6 +44,40 @@ Interface: GigabitEthernet1/0/24,  Port ID (outgoing port): GigabitEthernet1/0/1
 `;
 
 describe('matching', () => {
+  it('two pasted devices are never folded into one: the user says which it is', () => {
+    const one = (site: string, sn: string, ip: string) => `sw1.${site}.corp#show inventory
+NAME: "1", DESCR: "WS-C3850-48T"
+PID: WS-C3850-48T  , VID: V01, SN: ${sn}
+sw1.${site}.corp#show ip interface brief
+Interface              IP-Address      OK? Method Status                Protocol
+GigabitEthernet1/0/1   ${ip}        YES NVRAM  up                    up
+`;
+    const text = one('nyc', 'AAA111', '10.1.1.1') + one('lon', 'BBB222', '10.2.1.1');
+    const d = dev('sw1');
+    const two = readCommandOutput(text, L);
+    for (const m of matchDevices(two, [d]).values()) expect(m).toEqual({ target: 'skip', by: 'ambiguous', candidates: [d.id] });
+    expect(plan(text, { devices: [d] })).toEqual([]);
+    // Even if both are pointed at it by hand, only one lands.
+    const forced = planMerge({ pasted: two, devices: [d], links: [], vlans: [], layerId: L, targets: new Map(two.devices.map((p) => [p.key, d.id])) });
+    expect(JSON.stringify(forced)).toContain('AAA111');
+    expect(JSON.stringify(forced)).not.toContain('BBB222');
+  });
+
+  it('a switch and its own mention as a neighbour are still one device', () => {
+    const text = `sw1#show inventory
+NAME: "1", DESCR: "WS-C3850-48T"
+PID: WS-C3850-48T  , VID: V01, SN: AAA111
+sw2#show cdp neighbors detail
+Device ID: sw1.corp.local
+  IP address: 10.0.0.1
+Platform: cisco WS-C3850-48P,  Capabilities: Switch IGMP
+Interface: GigabitEthernet1/0/24,  Port ID (outgoing port): GigabitEthernet1/0/1
+`;
+    const d = dev('sw1');
+    const targets = [...matchDevices(readCommandOutput(text, L), [d]).values()].map((m) => m.target);
+    expect(targets).toContain(d.id);
+  });
+
   const pasted = readCommandOutput(STATUS, L);
   const key = pasted.devices[0]!.key;
   const match = (devices: Device[]) => matchDevices(pasted, devices).get(key)!;

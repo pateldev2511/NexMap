@@ -2971,6 +2971,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         ...edits.links.map((l) => new AddLinkCommand(l)),
       ];
       if (cmds.length === 0) return;
+      beforeBigEdit('before-import');
       history.dispatch(transaction(edits.label ?? 'Import command output', cmds), model);
       for (const d of edits.devices) index.insert(d.id, deviceBox(d));
       for (const o of edits.objects ?? []) index.insert(o.id, objBox(o));
