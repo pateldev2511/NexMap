@@ -131,3 +131,12 @@ describe('installNetGuard', () => {
     );
   });
 });
+
+it('refuses WebRTC, which no CSP directive covers', () => {
+  const scope: NetGuardScope = { RTCPeerConnection: class {}, webkitRTCPeerConnection: class {} };
+  installNetGuard(scope);
+  const Peer = scope.RTCPeerConnection as new () => unknown;
+  const Old = scope.webkitRTCPeerConnection as new () => unknown;
+  expect(() => new Peer()).toThrow(NetworkBlockedError);
+  expect(() => new Old()).toThrow(NetworkBlockedError);
+});

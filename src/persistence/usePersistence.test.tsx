@@ -451,6 +451,22 @@ describe('recovery', () => {
   });
 });
 
+describe('another copy of the project whose draft is waiting', () => {
+  it('is reported when it differs from the draft, and only then', async () => {
+    const mine = createEmptyDocument(NOW);
+    mine.project = { ...mine.project, id: 'p-same', name: 'Edited last night' };
+    mine.vlans.push({ id: 'v', vlanId: 10, name: 'Voice' });
+    vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({ ok: true, value: draft.makeDraft(mine, 1, NOW) });
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).not.toBeNull());
+    const file = (doc: unknown) => ({ text: JSON.stringify(doc), handle: null, fileName: null });
+    expect(result.current.replacesDraft(file({ ...mine, vlans: [] }))).toBe(true);
+    expect(result.current.replacesDraft(file(mine))).toBe(false); // saved before closing: nothing to lose
+    expect(result.current.replacesDraft(file(createEmptyDocument(NOW)))).toBe(false); // another project
+    expect(result.current.replacesDraft({ text: 'not json', handle: null, fileName: null })).toBe(false);
+  });
+});
+
 describe('draft read failures (#76)', () => {
   it('launch: a failed read shows a notice instead of silently starting fresh', async () => {
     vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({ ok: false, message: 'boom' });

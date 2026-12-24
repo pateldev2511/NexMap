@@ -9,7 +9,9 @@
  * it executes, in front of the developer, not months later in someone's network tab.
  *
  * Same-origin, `data:`, and `blob:` URLs are allowed (app shell, sanitized underlays,
- * exports). Everything else is blocked. The guard is NOT installed in dev so Vite's HMR
+ * exports). Everything else is blocked. WebRTC is blocked outright: it has no URL to
+ * judge, no CSP directive covers it, and NexMap has no use for it. Images, workers,
+ * styles and fonts have no hook here; the CSP covers those. The guard is NOT installed in dev so Vite's HMR
  * websocket keeps working; the test suite exercises it directly with a fake scope.
  */
 
@@ -43,13 +45,15 @@ export interface NetGuardScope {
   XMLHttpRequest?: typeof XMLHttpRequest;
   WebSocket?: typeof WebSocket;
   EventSource?: typeof EventSource;
+  RTCPeerConnection?: unknown;
+  webkitRTCPeerConnection?: unknown;
   navigator?: { sendBeacon?: (url: string, data?: BodyInit | null) => boolean };
   __nexmapNetGuard?: boolean;
 }
 
 /**
  * Wrap fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon on `scope` so any
- * non-local URL throws NetworkBlockedError. Idempotent. Returns the scope for chaining.
+ * non-local URL throws NetworkBlockedError, and disable WebRTC. Idempotent. Returns the scope for chaining.
  */
 export function installNetGuard(scope: NetGuardScope): NetGuardScope {
   if (scope.__nexmapNetGuard) return scope;
@@ -117,6 +121,13 @@ export function installNetGuard(scope: NetGuardScope): NetGuardScope {
     } as unknown as typeof EventSource;
     Wrapped.prototype = OrigES.prototype;
     scope.EventSource = Wrapped;
+  }
+
+  for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection'] as const) {
+    if (!scope[key]) continue;
+    scope[key] = function () {
+      throw new NetworkBlockedError('WebRTC');
+    };
   }
 
   const nav = scope.navigator;

@@ -506,6 +506,13 @@ describe('networkDocToMarkdown', () => {
 });
 
 describe('networkDocToHtml', () => {
+  it('carries a policy that allows no script and no network', () => {
+    const html = networkDocToHtml({ title: 't', subtitle: 's', sections: [] });
+    const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)![1]!;
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).not.toMatch(/script-src|https?:|\*/);
+  });
+
   const built = buildNetworkDoc({ doc: realistic(), date: DATE });
   const html = networkDocToHtml(built);
 
