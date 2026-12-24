@@ -10,6 +10,7 @@ import {
   detectCsvKind,
   DEVICE_FIELDS,
   LINK_FIELDS,
+  unusedColumns,
   type ImportKind,
 } from '@/io/import/csvImport';
 import {
@@ -153,6 +154,10 @@ export function ImportDialog({
 
   const fields = kind === 'devices' ? DEVICE_FIELDS : LINK_FIELDS;
   const parsed = useMemo(() => (text ? parseCsv(text) : null), [text]);
+  const unused = useMemo(
+    () => (parsed ? unusedColumns(parsed.headers, parsed.rows, mapping) : []),
+    [parsed, mapping],
+  );
   const pasteTooBig = pasteText.length > MAX_IMPORT_BYTES;
   const pasteKinds = useMemo(
     () => (pasteOpen && !pasteTooBig ? foundIn(pasteText) : []),
@@ -678,6 +683,11 @@ export function ImportDialog({
                   Links
                 </button>
               </div>
+
+              {/* Above the fields, where it's seen without scrolling. */}
+              {unused.length > 0 && (
+                <div className={styles.summary}>Not imported (no matching field): {unused.join(', ')}</div>
+              )}
 
               <div className={styles.mapGrid}>
                 {fields.map((f) => (
