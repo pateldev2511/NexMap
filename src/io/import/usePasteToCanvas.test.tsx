@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { useProjectStore } from '@/store/projectStore';
+import { onDialogRequest, type AppDialogRequest } from '@/ui/appEvents';
 import { registerPasteCanvas, usePasteToCanvas } from './usePasteToCanvas';
 import {
   MARKER_TEXT,
@@ -178,6 +179,28 @@ describe('paste event handling', () => {
     expect(s().linksAll()).toHaveLength(1);
     s().undo();
     expect(s().devicesAll()).toHaveLength(0);
+  });
+
+  it('output about devices the design already has opens the review instead of adding copies', () => {
+    render(<Host />);
+    const id = s().addDeviceAt('switch', 0, 0);
+    s().updateDevice(id, {}, { name: 'Dist-SW2.corp.local' });
+    const asked: AppDialogRequest[] = [];
+    const off = onDialogRequest((r) => asked.push(r));
+    const cdp = [
+      'core-sw1#show cdp neighbors detail',
+      'Device ID: dist-sw2',
+      'Interface: GigabitEthernet1/0/1,  Port ID (outgoing port): GigabitEthernet1/0/24',
+    ].join('\n');
+    fire('paste', clip({ 'text/plain': cdp }));
+    const vlans = 'sw9#show vlan brief\nVLAN Name   Status    Ports\n10   Users  active    Gi1/0/1';
+    fire('paste', clip({ 'text/plain': vlans }));
+    off();
+    expect(asked).toEqual([
+      { dialog: 'import', text: cdp },
+      { dialog: 'import', text: vlans },
+    ]);
+    expect(s().devicesAll()).toHaveLength(1);
   });
 
   it('does not parse an enormous command-output paste on the canvas (Import handles those)', () => {

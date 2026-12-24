@@ -2,7 +2,7 @@
 
 ## Importing
 
-Press **Import** in the top bar and choose a file. NexMap shows a **preview**
+Press **Import** in the top bar and choose a file, or drop one on the dialog. NexMap shows a **preview**
 first: what will be added, and any rows it had to skip and why. Nothing changes
 until you confirm, and the whole import can be undone in one step. If a file
 can't be read, **Choose another file** lets you try again.
@@ -12,12 +12,13 @@ can't be read, **Choose another file** lets you try again.
 | **A spreadsheet (CSV)** of devices | Devices with name, type, vendor, model, role, location, address and notes. Match your columns to NexMap's in the preview. |
 | **A CSV of connections** | Links between devices you already have, by name. If a name matches two devices, NexMap asks you to rename them rather than guess. |
 | **A CSV of subnets or VLANs** | Your IP plan or VLAN list. NexMap recognises it from the column headings. |
+| **A Visio drawing** (`.vsdx`) | Devices, connections, frames and notes, laid out like the drawing. Choose the pages. See below. |
 | **A draw.io diagram** (uncompressed `.drawio`/`.xml`) | Devices and connections, page by page. |
 | **A GraphML file** | Devices and connections. |
 | **An Nmap scan** (XML) | Every host that was up, with its address and name. |
 | **A NetBox export** (JSON) | Devices with their role, model, vendor, site and address. |
 | **A topology JSON file** | Devices and links. |
-| **Command output** (a `.txt` or `.log` file, or pasted) | Devices, ports and links from what your switches and routers print. See below. |
+| **Command output** (a `.txt` or `.log` file, or pasted) | Devices, ports, VLANs, addresses, serial numbers and links from what your switches and routers print, merged into the devices you already have. See below. |
 | **A picture** (PNG, JPG, WebP, GIF or SVG) | A background image to draw over, such as a floor plan. |
 
 Files can be up to 20 MB.
@@ -30,21 +31,59 @@ Files can be up to 20 MB.
 ### Paste what your switches tell you
 
 NexMap can't scan your network: it runs in your browser and never contacts
-anything. But your switches already know their neighbours. Log in to one, run a
-command, and paste the output into **Import → Paste command output**:
+anything. But your switches already know what is plugged into them. Log in to
+one, run a few commands, and paste the output into **Import → Paste command
+output**:
 
-| On… | Run |
+| To fill in… | Run |
 | --- | --- |
-| Cisco, Arista and similar switches | `show cdp neighbors detail` or `show lldp neighbors detail` |
-| Any of the above, for addresses seen | `show ip arp` |
-| A Linux, Mac or Windows computer | `arp -a` |
+| Neighbours and the links between them | `show cdp neighbors detail` or `show lldp neighbors detail` |
+| Ports with their VLAN, speed and description | `show interfaces status` |
+| VLAN names | `show vlan brief` |
+| Port and VLAN interface addresses | `show ip interface brief` |
+| Model and serial number | `show inventory` or `show version` |
+| All of the configuration above in one go | `show running-config`, or just the `interface` and `vlan` parts |
+| Which port a host is on | `show ip arp` together with `show mac address-table` |
+| Addresses seen by a Linux, Mac or Windows computer | `arp -a` |
 
-Include the prompt line (such as `core-sw1#show cdp neighbors detail`) so
-NexMap knows which device was speaking. You can paste several devices' output
-at once; a link reported from both ends is drawn once.
+This works with Cisco IOS, IOS-XE and NX-OS, and with Arista. Passwords and
+every setting NexMap has no place for are ignored.
+
+Include the prompt line (such as `core-sw1#show interfaces status`) so NexMap
+knows which device was speaking. You can paste several commands and several
+devices at once; a link reported from both ends is drawn once.
+
+**Review before anything changes.** NexMap finds each device in your design by
+name (upper and lower case and the domain don't matter), then by serial number
+or address. If it can't tell, or gets it wrong, choose the right device from the
+list. `Gi1/0/1` and `GigabitEthernet1/0/1` are the same port. Then it shows:
+
+- **New**: blanks it can fill, and devices, ports, VLANs and links to add.
+- **Changed**: the same thing with more detail, such as `10.0.0.2` becoming
+  `10.0.0.2/24`. You see the old value and the new one.
+- **Conflicts**: your design says something else. These start unticked, so
+  nothing you typed is replaced unless you say so.
+
+Tick what you want and press **Import**. It is one step to undo.
 
 Links learned from an ARP table are marked **inferred**: they show that two
 devices could talk, not how they're cabled.
+
+### Bring in a Visio drawing
+
+Choose a `.vsdx` file. NexMap shows a small map of every page: tick the ones you
+want. Then check **What the shapes are**: shapes from Visio's network stencils
+are recognised by name, and you can change what any of them becomes or leave it
+out.
+
+- Anything a connector is attached to becomes a device, even a plain box.
+- A line that isn't attached but touches a device is joined to it, and NexMap
+  tells you how many there were.
+- Shape data such as IP address, manufacturer and serial number is kept.
+- A frame around devices becomes a zone, and other text becomes a note.
+
+Pictures, formatting and macros are not read. For an older `.vsd` file, open it
+in Visio and save it as `.vsdx` first.
 
 ## Exporting
 

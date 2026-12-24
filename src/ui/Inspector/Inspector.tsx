@@ -1158,6 +1158,17 @@ function PortInspector({ device, iface }: { device: Device; iface: Interface }) 
             onBlur={endEdit}
           />
         </Field>
+        <Field label="Notes">
+          <input
+            value={iface.notes ?? ''}
+            placeholder="What it connects"
+            aria-label="Port notes"
+            onChange={(e) =>
+              updateInterface(device.id, iface.id, { notes: e.target.value || undefined })
+            }
+            onBlur={endEdit}
+          />
+        </Field>
         <Field label="Face">
           <select
             value={iface.side ?? 'front'}

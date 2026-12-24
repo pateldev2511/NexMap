@@ -20,8 +20,11 @@
  */
 import { createDevice, createInterface, createLink } from '@/model/schema';
 import type { Device, DeviceType, Interface, Link } from '@/model/types';
+import { ifacePrefix, normalizeInterfaceName } from '@/lib/ifaceName';
 import { MAX_IMPORT_NAME, MAX_IMPORT_TEXT } from './graphImport';
 import type { ImportResult } from './graphImport';
+
+export { normalizeInterfaceName };
 
 export type ShowKind = 'cdp-detail' | 'cdp-brief' | 'lldp-detail' | 'lldp-brief' | 'arp';
 
@@ -50,7 +53,7 @@ function clip(v: string, max: number): string {
 }
 
 /** Strip control characters and pager noise ("--More--") from one raw line. */
-function cleanLine(raw: string): string {
+export function cleanLine(raw: string): string {
   let s = raw.length > MAX_LINE ? raw.slice(0, MAX_LINE) : raw;
   if (s.includes('--More--')) s = s.split('--More--').join('');
   // eslint-disable-next-line no-control-regex
@@ -73,7 +76,7 @@ function trimTrailPunct(s: string): string {
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 /** A syntactically valid, non-zero dotted IPv4, else undefined. */
-function validIp(v: string | undefined): string | undefined {
+export function validIp(v: string | undefined): string | undefined {
   if (!v) return undefined;
   const m = IPV4.exec(v.trim());
   if (!m) return undefined;
@@ -88,7 +91,7 @@ function isHostIp(ip: string): boolean {
 }
 
 /** Lower-case colon-separated MAC from colon, dash, dotted or macOS-short forms. */
-function normalizeMac(tok: string): string | undefined {
+export function normalizeMac(tok: string): string | undefined {
   const t = tok.trim();
   if (t.length < 11 || t.length > 17) return undefined;
   if (/^[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}$/i.test(t)) {
@@ -102,7 +105,7 @@ function normalizeMac(tok: string): string | undefined {
 }
 
 /** Multicast/broadcast (group bit set) and all-zero MACs never identify a host. */
-function isUnicastMac(mac: string): boolean {
+export function isUnicastMac(mac: string): boolean {
   if (mac === '00:00:00:00:00:00') return false;
   return (parseInt(mac.slice(0, 2), 16) & 1) === 0;
 }
@@ -119,82 +122,6 @@ function splitKv(line: string): { key: string; val: string } | null {
   const key = line.slice(0, idx).trim().toLowerCase().replace(/\s+/g, ' ');
   if (!/^[a-z][a-z0-9 ()_/-]*$/.test(key)) return null;
   return { key, val: clip(line.slice(idx + 1).trim(), 400) };
-}
-
-// --------------------------------------------------------------------------------------
-// Interface names
-// --------------------------------------------------------------------------------------
-
-const IFACE_PREFIX: Record<string, string> = {
-  gigabitethernet: 'Gi',
-  gigabit: 'Gi',
-  gige: 'Gi',
-  gig: 'Gi',
-  gi: 'Gi',
-  tengigabitethernet: 'Te',
-  tengigabit: 'Te',
-  tengigethernet: 'Te',
-  tengige: 'Te',
-  tengig: 'Te',
-  ten: 'Te',
-  te: 'Te',
-  twentyfivegige: 'Twe',
-  twentyfivegigabitethernet: 'Twe',
-  twe: 'Twe',
-  fortygigabitethernet: 'Fo',
-  fortygige: 'Fo',
-  fo: 'Fo',
-  hundredgige: 'Hu',
-  hundredgigabitethernet: 'Hu',
-  hu: 'Hu',
-  fastethernet: 'Fa',
-  fas: 'Fa',
-  fa: 'Fa',
-  ethernet: 'Eth',
-  eth: 'Eth',
-  et: 'Eth',
-  'port-channel': 'Po',
-  portchannel: 'Po',
-  po: 'Po',
-  vlan: 'Vl',
-  vl: 'Vl',
-  loopback: 'Lo',
-  lo: 'Lo',
-  serial: 'Se',
-  se: 'Se',
-  tunnel: 'Tu',
-  tu: 'Tu',
-  'bundle-ether': 'BE',
-  be: 'BE',
-};
-
-const IFACE_RE = /^([A-Za-z][A-Za-z-]*?)\s*(\d[\d/.:]*)$/;
-
-/**
- * One canonical short name per port: Gi1/0/1, Te1/1/1, Twe1/0/1, Fo1/1/1, Hu1/0/1,
- * Fa0/1, Eth1/1 (NX-OS/Arista "Ethernet"), Po1, Vl10, Lo0, Se0/0/0, Tu0, BE1.
- * Linux-style lower-case `eth0` and anything unrecognised (ge-0/0/0, Management1,
- * a MAC used as a port id) are kept as written, with inner whitespace squeezed.
- * Returns undefined for blanks and implausibly long values.
- */
-/** Own keys only: a port named "constructor1/1" must not read Object.prototype. */
-function ifacePrefix(word: string): string | undefined {
-  const key = word.toLowerCase();
-  return Object.hasOwn(IFACE_PREFIX, key) ? IFACE_PREFIX[key] : undefined;
-}
-
-export function normalizeInterfaceName(raw: string): string | undefined {
-  const s = unquote(clip(raw, 200)).trim();
-  if (!s || s.length > 64) return undefined;
-  const m = IFACE_RE.exec(s);
-  if (m) {
-    const prefix = m[1] ?? '';
-    const num = m[2] ?? '';
-    if (prefix === 'eth' && !num.includes('/')) return `eth${num}`;
-    const short = ifacePrefix(prefix);
-    if (short) return `${short}${num}`;
-  }
-  return s.replace(/\s+/g, ' ');
 }
 
 // --------------------------------------------------------------------------------------
@@ -272,7 +199,7 @@ const VENDORS: [RegExp, string][] = [
   [/tp-link|tplink/, 'TP-Link'],
 ];
 
-function detectVendor(text: string): string | undefined {
+export function detectVendor(text: string): string | undefined {
   const l = text.toLowerCase();
   for (const [re, name] of VENDORS) if (re.test(l)) return name;
   return undefined;
@@ -334,6 +261,11 @@ function decideType(name: string, platform: string, desc: string, f: Flags): Dev
   if (/router|\bisr|\basr|\bcsr|routeros|vyos|\bmx\d|edgerouter/.test(text))
     return 'router';
   return typeFromName(name) ?? 'generic';
+}
+
+/** Best guess at a device type from its name and model alone; 'generic' when neither says. */
+export function guessDeviceType(name: string, model = ''): DeviceType {
+  return decideType(name, model, '', noFlags());
 }
 
 // --------------------------------------------------------------------------------------
@@ -426,22 +358,26 @@ const OUTGOING = 'port id (outgoing port)';
  * doesn't rename the local device.
  */
 const PROMPT =
-  /^(?:[\w.-]{1,64}@)?([A-Za-z0-9][\w-]{0,62}(?:\.[\w-]{1,63}){0,6})(?::[^\s#>$]{0,64})?(?:\([^)\s]{1,40}\))?([#>$])\s*(.*)$/;
+  /^(?:[\w.-]{1,64}@)?([A-Za-z0-9][\w-]{0,62}(?:\.[\w-]{1,63}){0,6})(?::[^\s#>$]{0,64})?(\([^)\s]{1,40}\))?([#>$])\s*(.*)$/;
 const COMMANDISH =
   /^(?:do\s+)?(?:sh(?:o|ow)?\b|arp\b|ip\b|ifconfig\b|lldpctl\b|display\b|get\b|term(?:inal)?\b|en(?:able)?\b|conf|exit|logout|end\b|ping\b|traceroute\b|cli\b|set\b|screen-length|write\b|copy\b|cdpr?\b)/i;
 
-function matchPrompt(line: string): { host: string } | null {
+export function matchPrompt(
+  line: string,
+): { host: string; cmd: string; config: boolean } | null {
   const m = PROMPT.exec(line);
   if (!m) return null;
   const host = m[1] ?? '';
-  const sym = m[2] ?? '';
-  const cmd = (m[3] ?? '').trim();
+  const sym = m[3] ?? '';
+  const cmd = (m[4] ?? '').trim();
+  // "sw1(config-if)#": whatever is typed there is configuration, so any command counts.
+  const config = sym === '#' && /^\(conf/i.test(m[2] ?? '');
   if (host.length < 2) return null;
-  if (cmd === '' ? sym === '$' : !COMMANDISH.test(cmd)) return null;
-  return { host };
+  if (cmd === '' ? sym === '$' : !config && !COMMANDISH.test(cmd)) return null;
+  return { host, cmd, config };
 }
 
-function splitLines(text: string, limitChars?: number): string[] {
+export function splitLines(text: string, limitChars?: number): string[] {
   const t =
     limitChars !== undefined && text.length > limitChars
       ? text.slice(0, limitChars)
@@ -527,7 +463,7 @@ interface NodeInfo {
 const MAC_DOTTED = /^[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}$/;
 
 /** "sw1.corp.local" → "sw1"; IPs and Cisco-dotted MACs are left whole. */
-function shortOf(key: string): string {
+export function shortOf(key: string): string {
   if (IPV4.test(key) || MAC_DOTTED.test(key)) return key;
   const i = key.indexOf('.');
   return i > 0 ? key.slice(0, i) : key;
