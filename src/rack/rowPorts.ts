@@ -11,11 +11,10 @@
  * hit test needs no per-rack transform.
  */
 import { bayOrigin, deviceRect, type Rect } from './rackLayout';
-import { portAt } from './portHit';
-import { portsHittable, type LodTier } from './lod';
 import { devicePortLayout } from './rackDeviceArt';
 import { slotOf } from './rackModel';
 import type { PortTarget } from './portHit';
+import type { DeviceBox } from './portSnap';
 import type { Device, Rack } from '@/model/types';
 
 /** The subset of the row's column layout this needs. */
@@ -78,50 +77,24 @@ export function groupPortsByDevice(
 }
 
 /**
- * What a press on a device resolves to: a cable drag from a port, or a device move.
- *
- * Extracted as a PURE function on purpose. `pointer-native-canvas.md` establishes
- * that gestures are not proven by dispatching PointerEvents at jsdom (no pointer
- * capture, no real layout there) — the machine is proven headless, the adapters by
- * unit test, and the real drag by Playwright. This is the adapter DECISION, so it
- * belongs at the unit layer where it can be exhaustively covered.
- *
- * Arbiter priority is port > device, matching the focused editor. The tier gate is
- * E20: below `near` a jack is ~2px, and letting an invisible target win would turn
- * a device drag into a stray cable.
+ * Every visible device's panel, in row-SVG space — what "drop it on that box" tests
+ * against. Same visibility rules as the ports: no box for gear you can't see.
  */
-export type PressResolution =
-  | { kind: 'cable'; source: PortTarget }
-  | { kind: 'device' };
-
-export function resolvePress(opts: {
-  tier: LodTier;
-  /** False when the host provides no way to create a cable. */
-  cablingEnabled: boolean;
-  ports: readonly PortTarget[];
-  /** Press point in row-SVG user space. */
-  x: number;
-  y: number;
-}): PressResolution {
-  if (!opts.cablingEnabled) return { kind: 'device' };
-  if (!portsHittable(opts.tier)) return { kind: 'device' };
-  const hit = portAt([...opts.ports], opts.x, opts.y);
-  return hit ? { kind: 'cable', source: hit } : { kind: 'device' };
-}
-
-/**
- * Whether a drop should create a cable. A drop on nothing, or back on the source
- * port, is a changed mind rather than an error — it must connect nothing and
- * report nothing.
- */
-export function resolveDrop(
-  source: PortTarget,
-  ports: readonly PortTarget[],
-  x: number,
-  y: number,
-): PortTarget | null {
-  const target = portAt([...ports], x, y);
-  if (!target) return null;
-  if (target.deviceId === source.deviceId && target.ifaceId === source.ifaceId) return null;
-  return target;
+export function rowDeviceBoxes(
+  cols: readonly PortCol[],
+  devices: readonly Device[],
+  showRear: boolean,
+): DeviceBox[] {
+  const out: DeviceBox[] = [];
+  for (const col of cols) {
+    for (const d of devices) {
+      if (d.rackId !== col.rack.id || d.ru == null) continue;
+      const slot = slotOf(d);
+      if (slot.mount === 'rail' || (slot.side === 'rear' && !showRear)) continue;
+      const origin = bayOrigin(slot.side === 'rear' ? col.rearX : col.frontX);
+      const r = deviceRect(col.rack, d);
+      out.push({ id: d.id, box: { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h } });
+    }
+  }
+  return out;
 }

@@ -6,12 +6,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   groupPortsByDevice,
-  resolveDrop,
-  resolvePress,
   rowPortTargets,
   type PortCol,
 } from './rowPorts';
-import { portAt, portCenter, type PortTarget } from './portHit';
+import { portAt, portCenter } from './portHit';
 import { bayOrigin, cabinetSize, deviceRect } from './rackLayout';
 import type { Device, DeviceType, Interface, Rack } from '@/model/types';
 
@@ -194,110 +192,5 @@ describe('groupPortsByDevice', () => {
 
   it('is empty for no targets', () => {
     expect(groupPortsByDevice([]).size).toBe(0);
-  });
-});
-
-describe('resolvePress — the port-vs-device arbiter (E20)', () => {
-  const ports = () => rowPortTargets(cols([rack('rk1')]), [device('sw', 'rk1', 10, 4)], false);
-  const onAJack = () => {
-    const p = ports()[0]!;
-    return { x: p.x + p.w / 2, y: p.y + p.h / 2 };
-  };
-
-  it('a press on a jack at the NEAR tier starts a cable', () => {
-    const at = onAJack();
-    const r = resolvePress({ tier: 'near', cablingEnabled: true, ports: ports(), ...at });
-    expect(r.kind).toBe('cable');
-    if (r.kind === 'cable') expect(r.source.ifaceId).toBe(ports()[0]!.ifaceId);
-  });
-
-  // The E20 guarantee: a jack is ~2px below `near`, so an INVISIBLE target must not
-  // steal the press and turn a device drag into a stray cable.
-  it('the same press at MID or FAR resolves to the DEVICE, not a cable', () => {
-    const at = onAJack();
-    for (const tier of ['mid', 'far'] as const) {
-      expect(resolvePress({ tier, cablingEnabled: true, ports: ports(), ...at }).kind).toBe(
-        'device',
-      );
-    }
-  });
-
-  it('resolves to the device when cabling is disabled, even at near', () => {
-    const at = onAJack();
-    expect(
-      resolvePress({ tier: 'near', cablingEnabled: false, ports: ports(), ...at }).kind,
-    ).toBe('device');
-  });
-
-  it('a press in the brand-label zone left of the jacks is a DEVICE press', () => {
-    const ps = ports();
-    const at = { x: Math.min(...ps.map((p) => p.x)) - 20, y: ps[0]!.y + ps[0]!.h / 2 };
-    expect(resolvePress({ tier: 'near', cablingEnabled: true, ports: ps, ...at }).kind).toBe(
-      'device',
-    );
-  });
-
-  it('a press far off in the aisle is a DEVICE press', () => {
-    expect(
-      resolvePress({ tier: 'near', cablingEnabled: true, ports: ports(), x: -9999, y: -9999 })
-        .kind,
-    ).toBe('device');
-  });
-
-  it('with no ports at all, every press is a device press', () => {
-    expect(
-      resolvePress({ tier: 'near', cablingEnabled: true, ports: [], x: 0, y: 0 }).kind,
-    ).toBe('device');
-  });
-
-  it('every drawn jack is individually aimable', () => {
-    const ps = ports();
-    for (const p of ps) {
-      const r = resolvePress({
-        tier: 'near',
-        cablingEnabled: true,
-        ports: ps,
-        x: p.x + p.w / 2,
-        y: p.y + p.h / 2,
-      });
-      expect(r.kind).toBe('cable');
-      if (r.kind === 'cable') expect(r.source.ifaceId).toBe(p.ifaceId);
-    }
-  });
-});
-
-describe('resolveDrop', () => {
-  const ps = () =>
-    rowPortTargets(
-      cols([rack('rk1')]),
-      [device('a', 'rk1', 10, 4), device('b', 'rk1', 20, 4)],
-      false,
-    );
-  const centre = (p: PortTarget) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
-
-  it('a drop on another port returns that port', () => {
-    const all = ps();
-    const src = all.find((p) => p.deviceId === 'a')!;
-    const dst = all.find((p) => p.deviceId === 'b')!;
-    const c = centre(dst);
-    expect(resolveDrop(src, all, c.x, c.y)).toMatchObject({ ifaceId: dst.ifaceId });
-  });
-
-  it('a drop on empty space returns null — a changed mind, not an error', () => {
-    const all = ps();
-    expect(resolveDrop(all[0]!, all, -9999, -9999)).toBeNull();
-  });
-
-  it('a drop back on the SOURCE port returns null', () => {
-    const all = ps();
-    const src = all[0]!;
-    const c = centre(src);
-    expect(resolveDrop(src, all, c.x, c.y)).toBeNull();
-  });
-
-  it('a drop on a DIFFERENT port of the same device is allowed — legality is the store’s job', () => {
-    const all = ps().filter((p) => p.deviceId === 'a');
-    const c = centre(all[3]!);
-    expect(resolveDrop(all[0]!, all, c.x, c.y)).toMatchObject({ ifaceId: all[3]!.ifaceId });
   });
 });

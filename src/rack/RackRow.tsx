@@ -25,17 +25,19 @@
  * generators again.
  */
 import { useRef, useState, useEffect, useMemo, useCallback, memo } from 'react';
-import type { Device, Rack, RackCable } from '@/model/types';
+import type { Device, DeviceType, Rack, RackCable } from '@/model/types';
+import { panelKindFor, type PanelKind } from './panelKind';
 import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import {
   initialLodTier,
   lodTier,
   showsFaceplates,
+  portsHittable,
   showsPorts,
   type LodTier,
 } from './lod';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
-import { getWheelAction } from '@/lib/prefs';
+import { getConnectMode, getWheelAction } from '@/lib/prefs';
 import {
   reduce,
   IDLE,
@@ -46,7 +48,7 @@ import {
   type PointerKind,
 } from '@/input/machine';
 import { markGestureComplete } from '@/input/quiet';
-import type { RackGestureApi } from './RackCanvas';
+import { RackCableControls, type RackCableActions, type RackGestureApi } from './RackCanvas';
 import { consumeRackWheelHint, RACK_WHEEL_HINT_EVENT } from './wheelHint';
 import {
   cabinetSize,
@@ -58,13 +60,17 @@ import {
   FRAME_PAD,
   RACK_GUTTER,
 } from './rackLayout';
-import { isFullDepth, slotOf, canFit, nearestFreeU, type Slot } from './rackModel';
+import { isFullDepth, slotOf, type Slot } from './rackModel';
 import { rackBudget, occupiedUnits } from './rackBudget';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { deviceColorBy, type ColorByMode } from './rackColorBy';
 import { cablePath } from './cablePath';
-import { rowPortTargets, groupPortsByDevice, resolvePress, resolveDrop } from './rowPorts';
+import { plugPart } from './faceParts';
+import { rowPortTargets, rowDeviceBoxes, groupPortsByDevice } from './rowPorts';
 import { portCenter, type PortTarget } from './portHit';
+import { portKey } from './portSnap';
+import { landingRect, moveLanding, type AimAt, type Landing } from './placing';
+import { useCabling, type CableGrip, type CablingHost } from './useCabling';
 import styles from './RackDesigner.module.css';
 
 export interface RackRowProps {
@@ -72,11 +78,18 @@ export interface RackRowProps {
   devices: Device[];
   cables: RackCable[];
   /**
-   * Connect two physical ports (W6b). Absent → port cabling is disabled entirely
-   * and a press on a jack falls through to device-move, which is what keeps the
-   * row view usable in contexts that do not own the cable model (tests, exports).
+   * Port cabling (W6b). Absent → disabled entirely and a press on a jack falls
+   * through to device-move, which is what keeps the row view usable in contexts
+   * that do not own the cable model (tests, exports).
    */
-  onConnectPorts?: (a: PortTarget, b: PortTarget) => void;
+  cabling?: CablingHost;
+  /** Set while library gear is being placed: where would it land if aimed here? */
+  aimAt?: AimAt | null;
+  onPlace?: (l: Landing) => void;
+  selectedCableId?: string | null;
+  onSelectCable?: (id: string | null) => void;
+  /** Inline editing for the selected cable. */
+  cableActions?: RackCableActions;
   activeRackId?: string;
   selectedId: string | null;
   selectedIds?: Set<string>;
@@ -96,12 +109,34 @@ export interface RackRowProps {
 const FACE_GAP = 22;
 
 type PanData = { tx: number; ty: number; faceRackId: string | null; button: number };
-type MoveData = { deviceId: string; slot: Slot; name: string; fromRackId: string; additive: boolean };
-/** Port-to-port cable drag (W6b). Only the source is fixed; the target is resolved on drop. */
-type CableData = { source: PortTarget };
+/** `grab`: which U of the device was grabbed, so tall gear doesn't jump to the pointer. */
+type MoveData = { deviceId: string; grab: number; slot: Slot; name: string; fromRackId: string; additive: boolean };
+/** Cable in hand (W6b). `second` = this press is the closing tap of click-to-cable. */
+type CableData = { grip: CableGrip; deviceId: string | null; second: boolean };
 type DropTarget = { rackId: string; colX: number; u: number; ok: boolean; reason: string | null };
 type DragState = { deviceId: string; span: number; name: string; target: DropTarget | null };
 type Col = { rack: Rack; frontX: number; rearX: number; size: ReturnType<typeof cabinetSize> };
+
+/** Zoomed right out: a tinted slab with an accent, enough to tell a patch panel from a server. */
+const FAR_TINT: Partial<Record<PanelKind, readonly [body: string, accent: string]>> = {
+  switch: ['#5a6775', '#22c55e'],
+  patch: ['#9aa6b3', '#475569'],
+  firewall: ['#8f1d2a', '#f97316'],
+  appliance: ['#2f3a48', '#3b82f6'],
+  server: ['#2a323c', '#38bdf8'],
+  ups: ['#20262e', '#ef4444'],
+};
+function FarBlock({ p, type, id }: { p: { x: number; y: number; w: number; h: number }; type: DeviceType; id?: string }) {
+  const [body, accent] = FAR_TINT[panelKindFor(type)] ?? ['#262e38', '#64748b'];
+  return (
+    <g pointerEvents="none" data-far-block={id}>
+      <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={2} fill={body} stroke="#0a0e12" strokeWidth={1.5} />
+      <rect x={p.x} y={p.y} width={p.w} height={p.h * 0.28} rx={2} fill="#fff" fillOpacity={0.1} />
+      <rect x={p.x + 10} y={p.y + p.h / 2 - 3} width={64} height={6} rx={2} fill={accent} />
+      <rect x={p.x + p.w * 0.24} y={p.y + p.h * 0.28} width={p.w * 0.6} height={p.h * 0.44} rx={2} fill="#05070a" fillOpacity={0.5} />
+    </g>
+  );
+}
 
 /**
  * Everything INSIDE the row svg except the drop preview. Memoized (M4f): all
@@ -112,7 +147,12 @@ type Col = { rack: Rack; frontX: number; rearX: number; size: ReturnType<typeof 
 const RowScene = memo(function RowScene({
   cols, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy,
   dragRackId, dimmedId, tier, portsByDevice, onDevDown, onReorder,
+  selectedCableId, hiddenCableId, onCableDown,
 }: {
+  selectedCableId: string | null;
+  /** The cable currently in the user's hand; the live overlay draws it instead. */
+  hiddenCableId: string | null;
+  onCableDown: (e: React.PointerEvent, id: string) => void;
   cols: Col[];
   devices: Device[];
   cables: RackCable[];
@@ -240,6 +280,7 @@ const RowScene = memo(function RowScene({
           .map((d) => {
             const r = deviceRect(rack, d);
             const panel = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
+            if (!showsFaceplates(tier)) return <FarBlock key={`opposite-${d.id}`} p={panel} type={d.type} />;
             return <g key={`opposite-${d.id}`} pointerEvents="none" dangerouslySetInnerHTML={{ __html: deviceOppositeFaceParts(d, panel, face).join('') }} />;
           })}
         {/* devices on this face — realistic shared art + select/search overlay */}
@@ -263,21 +304,9 @@ const RowScene = memo(function RowScene({
               {showsFaceplates(tier) ? (
                 <g dangerouslySetInnerHTML={{ __html: deviceFaceParts(d, panel, face).join('') }} />
               ) : (
-                /* Far tier: a plain block instead of generating faceplate art. At this
-                   zoom the art is sub-pixel detail nobody can read, and skipping it is
+                /* Far tier: at this zoom faceplate detail is sub-pixel, and skipping it is
                    what makes a 20-rack row cheap to draw. */
-                <rect
-                  data-far-block={d.id}
-                  x={panel.x}
-                  y={panel.y}
-                  width={panel.w}
-                  height={panel.h}
-                  rx={2}
-                  fill="#334155"
-                  stroke="#0f172a"
-                  strokeWidth={0.75}
-                  pointerEvents="none"
-                />
+                <FarBlock p={panel} type={d.type} id={d.id} />
               )}
               {/* Near tier only: individual jacks. Below this a jack is ~2px, so
                   drawing it would imply an aim you cannot actually achieve (E20). */}
@@ -369,18 +398,25 @@ const RowScene = memo(function RowScene({
         const pa = portCenter.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`) ?? deviceCenter.get(c.aEnd.deviceId);
         const pb = portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
         if (!pa || !pb) return null;
+        if (c.id === hiddenCableId) return null;
         const crossRack = rackOf.get(c.aEnd.deviceId) !== rackOf.get(c.bEnd.deviceId);
         const { d } = cablePath(pa, pb, idx, crossRack);
+        const sel = c.id === selectedCableId;
+        const w = sel ? 4.4 : 3;
         return (
-          <g key={c.id} pointerEvents="none">
-            <path d={d} fill="none" stroke="#020617" strokeWidth={7} strokeLinecap="round" opacity={0.22} filter="url(#rkCableShadow)" />
-            <path d={d} fill="none" stroke="#f8fafc" strokeWidth={5.2} strokeLinecap="round" opacity={0.82} />
-            <path d={d} fill="none" stroke={c.color} strokeWidth={3} strokeLinecap="round" />
-            <path d={d} fill="none" stroke="#ffffff" strokeWidth={0.8} strokeLinecap="round" opacity={0.45} />
-            <circle cx={pa.x} cy={pa.y} r={3.8} fill="#0f172a" stroke="#f8fafc" strokeWidth={1} />
-            <circle cx={pb.x} cy={pb.y} r={3.8} fill="#0f172a" stroke="#f8fafc" strokeWidth={1} />
-            <circle cx={pa.x} cy={pa.y} r={2} fill={c.color} />
-            <circle cx={pb.x} cy={pb.y} r={2} fill={c.color} />
+          <g
+            key={c.id}
+            data-cable-id={c.id}
+            style={{ cursor: 'pointer' }}
+            opacity={selectedCableId && !sel ? 0.3 : 1}
+            onPointerDown={(e) => onCableDown(e, c.id)}
+          >
+            <path d={d} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
+            <path d={d} fill="none" stroke="#020617" strokeWidth={w + 4} strokeLinecap="round" opacity={0.22} filter="url(#rkCableShadow)" pointerEvents="none" />
+            <path d={d} fill="none" stroke="#f8fafc" strokeWidth={w + 2.2} strokeLinecap="round" opacity={0.82} pointerEvents="none" />
+            <path d={d} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" pointerEvents="none" />
+            <path d={d} fill="none" stroke="#ffffff" strokeWidth={0.8} strokeLinecap="round" opacity={0.45} pointerEvents="none" />
+            <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: [pa, pb].map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
           </g>
         );
       })}
@@ -390,7 +426,8 @@ const RowScene = memo(function RowScene({
 
 export function RackRow({
   racks, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy,
-  onFocusRack, onSelect, onReorder, onMoveDeviceToRack, onConnectPorts, gestureApi,
+  onFocusRack, onSelect, onReorder, onMoveDeviceToRack, cabling: host, gestureApi,
+  selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace,
 }: RackRowProps) {
   const [dragRackId, setDragRackId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -444,23 +481,37 @@ export function RackRow({
   // Read through refs inside the STABLE onDevDown: closing over these directly
   // would churn its identity on every zoom tier change and defeat RowScene's memo.
   const portsByDevice = useMemo(() => groupPortsByDevice(portTargets), [portTargets]);
-  const portTargetsRef = useRef(portTargets);
-  portTargetsRef.current = portTargets;
-  const onConnectPortsRef = useRef(onConnectPorts);
-  onConnectPortsRef.current = onConnectPorts;
-  /** Live cable rubber-band head, in row-SVG space. Null when not dragging one. */
-  const [cablePt, setCablePt] = useState<{ x: number; y: number } | null>(null);
+  const boxes = useMemo(
+    () => rowDeviceBoxes(cols, devices, showRear),
+    [cols, devices, showRear],
+  );
+  const cabling = useCabling({ ports: portTargets, boxes, devices, cables, scaleRef: vpRef, host });
   const content = { w: width, h: height + 18 };
   const rect = () => containerRef.current?.getBoundingClientRect();
 
+  /** The user has panned or zoomed: resizes must not take that view away. ⊡ re-arms it. */
+  const userAdjusted = useRef(false);
   function fitNow() {
+    userAdjusted.current = false;
     const r = rect();
     if (r) setVp(fit(content.w, content.h, r.width, r.height));
   }
-  // Fit on first mount (content + container measured by then).
+  // Fit on first mount (content + container measured by then), and whenever the row gets
+  // longer or shorter — a rack you just added must not appear off-screen.
   useEffect(() => {
     fitNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [racks.length, showRear]);
+  const fitRef = useRef(fitNow);
+  fitRef.current = fitNow;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (!userAdjusted.current) fitRef.current();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
   // Wheel contract (shared with the flat canvas): plain wheel PANS by default
   // per DA-DES-5.1, ctrl/pinch zooms at the cursor; the Settings wheelAction
@@ -470,6 +521,7 @@ export function RackRow({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      userAdjusted.current = true;
       // One-time migration hint for returning users: their wheel used to zoom.
       if (consumeRackWheelHint()) window.dispatchEvent(new CustomEvent(RACK_WHEEL_HINT_EVENT));
       const n = normalizeWheel(e);
@@ -530,6 +582,41 @@ export function RackRow({
     return null;
   };
 
+  const hitTargetRef = useRef(hitTarget);
+  hitTargetRef.current = hitTarget;
+
+  // ── Placing library gear: dragged in, or armed and clicked ─────────────────
+  const [aimed, setAimed] = useState<Landing | null>(null);
+  const aimAtRef = useRef(aimAt);
+  aimAtRef.current = aimAt;
+  if (aimed && !aimAt) setAimed(null); // placed, cancelled, or dropped elsewhere
+  const aimFrom = (clientX: number, clientY: number): Landing | null => {
+    const t = hitTarget(clientX, clientY);
+    if (!t || !aimAt) return null;
+    const rear = showRear && svgPoint(clientX, clientY).x >= t.col.rearX;
+    return aimAt(t.col.rack.id, rear ? 'rear' : 'front', t.u);
+  };
+  const renderAimed = () => {
+    const col = aimed && cols.find((c) => c.rack.id === aimed.rackId);
+    if (!aimed || !col) return null;
+    const origin = bayOrigin(aimed.slot.side === 'rear' ? col.rearX : col.frontX);
+    const r = landingRect(col.rack, aimed);
+    const color = aimed.ok ? '#22c55e' : '#ef4444';
+    const k = 1 / vp.scale; // label stays readable at fit zoom
+    const w = aimed.label.length * 7 + 18;
+    return (
+      <g pointerEvents="none" data-testid="place-preview" data-ok={aimed.ok}>
+        <rect x={origin.x + r.x} y={origin.y + r.y} width={r.w} height={r.h} rx={2}
+          fill={color} fillOpacity={0.28} stroke={color} strokeWidth={2 * k} />
+        <g transform={`translate(${origin.x + r.x} ${origin.y + r.y}) scale(${k}) translate(0 -28)`}>
+          <rect width={w} height={22} rx={11} fill="#0f172a" stroke={color} />
+          <text x={9} y={15} fontSize={12} fontWeight={600} fontFamily="var(--font-ui)" fill="#f8fafc"
+            textLength={w - 18} lengthAdjust="spacingAndGlyphs">{aimed.label}</text>
+        </g>
+      </g>
+    );
+  };
+
   const runMachineEffect = (ef: MachineEffect): void => {
     switch (ef.kind) {
       case 'capture':
@@ -548,16 +635,20 @@ export function RackRow({
           // machine-seeded survivor pan (data null) and never stomps
           // concurrent viewport writers with an arm-time snapshot.
           panPrev.current = { x: ef.x, y: ef.y };
+          userAdjusted.current = true;
         } else if (ef.gesture === 'moveDev') {
           const d = ef.data as MoveData;
           const next = { deviceId: d.deviceId, span: d.slot.ruSpan, name: d.name, target: null };
           dragRef.current = next; // ref first: commit may land before React flushes
           setDrag(next);
+        } else if (ef.gesture === 'cable') {
+          cabling.pick((ef.data as CableData).grip);
         }
         break;
       case 'update':
         if (ef.gesture === 'cable') {
-          setCablePt(svgPoint(ef.x, ef.y));
+          const p = svgPoint(ef.x, ef.y);
+          cabling.track((ef.data as CableData).grip, p.x, p.y);
         } else if (ef.gesture === 'pan') {
           const prev = panPrev.current;
           panPrev.current = { x: ef.x, y: ef.y };
@@ -567,34 +658,24 @@ export function RackRow({
           const cur = dragRef.current;
           if (!cur) break;
           const t = hitTarget(ef.x, ef.y);
-          // Only a DIFFERENT rack is a drop target — same-rack repositioning
-          // lives in the focused editor, and previewing it here would lie.
-          if (!t || t.col.rack.id === d.fromRackId) {
+          const dev = devices.find((x) => x.id === d.deviceId);
+          const l = t && dev && moveLanding(dev, t.col.rack, devices, d.slot.side, t.u - d.grab);
+          // Back over its own slot (or off the racks): nothing would change, so show nothing.
+          if (!t || !l || (l.rackId === d.fromRackId && l.slot.ru === d.slot.ru)) {
             setDragRackId(null);
             const cleared = { ...cur, target: null };
             dragRef.current = cleared;
             setDrag(cleared);
             break;
           }
-          const rack = t.col.rack;
-          const sl = d.slot;
-          // Validate with the SAME predicate the commit uses (canFit on the
-          // device's own side/bay/depth/mount — the move KEEPS its side, so
-          // hovered-face occupancy would lie about full-depth and rail gear).
-          const uMax = rack.ruHeight - sl.ruSpan + 1;
-          const u = Math.max(1, Math.min(t.u, Math.max(1, uMax)));
-          const occupants = devices.filter((x) => x.rackId === rack.id);
-          const fit = canFit(rack, occupants, { ...sl, ru: u }, d.deviceId);
-          let reason: string | null = null;
-          if (!fit.ok) {
-            const alt = nearestFreeU(rack, occupants, sl.ruSpan, u, sl.side, sl.bay, sl.depth, d.deviceId, sl.mount);
-            reason = alt != null ? `U${u} blocked — will land at U${alt}` : `no room in ${rack.name}`;
-          }
           // Preview draws in the column of the device's OWN side (where it
           // will actually land), not the hovered column.
-          const colX = sl.side === 'rear' ? t.col.rearX : t.col.frontX;
-          setDragRackId(rack.id);
-          const next = { ...cur, target: { rackId: rack.id, colX, u, ok: fit.ok, reason } };
+          const colX = d.slot.side === 'rear' ? t.col.rearX : t.col.frontX;
+          setDragRackId(l.rackId);
+          const next = {
+            ...cur,
+            target: { rackId: l.rackId, colX, u: l.slot.ru, ok: l.ok, reason: l.ok ? null : l.label },
+          };
           dragRef.current = next;
           setDrag(next);
         }
@@ -613,13 +694,8 @@ export function RackRow({
           setDragRackId(null);
           if (t) onMoveDeviceToRack?.(d.deviceId, t.rackId, t.u);
         } else if (ef.gesture === 'cable') {
-          const src = (ef.data as CableData).source;
           const p = svgPoint(ef.x, ef.y);
-          setCablePt(null);
-          // `resolveDrop` (unit-tested) returns null for a drop on nothing or back
-          // on the source — a changed mind, not a rejected-looking error.
-          const target = resolveDrop(src, portTargetsRef.current, p.x, p.y);
-          if (target) onConnectPortsRef.current?.(src, target);
+          cabling.finish((ef.data as CableData).grip, p.x, p.y);
         }
         break;
       case 'cancel':
@@ -631,12 +707,35 @@ export function RackRow({
           // E21/E22: Escape, a lost pointer (pointercancel), or a window blur all
           // land here. Clearing the rubber-band is the WHOLE undo — no cable was
           // ever created, so there is no partial commit to unwind.
-          setCablePt(null);
+          cabling.letGo();
         }
         break;
       case 'click':
-        if (ef.gesture === 'pan') {
+        if (ef.gesture === 'cable') {
+          const d = ef.data as CableData;
+          const p = svgPoint(ef.x, ef.y);
+          if (d.second) {
+            cabling.finish(d.grip, p.x, p.y);
+          } else if (d.grip.replug) {
+            onSelectCable?.(d.grip.replug.cableId); // a tap on a taken jack = "which cable is this?"
+          } else if (host?.tool || getConnectMode() !== 'drag') {
+            cabling.pick(d.grip);
+            cabling.arm(d.grip);
+          } else if (d.deviceId) {
+            onSelect(d.deviceId);
+          }
+        } else if (ef.gesture === 'pan') {
           const d = ef.data as PanData | null;
+          if (aimAt && d?.button === 0) {
+            const l = aimFrom(ef.x, ef.y);
+            if (l) onPlace?.(l);
+            break;
+          }
+          if (selectedCableId) onSelectCable?.(null);
+          if (cabling.armedRef.current) {
+            cabling.letGo(); // a tap on open space puts the cable down
+            break;
+          }
           if (d?.button === 0 && d.faceRackId) onFocusRack(d.faceRackId);
         } else if (ef.gesture === 'moveDev') {
           const d = ef.data as MoveData;
@@ -647,6 +746,7 @@ export function RackRow({
         }
         break;
       case 'pinchUpdate': {
+        userAdjusted.current = true;
         // Two-finger touch: centroid delta pans, distance ratio zooms at the
         // centroid (same 1% deadband as the other canvases — touch points
         // update in alternating events, so plain pans oscillate the distance).
@@ -686,47 +786,70 @@ export function RackRow({
     gestureApi.current = {
       cancel: () => dispatchRef.current({ type: 'escape' }),
       active: () => machine.current.phase !== 'idle',
+      clearArmed: () => {
+        if (!cablingRef.current.armedRef.current) return false;
+        cablingRef.current.letGo();
+        return true;
+      },
     };
     return () => {
       gestureApi.current = null;
     };
   }, [gestureApi]);
 
+  const cablingRef = useRef(cabling);
+  cablingRef.current = cabling;
+
+  /**
+   * Try to resolve a press as cabling. Priority is cable > device: jacks are the
+   * smaller target, and an armed cable owns the next press wherever it lands.
+   */
+  const pressCable = (e: React.PointerEvent, deviceId: string | null): boolean => {
+    const cb = cablingRef.current;
+    const p = svgPoint(e.clientX, e.clientY);
+    const armed = cb.armedRef.current;
+    const grip = armed ?? cb.gripAt(p.x, p.y, portsHittable(tierRef.current));
+    if (!grip) return false;
+    e.stopPropagation();
+    dispatchRef.current({
+      type: 'arm',
+      gesture: 'cable',
+      data: { grip, deviceId, second: armed != null } satisfies CableData,
+      swallowTrailingClick: true,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType as PointerKind,
+      x: e.clientX,
+      y: e.clientY,
+    });
+    return true;
+  };
+  const pressCableRef = useRef(pressCable);
+  pressCableRef.current = pressCable;
+  const onSelectCableRef = useRef(onSelectCable);
+  onSelectCableRef.current = onSelectCable;
+
+  const onCableDown = useCallback((e: React.PointerEvent, id: string) => {
+    if (machine.current.phase !== 'idle' || e.button !== 0 || aimAtRef.current) return;
+    if (pressCableRef.current(e, null)) return; // the plug end sits on a jack
+    e.stopPropagation();
+    onSelectCableRef.current?.(id);
+  }, []);
+
   // Stable (touches refs only) so RowScene's memo isn't defeated by identity churn.
   const onDevDown = useCallback((e: React.PointerEvent, d: Device, rack: Rack) => {
     if (machine.current.phase !== 'idle') return; // container routes second pointers
     if (e.button !== 0) return; // middle/right bubble to the container pan
+    if (aimAtRef.current) return; // placing: the container owns the click
     e.stopPropagation();
 
-    // Arbiter priority: port > device, same order as the focused editor. The
-    // decision itself is the pure `resolvePress` (unit-tested) — this only dispatches.
-    const p = svgPoint(e.clientX, e.clientY);
-    const press = resolvePress({
-      tier: tierRef.current,
-      cablingEnabled: onConnectPortsRef.current != null,
-      ports: portTargetsRef.current,
-      x: p.x,
-      y: p.y,
-    });
-    if (press.kind === 'cable') {
-      dispatchRef.current({
-        type: 'arm',
-        gesture: 'cable',
-        data: { source: press.source } satisfies CableData,
-        swallowTrailingClick: true,
-        pointerId: e.pointerId,
-        pointerType: e.pointerType as PointerKind,
-        x: e.clientX,
-        y: e.clientY,
-      });
-      return;
-    }
+    if (pressCableRef.current(e, d.id)) return;
 
     dispatchRef.current({
       type: 'arm',
       gesture: 'moveDev',
       data: {
         deviceId: d.id,
+        grab: Math.max(0, (hitTargetRef.current(e.clientX, e.clientY)?.u ?? 0) - (d.ru ?? 0)),
         slot: slotOf(d),
         name: d.name,
         fromRackId: rack.id,
@@ -776,7 +899,14 @@ export function RackRow({
     });
   }
   function onContainerMove(e: React.PointerEvent) {
-    if (machine.current.phase === 'idle') return;
+    if (machine.current.phase === 'idle') {
+      if (aimAt) setAimed(aimFrom(e.clientX, e.clientY));
+      if (cabling.armed) {
+        const p = svgPoint(e.clientX, e.clientY);
+        cabling.track(cabling.armed, p.x, p.y);
+      }
+      return;
+    }
     dispatchRef.current(
       {
         type: 'move',
@@ -801,49 +931,26 @@ export function RackRow({
       suppressMenu.current = false;
     }
   }
+  /** Where the selected cable's controls hang: the middle of its curve, in container px. */
+  const cableAnchor = () => {
+    const i = cables.findIndex((c) => c.id === selectedCableId);
+    const c = cables[i];
+    if (!c) return null;
+    const find = (key: string) => portTargets.find((p) => portKey(p) === key);
+    const a = find(portKey(c.aEnd));
+    const b = find(portKey(c.bEnd));
+    if (!a || !b) return null;
+    const rackOf = (id: string) => devices.find((d) => d.id === id)?.rackId;
+    const { control } = cablePath(portCenter(a), portCenter(b), i, rackOf(a.deviceId) !== rackOf(b.deviceId));
+    return {
+      cable: c,
+      box: { x: control.x * vp.scale + vp.tx - 10, y: control.y * vp.scale + vp.ty - 10, width: 20, height: 20 },
+    };
+  };
   const zoomStep = (k: number) => {
+    userAdjusted.current = true;
     const r = rect();
     setVp((v) => zoomTo(v, v.scale * k, r?.width ?? 800, r?.height ?? 600));
-  };
-
-  /**
-   * Live cable rubber-band, plus a dot on every candidate port so it is obvious
-   * WHERE a cable may land. Only exists while a cable gesture is active, so it
-   * costs nothing the rest of the time.
-   */
-  const renderCableDrag = () => {
-    if (!cablePt) return null;
-    if (machine.current.gesture !== 'cable' || machine.current.phase !== 'active') return null;
-    const src = (machine.current.data as CableData | null)?.source;
-    if (!src) return null;
-    const from = portCenter(src);
-    return (
-      <g pointerEvents="none" data-testid="row-cable-drag">
-        {portTargets.map((pt) => {
-          const c = portCenter(pt);
-          return (
-            <circle
-              key={`cand-${pt.deviceId}-${pt.ifaceId}`}
-              cx={c.x}
-              cy={c.y}
-              r={2.5}
-              fill="var(--accent)"
-              opacity={0.5}
-            />
-          );
-        })}
-        <line
-          x1={from.x}
-          y1={from.y}
-          x2={cablePt.x}
-          y2={cablePt.y}
-          stroke="var(--accent)"
-          strokeWidth={2}
-          strokeDasharray="5 3"
-        />
-        <circle cx={from.x} cy={from.y} r={4} fill="none" stroke="var(--accent)" strokeWidth={2} />
-      </g>
-    );
   };
 
   /** Live drop preview: the device's U-span outlined at the hovered bay. */
@@ -905,6 +1012,22 @@ export function RackRow({
         }
       }}
       onContextMenu={onContextMenu}
+      onPointerLeave={() => setAimed(null)}
+      onDragOver={(e) => {
+        if (!aimAt) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setAimed(aimFrom(e.clientX, e.clientY));
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAimed(null);
+      }}
+      onDrop={(e) => {
+        const l = aimFrom(e.clientX, e.clientY);
+        if (!l) return;
+        e.preventDefault();
+        onPlace?.(l);
+      }}
     >
       <svg
         ref={svgRef}
@@ -932,10 +1055,31 @@ export function RackRow({
           dimmedId={drag && drag.target ? drag.deviceId : null}
           onDevDown={onDevDown}
           onReorder={onReorder}
+          selectedCableId={selectedCableId}
+          hiddenCableId={cabling.heldCableId}
+          onCableDown={onCableDown}
         />
         {renderDropPreview()}
-        {renderCableDrag()}
+        {renderAimed()}
+        {cabling.overlay(vp.scale, showsPorts(tier))}
       </svg>
+      {cableActions &&
+        machine.current.phase === 'idle' &&
+        !cabling.armed &&
+        (() => {
+          const at = cableAnchor();
+          const r = rect();
+          return at && r ? (
+            <RackCableControls
+              key={at.cable.id}
+              anchor={at.box}
+              vw={r.width}
+              vh={r.height}
+              cable={at.cable}
+              actions={cableActions}
+            />
+          ) : null;
+        })()}
       <div className={styles.zoomControls} data-canvas-chrome data-demote="chrome">
         <button onClick={() => zoomStep(1 / 1.2)} aria-label="Zoom out" title="Zoom out">−</button>
         <span>{Math.round(vp.scale * 100)}%</span>

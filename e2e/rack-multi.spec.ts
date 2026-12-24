@@ -12,7 +12,7 @@ test('rack designer opens into the side-by-side canvas; +Rack in place; hide rea
 
   // +Rack drops another cabinet in place (still the canvas)
   await page.getByRole('button', { name: /^\+ Rack$/ }).click();
-  await expect(page.getByText(/2 racks · row view/)).toBeVisible();
+  await expect(page.getByText(/^2 racks$/)).toBeVisible();
 
   // hide-rear toggle flips the label
   const hideRear = page.getByRole('button', { name: /Hide rear/ });
@@ -26,7 +26,7 @@ test('rack designer opens into the side-by-side canvas; +Rack in place; hide rea
   // position isn't reliable; a stable element hook is.)
   await page.locator('[data-rack-face]').first().click();
   await expect(page.getByTestId('rack-canvas')).toBeVisible();
-  await page.getByRole('button', { name: /All racks/ }).click();
+  await page.getByRole('button', { name: /^Row view$/ }).click();
   await expect(row).toBeVisible();
 });
 

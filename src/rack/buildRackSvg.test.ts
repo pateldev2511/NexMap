@@ -245,12 +245,14 @@ describe('buildConnectionsTableSvg + composeExport (E2 export modes)', () => {
   const rows = cableScheduleRows([sw, srv], [cable]);
 
   it('renders a header and one row per cable, export-safe (no var, escaped, integer dims)', () => {
-    const svg = buildConnectionsTableSvg(rows, { background: '#ffffff', title: 'Connections' });
+    const svg = buildConnectionsTableSvg(rows, { title: 'Connections' });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).not.toContain('var(');
     expect(svg).toContain('>From<');
     expect(svg).toContain('core-sw:Gi1/0/1');
     expect(svg).toContain('#22d3ee'); // color swatch fill
+    // Its own white page, so rows stay readable under a rack drawn on a dark background.
+    expect(svg).toMatch(/^<svg[^>]*><rect x="0" y="0"[^>]*fill="#ffffff"/);
     const m = svg.match(/width="(\d+)" height="(\d+)"/);
     expect(Number.isInteger(Number(m![1]))).toBe(true);
   });

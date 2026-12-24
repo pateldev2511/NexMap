@@ -8,14 +8,24 @@
  */
 import type { Device } from '@/model/types';
 import { escapeXml } from '@/io/export/buildSvg';
-import { portLayout, PATCH_PORT_OPTS, type Rect } from './rackLayout';
+import type { Rect } from './rackLayout';
 import { panelKindFor, type PanelKind } from './panelKind';
 import { devicePortLayout } from './portLayouts';
-import { outletGlyph } from './glyphs';
+import {
+  drivePart,
+  fanPart,
+  jackPart,
+  labelPart,
+  lcdPart,
+  ledPart,
+  outletPart,
+  platePart,
+  sfpPart,
+  ventPart,
+} from './faceParts';
 import {
   applianceFaceZones,
   fanCircles,
-  labelMaxChars,
   labelRoom,
   patchPanelRows,
   serverFaceZones,
@@ -39,19 +49,6 @@ type SkinFamily =
   | 'ups-apc';
 
 const n = (v: number) => v.toFixed(1);
-
-const COLOR = {
-  chassis: '#05080c',
-  stroke: '#0a0e12',
-  metalDark: '#111821',
-  metalMid: '#25303c',
-  metalLight: '#536170',
-  silver: '#b9c3cf',
-  silverDark: '#7b8794',
-  cavity: '#071018',
-  line: '#465466',
-  muted: '#9aa8b8',
-} as const;
 
 function norm(v: unknown): string {
   return String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -180,116 +177,40 @@ function rackPhotoSkinPartsRaw(device: Device, panel: Rect, face: RackFace = 'fr
   }
   switch (family) {
     case 'server-dell':
-      return serverFrontSkin(device, panel, { brandFill: '#0b1220', accent: '#1d4ed8', bezel: '#101820' });
+      return serverFrontSkin(device, panel, { accent: '#1d4ed8', bezel: '#101820' });
     case 'server-hpe':
-      return serverFrontSkin(device, panel, { brandFill: '#061f1b', accent: '#00b388', bezel: '#17212a' });
+      return serverFrontSkin(device, panel, { accent: '#00b388', bezel: '#17212a' });
     case 'storage-array':
       return storageFrontSkin(device, panel);
     case 'switch-arista':
-      return switchFrontSkin(device, panel, { faceplate: '#8391a2', brandFill: '#142033', accent: '#2563eb', uplinkColor: '#172554' });
+      return switchFrontSkin(device, panel, { faceplate: '#66737f', accent: '#2563eb' });
     case 'switch-juniper':
-      return switchFrontSkin(device, panel, { faceplate: '#6f7c8b', brandFill: '#123322', accent: '#16a34a', uplinkColor: '#14312a' });
+      return switchFrontSkin(device, panel, { faceplate: '#56636f', accent: '#16a34a' });
     case 'firewall-fortinet':
-      return applianceFrontSkin(device, panel, { faceplate: '#7f1822', brandFill: '#3b0a0f', accent: '#f97316' });
+      return applianceFrontSkin(device, panel, { faceplate: '#7f1822', accent: '#f97316' });
     case 'firewall-palo':
-      return applianceFrontSkin(device, panel, { faceplate: '#e5e7eb', brandFill: '#263241', accent: '#f97316', darkText: true });
+      return applianceFrontSkin(device, panel, { faceplate: '#e5e7eb', accent: '#f97316', darkText: true });
     case 'load-balancer':
-      return applianceFrontSkin(device, panel, { faceplate: '#242b38', brandFill: '#111827', accent: '#ef4444' });
+      return applianceFrontSkin(device, panel, { faceplate: '#242b38', accent: '#ef4444' });
     case 'patch-panduit':
       return patchPanelSkin(device, panel);
     case 'ups-apc':
       return upsFrontSkin(device, panel);
     case 'switch-cisco':
     default:
-      return switchFrontSkin(device, panel, { faceplate: '#657181', brandFill: '#111827', accent: '#22c55e', uplinkColor: '#1f2937' });
+      return switchFrontSkin(device, panel, { faceplate: '#4f5b69', accent: '#22c55e' });
   }
 }
 
-function base(device: Device, p: Rect, opts: { fill?: string; stroke?: string; labelFill?: string; darkText?: boolean } = {}): string[] {
-  const label = modelLabel(device);
-  const fontSize = Math.max(8, Math.min(11.5, p.h * 0.22));
-  // Capped against the reserved LABEL MARGIN, not the whole panel: the old
-  // `(p.w - 18)` let a model name run through the vents and jacks on 1U gear.
-  const maxChars = labelMaxChars(labelRoom(panelKindFor(device.type), p), fontSize);
-  const textFill = opts.darkText ? '#172033' : (opts.labelFill ?? '#eef5ff');
+function base(device: Device, p: Rect, opts: { fill?: string; stroke?: string; darkText?: boolean; roomLess?: number } = {}): string[] {
+  // Capped against the reserved LABEL MARGIN, not the whole panel, so a model name can
+  // never run through the vents and jacks on 1U gear.
+  const room = labelRoom(panelKindFor(device.type), p) - (opts.roomLess ?? 0);
   return [
-    `<rect x="${n(p.x)}" y="${n(p.y + 1.2)}" width="${n(p.w)}" height="${n(p.h)}" rx="3" fill="#020617" fill-opacity="0.34" filter="url(#rkDeviceShadow)"/>`,
-    `<rect x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="3" fill="${opts.fill ?? 'url(#rkBrushed)'}" stroke="${opts.stroke ?? COLOR.stroke}" stroke-width="1"/>`,
-    `<rect x="${n(p.x + 1.3)}" y="${n(p.y + 1.2)}" width="${n(p.w - 2.6)}" height="${n(Math.min(p.h * 0.33, 13))}" rx="2.4" fill="url(#rkSheen)"/>`,
-    `<text data-facelabel="1" x="${n(p.x + 8)}" y="${n(p.y + Math.min(p.h / 2 + 4, 18))}" font-family="ui-monospace,Menlo,monospace" font-size="${n(fontSize)}" font-weight="800" fill="${textFill}">${safeText(fitText(label, maxChars))}</text>`,
-    `<circle cx="${n(p.x + p.w - 7)}" cy="${n(p.y + 6)}" r="2.4" fill="url(#rkLedG)"/>`,
+    ...platePart(p, opts.fill ?? 'url(#rkBrushed)', opts.stroke),
+    ...labelPart(device, p, room, opts.darkText ? { model: '#111a26', maker: '#4b5868' } : { model: '#f3f7fc', maker: '#c3cedb' }),
+    ledPart(p.x + p.w - 4, p.y + 5),
   ];
-}
-
-/**
- * Vendor badge, drawn BELOW the name.
- *
- * Suppressed on a chassis under 2U: the badge sits at `p.h - 15` while the name
- * baseline is at `p.h / 2 + 4`, so on a 1U panel the two occupy the same 8px and the
- * badge struck through the model name. The name already leads with the vendor there,
- * so the badge is redundant rather than missing information.
- */
-function brandBadge(device: Device, p: Rect, fill: string, accent: string, darkText = false): string {
-  if (p.h < 44) return '';
-  const brand = safeText(device.vendor || device.model?.split(/\s+/)[0] || device.name);
-  const w = Math.min(58, Math.max(34, brand.length * 5.4 + 11));
-  const x = p.x + 8;
-  const y = p.y + Math.max(4, p.h - 15);
-  return (
-    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="11" rx="2" fill="${fill}" stroke="${accent}" stroke-width="0.7"/>` +
-    `<text x="${n(x + w / 2)}" y="${n(y + 8.1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="6.8" font-weight="800" fill="${darkText ? '#172033' : '#eef5ff'}">${brand}</text>`
-  );
-}
-
-function rj45(x: number, y: number, w: number, h: number): string {
-  const notchW = Math.max(3, w * 0.34);
-  return (
-    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="1.4" fill="${COLOR.cavity}" stroke="#5b6573" stroke-width="0.7"/>` +
-    `<rect x="${n(x + (w - notchW) / 2)}" y="${n(y + h - 2)}" width="${n(notchW)}" height="2.3" fill="#020617"/>` +
-    `<circle cx="${n(x + 2.2)}" cy="${n(y + 2.2)}" r="1.2" fill="url(#rkLedG)"/>` +
-    `<circle cx="${n(x + w - 2.2)}" cy="${n(y + 2.2)}" r="1.2" fill="url(#rkLedA)"/>`
-  );
-}
-
-function vent(x: number, y: number, w: number, h: number, count: number, color = '#121820'): string[] {
-  const out: string[] = [];
-  const step = w / Math.max(1, count);
-  for (let i = 0; i < count; i++) out.push(`<rect data-fx="vent" x="${n(x + i * step + step * 0.24)}" y="${n(y)}" width="${n(Math.max(1, step * 0.42))}" height="${n(h)}" rx="0.7" fill="${color}"/>`);
-  return out;
-}
-
-function fan(cx: number, cy: number, r: number): string {
-  const spokes = [0, 45, 90, 135].map((deg) => {
-    const rad = (deg * Math.PI) / 180;
-    return `<line x1="${n(cx - r * 0.82 * Math.cos(rad))}" y1="${n(cy - r * 0.82 * Math.sin(rad))}" x2="${n(cx + r * 0.82 * Math.cos(rad))}" y2="${n(cy + r * 0.82 * Math.sin(rad))}" stroke="#66758a" stroke-width="0.8"/>`;
-  }).join('');
-  return `<circle data-fx="fan" cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}" fill="#080d13" stroke="#566274" stroke-width="0.9"/>${spokes}<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r * 0.28)}" fill="#718096"/>`;
-}
-
-function sfpCage(x: number, y: number, w: number, h: number, fill = '#18212c'): string {
-  return (
-    `<rect data-fx="cage" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="1.4" fill="${fill}" stroke="#64748b" stroke-width="0.65"/>` +
-    `<rect x="${n(x + 3)}" y="${n(y + h * 0.35)}" width="${n(w - 6)}" height="${n(Math.max(2, h * 0.3))}" fill="#030712"/>`
-  );
-}
-
-function devicePorts(device: Device): { id: string; name: string }[] {
-  return (device.interfaces ?? []).map((i) => ({ id: i.id, name: i.name }));
-}
-
-/**
- * Ports for a server/storage skin. Uses the SAME reserved band as the generic art
- * (faceZones.ts) — two copies of this geometry is precisely how jacks ended up
- * drawn on top of vents and fans in the first place.
- */
-function serverPortLayout(device: Device, p: Rect) {
-  const z = serverFaceZones(p);
-  return portLayout(z.ports, devicePorts(device), {
-    gap: 3,
-    nameZone: 0,
-    rightInset: 0,
-    maxJack: 12,
-  });
 }
 
 function customPhotoParts(device: Device, p: Rect, href: string): string[] {
@@ -304,8 +225,8 @@ function customPhotoParts(device: Device, p: Rect, href: string): string[] {
   ];
 }
 
-function serverFrontSkin(device: Device, p: Rect, opts: { brandFill: string; accent: string; bezel: string }): string[] {
-  const out = base(device, p, { fill: 'url(#rkMetal)' });
+function serverFrontSkin(device: Device, p: Rect, opts: { accent: string; bezel: string }): string[] {
+  const out = base(device, p, { fill: '#222a33', roomLess: serverControlsRoom(p) });
   // All furniture derives from serverFaceZones so it cannot enter the port band.
   const z = serverFaceZones(p);
   const driveCols = z.tall ? 8 : 6;
@@ -313,23 +234,30 @@ function serverFrontSkin(device: Device, p: Rect, opts: { brandFill: string; acc
   const driveGap = 3;
   const bayH = Math.max(8, (z.drives.h - (driveRows - 1) * driveGap) / driveRows);
   const bayW = (z.drives.w - (driveCols - 1) * driveGap) / driveCols;
-  out.push(`<rect x="${n(z.drives.x - 4)}" y="${n(z.drives.y)}" width="${n(z.drives.w + 8)}" height="${n(z.drives.h)}" rx="3" fill="${opts.bezel}" stroke="#334155" stroke-width="0.8"/>`);
+  out.push(`<rect x="${n(z.drives.x - 3)}" y="${n(z.drives.y - 1.5)}" width="${n(z.drives.w + 6)}" height="${n(z.drives.h + 3)}" rx="1.5" fill="${opts.bezel}"/>`);
   for (let r = 0; r < driveRows; r++) {
     for (let c = 0; c < driveCols; c++) {
       const x = z.drives.x + c * (bayW + driveGap);
-      const y = z.drives.y + 2 + r * (bayH + driveGap);
-      out.push(`<rect data-fx="drive" x="${n(x)}" y="${n(y)}" width="${n(bayW)}" height="${n(bayH)}" rx="1.8" fill="#111923" stroke="#465466" stroke-width="0.65"/>`);
-      out.push(`<rect x="${n(x + 2)}" y="${n(y + 2)}" width="${n(Math.max(2, bayW * 0.17))}" height="${n(Math.max(2, bayH - 4))}" rx="1" fill="#2f3b49"/>`);
-      out.push(`<circle cx="${n(x + bayW - 3.4)}" cy="${n(y + bayH - 3.4)}" r="1.25" fill="url(#rkLedG)"/>`);
+      out.push(drivePart(x, z.drives.y + r * (bayH + driveGap), bayW, bayH));
     }
   }
-  for (const f of fanCircles(z.fans, z.tall ? 3 : 2)) out.push(fan(f.cx, f.cy, f.r));
-  if (z.vents) out.push(...vent(z.vents.x, z.vents.y, z.vents.w, z.vents.h, 14));
-  for (const j of serverPortLayout(device, p)) out.push(rj45(j.x, j.y, j.w, j.h));
-  out.push(`<rect x="${n(p.x + 8)}" y="${n(p.y + p.h - 12)}" width="34" height="8" rx="1.6" fill="url(#rkLCD)" stroke="${opts.accent}" stroke-width="0.65"/>`);
-  out.push(`<circle cx="${n(p.x + 52)}" cy="${n(p.y + p.h - 8)}" r="3.2" fill="#0f172a" stroke="${opts.accent}" stroke-width="0.75"/>`);
-  out.push(brandBadge(device, p, opts.brandFill, opts.accent));
+  for (const f of fanCircles(z.fans, z.tall ? 3 : 2)) out.push(fanPart(f.cx, f.cy, f.r));
+  if (z.vents) out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
+  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
+  out.push(...serverControls(p, opts.accent));
   return out;
+}
+
+/** Status display and power button: under the marking on tall gear, beside it on 1U. */
+const serverControlsRoom = (p: Rect) => (p.h < 44 ? 44 : 0);
+function serverControls(p: Rect, accent: string): string[] {
+  const tall = p.h >= 44;
+  const x = tall ? p.x + 9 : p.x + labelRoom('server', p) - 32;
+  const y = tall ? p.y + p.h - 14 : p.y + p.h / 2 - 4.5;
+  return [
+    lcdPart(x, y, 26, 9),
+    `<circle cx="${n(x + 34)}" cy="${n(y + 4.5)}" r="3.6" fill="#0a0e12"/><circle cx="${n(x + 34)}" cy="${n(y + 4.5)}" r="2.7" fill="#39434f" stroke="${accent}" stroke-width="0.8"/>`,
+  ];
 }
 
 function storageFrontSkin(device: Device, p: Rect): string[] {
@@ -348,81 +276,55 @@ function storageFrontSkin(device: Device, p: Rect): string[] {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x = areaX + c * (bayW + gap);
-      const y = p.y + 8 + r * (bayH + gap);
-      out.push(`<rect data-fx="drive" x="${n(x)}" y="${n(y)}" width="${n(bayW)}" height="${n(bayH)}" rx="1.5" fill="#1f2937" stroke="#4b5563" stroke-width="0.55"/>`);
-      out.push(`<path d="M ${n(x + 2)} ${n(y + bayH - 3)} h ${n(Math.max(2, bayW - 4))}" stroke="#64748b" stroke-width="0.7"/>`);
-      out.push(`<circle cx="${n(x + bayW - 3)}" cy="${n(y + 3)}" r="1.1" fill="url(#rkLedG)"/>`);
+      out.push(drivePart(x, p.y + 8 + r * (bayH + gap), bayW, bayH));
     }
   }
-  for (const j of serverPortLayout(device, p)) out.push(rj45(j.x, j.y, j.w, j.h));
-  out.push(brandBadge(device, p, '#101827', '#38bdf8'));
+  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
   return out;
 }
 
-function switchFrontSkin(device: Device, p: Rect, opts: { faceplate: string; brandFill: string; accent: string; uplinkColor: string }): string[] {
+function switchFrontSkin(device: Device, p: Rect, opts: { faceplate: string; accent: string }): string[] {
   const out = base(device, p, { fill: opts.faceplate, stroke: '#1f2937' });
   // Same reserved zones as the generic art (faceZones.ts), so the two paths cannot
   // drift and no jack can land under a vent slat or an SFP cage.
   const z = switchFaceZones(p);
-  const ports = portLayout(z.ports, devicePorts(device), {
-    groupEvery: 6,
-    groupGap: 6,
-    nameZone: 0,
-    rightInset: 0,
-  });
-  out.push(...vent(z.vents.x, z.vents.y, z.vents.w, z.vents.h, 8, '#263241'));
-  for (const j of ports) out.push(rj45(j.x, j.y, j.w, j.h));
+  out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
+  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
   const cages = z.cages!;
   for (let i = 0; i < 2; i++) {
-    out.push(sfpCage(cages.x, cages.y + cages.h / 2 - 10 + i * 11, cages.w, 9, opts.uplinkColor));
+    out.push(sfpPart(cages.x, cages.y + cages.h / 2 - 10.5 + i * 11, cages.w, 10));
   }
-  out.push(`<path d="M ${n(p.x + 7)} ${n(p.y + p.h - 3.2)} h ${n(Math.min(86, p.w * 0.22))}" stroke="${opts.accent}" stroke-width="2.2"/>`);
-  out.push(brandBadge(device, p, opts.brandFill, opts.accent));
+  out.push(`<path d="M ${n(p.x + 7)} ${n(p.y + p.h - 3.2)} h ${n(Math.min(86, p.w * 0.22))}" stroke="${opts.accent}" stroke-width="1.4"/>`);
   return out;
 }
 
-function applianceFrontSkin(device: Device, p: Rect, opts: { faceplate: string; brandFill: string; accent: string; darkText?: boolean }): string[] {
+function applianceFrontSkin(device: Device, p: Rect, opts: { faceplate: string; accent: string; darkText?: boolean }): string[] {
   const out = base(device, p, { fill: opts.faceplate, darkText: opts.darkText });
   // The old layout drew vents at `p.w - 80` while ports ran to `p.w - 10`, so the
   // right-hand jacks sat on the slats. Both now derive from the reserved zones.
   const z = applianceFaceZones(p);
-  const ports = portLayout(z.ports, devicePorts(device), {
-    rows: 1,
-    nameZone: 0,
-    rightInset: 0,
-    maxJack: 13,
-  });
-  for (const j of ports) out.push(rj45(j.x, j.y, j.w, j.h));
-  out.push(...vent(z.vents.x, z.vents.y, z.vents.w, z.vents.h, 7, opts.darkText ? '#94a3b8' : '#111827'));
-  out.push(`<rect x="${n(p.x + 8)}" y="${n(p.y + p.h - 7)}" width="24" height="3" rx="1" fill="${opts.accent}"/>`);
-  out.push(`<rect x="${n(p.x + 36)}" y="${n(p.y + p.h - 7)}" width="24" height="3" rx="1" fill="${opts.darkText ? '#2563eb' : '#38bdf8'}"/>`);
-  out.push(brandBadge(device, p, opts.brandFill, opts.accent, opts.darkText));
+  // Drawn from the hit-test layout itself: this skin also dresses firewalls, whose ports
+  // are laid out like a switch's, and computing our own put the jacks where clicks weren't.
+  for (const j of devicePortLayout(device, p)) out.push(jackPart(j.x, j.y, j.w, j.h));
+  out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
+  out.push(`<rect x="${n(p.x + 8)}" y="${n(p.y + p.h - 4.6)}" width="18" height="1.8" rx="0.9" fill="${opts.accent}"/>`);
   return out;
 }
 
 function patchPanelSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: 'url(#rkPatch)', darkText: true });
-  // ONE row banked in 6s (W2a) — and the SAME opts devicePortLayout uses, so the
-  // drawn ports sit exactly where the cable hit markers do. A 24-port panel is
-  // 1×24, never 2×12.
-  const ports = portLayout(p, devicePorts(device), {
-    ...PATCH_PORT_OPTS,
-    rows: patchPanelRows(devicePorts(device).length),
-  });
-  out.push(`<rect x="${n(p.x + 5)}" y="${n(p.y + 5)}" width="${n(p.w - 10)}" height="${n(p.h - 10)}" rx="2" fill="#dbe3ec" fill-opacity="0.34" stroke="#64748b" stroke-width="0.55"/>`);
+  const ports = devicePortLayout(device, p);
   ports.forEach((j, i) => {
-    out.push(`<rect x="${n(j.x)}" y="${n(j.y)}" width="${n(j.w)}" height="${n(j.h)}" rx="1" fill="#111827" stroke="#6b7280" stroke-width="0.65"/>`);
-    out.push(`<rect x="${n(j.x + j.w / 2 - j.w * 0.17)}" y="${n(j.y + j.h - 2)}" width="${n(j.w * 0.34)}" height="2" fill="#030712"/>`);
+    out.push(jackPart(j.x, j.y, j.w, j.h, true));
     // Top row numbered above, bottom row below — as real two-row panels are marked,
     // and so row 2's numbers don't print on row 1's jacks.
     if (j.w >= 12) {
       const rows = patchPanelRows(ports.length);
       const isBottom = rows > 1 && i % rows === rows - 1;
       const ty = isBottom ? j.y + j.h + 5 : j.y - 1;
-      out.push(`<text x="${n(j.x + j.w / 2)}" y="${n(ty)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="5" fill="#334155">${i + 1}</text>`);
+      out.push(`<text x="${n(j.x + j.w / 2)}" y="${n(ty)}" text-anchor="middle" font-family="Inter Variable,Inter,ui-sans-serif,Helvetica,Arial,sans-serif" font-size="4.6" font-weight="600" fill="#27323f">${i + 1}</text>`);
     }
   });
-  out.push(brandBadge(device, p, '#f8fafc', '#64748b', true));
   return out;
 }
 
@@ -446,20 +348,24 @@ function upsFrontSkin(device: Device, p: Rect): string[] {
   // let them clip the tail of the model name.
   const ventX = zu.battery.x;
   const ventW = Math.max(18, zu.outlets.x - 10 - ventX);
-  out.push(...vent(ventX, p.y + 8, ventW, Math.max(12, p.h - 16), 20, '#0b1118'));
-  for (const o of devicePortLayout(device, p)) out.push(outletGlyph(o.x, o.y, o.w, o.h));
+  out.push(ventPart(ventX, p.y + 8, ventW, Math.max(12, p.h - 16)));
+  for (const o of devicePortLayout(device, p)) out.push(outletPart(o.x, o.y, o.w, o.h));
   return out;
 }
 
+/** Where rear hardware may begin: past the printed name, which used to sit under the fans. */
+const rearStart = (device: Device, p: Rect) => p.x + labelRoom(panelKindFor(device.type), p) + 14;
+
 function serverRearSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: '#1b2430' });
+  const x0 = rearStart(device, p);
   const fanR = Math.min(p.h * 0.33, p.h >= 54 ? 13 : 10);
   const fanCount = p.h >= 54 ? 4 : 2;
-  for (let i = 0; i < fanCount; i++) out.push(fan(p.x + 62 + i * (fanR * 2 + 7), p.y + p.h / 2, fanR));
-  const ioX = p.x + 12;
+  for (let i = 0; i < fanCount; i++) out.push(fanPart(x0 + 50 + i * (fanR * 2 + 7), p.y + p.h / 2, fanR));
+  const ioX = x0;
   const ioY = p.y + Math.max(5, p.h * 0.18);
   out.push(`<rect x="${n(ioX)}" y="${n(ioY)}" width="36" height="${n(Math.max(15, p.h * 0.38))}" rx="2" fill="#08111a" stroke="#4b5563" stroke-width="0.75"/>`);
-  out.push(rj45(ioX + 5, ioY + 4, 11, 8));
+  out.push(jackPart(ioX + 5, ioY + 4, 11, 8));
   out.push(`<rect x="${n(ioX + 20)}" y="${n(ioY + 4)}" width="10" height="8" rx="1.2" fill="#020617" stroke="#64748b" stroke-width="0.6"/>`);
   const psuW = Math.min(54, p.w * 0.13);
   const psuH = Math.min(p.h - 8, p.h >= 54 ? 34 : 24);
@@ -469,18 +375,19 @@ function serverRearSkin(device: Device, p: Rect): string[] {
     out.push(`<rect x="${n(x)}" y="${n(psuY)}" width="${n(psuW)}" height="${n(psuH)}" rx="2" fill="#101821" stroke="#64748b" stroke-width="0.75"/>`);
     out.push(`<rect x="${n(x + psuW / 2 - 7)}" y="${n(psuY + psuH / 2 - 5)}" width="14" height="10" rx="1" fill="#030712" stroke="#64748b" stroke-width="0.55"/>`);
     out.push(`<circle cx="${n(x + 6)}" cy="${n(psuY + 5)}" r="1.5" fill="url(#rkLedG)"/>`);
-    out.push(...vent(x + 5, psuY + psuH - 8, psuW - 10, 4, 6));
+    out.push(ventPart(x + 5, psuY + psuH - 8, psuW - 10, 4));
   }
   return out;
 }
 
 function networkRearSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: '#232d39' });
+  const x0 = rearStart(device, p);
   const psuW = Math.min(58, p.w * 0.14);
   out.push(`<rect x="${n(p.x + p.w - psuW - 9)}" y="${n(p.y + 6)}" width="${n(psuW)}" height="${n(p.h - 12)}" rx="2" fill="#101821" stroke="#64748b" stroke-width="0.8"/>`);
   out.push(`<rect x="${n(p.x + p.w - psuW / 2 - 8)}" y="${n(p.y + p.h / 2 - 5)}" width="16" height="10" rx="1" fill="#030712" stroke="#64748b" stroke-width="0.55"/>`);
-  out.push(...vent(p.x + 70, p.y + Math.max(5, p.h * 0.22), Math.max(70, p.w * 0.34), Math.max(8, p.h * 0.5), 18));
-  out.push(fan(p.x + 43, p.y + p.h / 2, Math.min(9, p.h * 0.28)));
+  out.push(ventPart(x0 + 24, p.y + Math.max(5, p.h * 0.22), Math.max(70, p.w * 0.34), Math.max(8, p.h * 0.5)));
+  out.push(fanPart(x0 + 8, p.y + p.h / 2, Math.min(9, p.h * 0.28)));
   return out;
 }
 
@@ -488,8 +395,8 @@ function upsRearSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: '#161d25' });
   const cols = 6;
   const rows = p.h >= 54 ? 2 : 1;
-  const outletW = Math.min(18, (p.w - 110) / cols - 3);
-  const startX = p.x + 82;
+  const outletW = Math.min(18, (p.w - (rearStart(device, p) - p.x) - 84) / cols - 5);
+  const startX = rearStart(device, p);
   const startY = p.y + (p.h - rows * 14 - (rows - 1) * 4) / 2;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -499,6 +406,6 @@ function upsRearSkin(device: Device, p: Rect): string[] {
       out.push(`<path d="M ${n(x + outletW * 0.35)} ${n(y + 4)} v 6 M ${n(x + outletW * 0.65)} ${n(y + 4)} v 6" stroke="#94a3b8" stroke-width="0.75"/>`);
     }
   }
-  out.push(...vent(p.x + p.w - 72, p.y + 8, 52, Math.max(10, p.h - 16), 9));
+  out.push(ventPart(p.x + p.w - 72, p.y + 8, 52, Math.max(10, p.h - 16)));
   return out;
 }

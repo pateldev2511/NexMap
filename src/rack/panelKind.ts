@@ -4,7 +4,7 @@
  * both. Parametric: the actual jack/bay counts come from the device's interfaces, not
  * from per-model artwork.
  */
-import type { DeviceType } from '@/model/types';
+import type { Device, DeviceType } from '@/model/types';
 
 export type PanelKind =
   | 'switch' // jack rows + SFP cages
@@ -41,4 +41,13 @@ export function panelKindFor(type: DeviceType): PanelKind {
     default:
       return 'blank';
   }
+}
+
+/**
+ * Horizontal cable managers are stored as `generic` (there is no device type for them), so
+ * the name is all there is to go on: the preset's label, or the usual "cm-01".
+ */
+export function isCableManager(d: Pick<Device, 'type' | 'name' | 'model' | 'interfaces'>): boolean {
+  if (d.type !== 'generic' || d.interfaces?.length) return false;
+  return /\bcm[-_ ]?\d|\bcable[- ](mgr|manage)/i.test(`${d.name} ${d.model ?? ''}`);
 }

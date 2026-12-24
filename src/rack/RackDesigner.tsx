@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { createInterface, defaultDeviceName } from '@/model/schema';
 import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
@@ -8,8 +8,20 @@ import { RackCanvas, type RejectInfo, type RackGestureApi } from './RackCanvas';
 import { RackRow } from './RackRow';
 import { keyboardRouter } from '@/input/router';
 import { announce } from '@/ui/announce';
+import { NexIcon } from '@/ui/icons/NexIcon';
+import { getPanelOpen, setPanelOpen } from '@/lib/prefs';
+import { useMediaQuery } from '@/ui/useMediaQuery';
+import { playFx } from '@/fx/fx';
+import type { CablingHost } from './cablingHost';
+import { landing, moveLanding, type AimAt, type Landing } from './placing';
+import { followingPairs, usedPorts, type PortPair } from './portSnap';
 import { RACK_WHEEL_HINT_EVENT, RACK_WHEEL_HINT_TEXT } from './wheelHint';
 
+const loadRack3D = () => import('./Rack3D');
+const Rack3D = lazy(loadRack3D);
+
+/** How long the "cabled — keep going?" strip stays up. */
+const RUN_STRIP_MS = 9000;
 /** Rejected-drop flash duration — keep in sync with the CSS pulse. */
 const REJECT_FLASH_MS = 2400;
 /** One-time wheel-migration toast auto-dismiss. */
@@ -28,7 +40,7 @@ import {
 import { analyzeCabling } from './rackHealth';
 import { rackBudget, fleetBudget } from './rackBudget';
 import { powerFeedAnalysis } from './rackPower';
-import { slotOf, canFit, nearestFreeU, isFullDepth, orderRacks, type FitResult } from './rackModel';
+import { slotOf, canFit, nearestFreeU, isFullDepth, orderRacks, type FitResult, type Slot } from './rackModel';
 import { RACK_DEVICE_PRESETS, RACK_PRESET_GROUPS, type RackDevicePreset } from './rackDevicePresets';
 import { RACK_PRESETS, rackFieldsFromPreset, DEFAULT_RACK_PRESET } from './rackTypes';
 import { RackTemplatePicker } from './RackTemplatePicker';
@@ -161,9 +173,31 @@ export function RackDesigner() {
   const rack = racks.find((r) => r.id === rackId) ?? racks[0];
   // The side-by-side canvas (all racks, both faces) is the DEFAULT; clicking a rack drills
   // into the focused single-rack editor for port-level work.
-  const [view, setView] = useState<'focus' | 'row'>('row');
+  const [view, setView] = useState<'focus' | 'row' | '3d'>('row');
+  // Side panels. On a small screen they are drawers over the canvas: closed to start with,
+  // one at a time, and never overwriting the saved desktop choice.
+  const narrow = useMediaQuery('(max-width: 1000px)');
+  const [docked, setDocked] = useState(() => ({
+    library: getPanelOpen('rackLibrary', true),
+    details: getPanelOpen('rackDetails', true),
+  }));
+  const [drawer, setDrawer] = useState<'library' | 'details' | null>(null);
+  const panelOpen = (p: 'library' | 'details') => (narrow ? drawer === p : docked[p]);
+  const togglePanel = (p: 'library' | 'details') => {
+    if (narrow) return setDrawer((d) => (d === p ? null : p));
+    setPanelOpen(p === 'library' ? 'rackLibrary' : 'rackDetails', !docked[p]);
+    setDocked((d) => ({ ...d, [p]: !d[p] }));
+  };
+  /** The Cable tool: press anywhere on a device to pull a cable from its next free port. */
+  const [cableTool, setCableTool] = useState(false);
+  const [flash, setFlash] = useState<CablingHost['flash']>(null);
+  /** The cable just made, so the same run can be repeated or filled in one click. */
+  const [lastRun, setLastRun] = useState<{ pair: PortPair; color: string; note: string; rev: number; id?: string } | null>(null);
   const [showRear, setShowRear] = useState(true);
   const [armed, setArmed] = useState<RackDevicePreset | null>(null);
+  /** Preset being dragged out of the library (a drop target can't read it mid-drag). */
+  const [dragPreset, setDragPreset] = useState<RackDevicePreset | null>(null);
+  const placing = dragPreset ?? armed;
   const [connecting, setConnecting] = useState(false);
   const [connectingFrom, setConnectingFrom] = useState<CableSeedEnd | undefined>();
   const [newType, setNewType] = useState<string>(DEFAULT_RACK_PRESET.id);
@@ -208,7 +242,6 @@ export function RackDesigner() {
     [rev, rack?.id],
   );
   const budget = useMemo(() => (rack ? rackBudget(rack, devices) : null), [rack, devices]);
-  const usedU = budget?.usedU ?? 0;
   // Cross-rack device search → ids to highlight in the row view. Deep match: name, type,
   // vendor, model, role, owner, asset tag, serial, status, mgmt IP, VLAN (rackSearch.ts).
   const searchHits = useMemo(() => {
@@ -288,11 +321,25 @@ export function RackDesigner() {
         setSelCable(null);
         return true;
       }
+      if (cableTool) {
+        setCableTool(false);
+        return true;
+      }
       if (s().selection.size > 0) {
         s().select([]);
         return true;
       }
       return false;
+    }
+    if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      toggleCableTool();
+      return true;
+    }
+    if (selCable && !selectedId && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      unplugCable(selCable);
+      return true;
     }
     if (!selectedId) return false;
     if (e.key === 'ArrowUp') {
@@ -339,10 +386,81 @@ export function RackDesigner() {
     return () => window.removeEventListener(RACK_WHEEL_HINT_EVENT, onHint);
   }, []);
 
+  // Fetch the 3D chunk while idle: opening it is instant, and the service worker has it
+  // cached for offline use even if it was never opened online.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 2500));
+    idle(() => void loadRack3D().catch(() => undefined));
+  }, []);
+
+  useEffect(() => {
+    if (!lastRun) return;
+    const t = window.setTimeout(() => setLastRun(null), RUN_STRIP_MS);
+    return () => window.clearTimeout(t);
+  }, [lastRun]);
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(null), 900); // don't replay on a view switch
+    return () => window.clearTimeout(t);
+  }, [flash]);
+
+  // One on from the LAST cable's colour (not the count: after filling 48 ports the count
+  // lands on the same colour again, and two bundles become one blur).
+  const lastColor = cables[cables.length - 1]?.color;
+  const aimAt = useMemo<AimAt | null>(
+    () =>
+      placing &&
+      ((id, face, u) => {
+        const target = racks.find((r) => r.id === id);
+        return target ? landing(placing, target, devices, face, u) : null;
+      }),
+    [placing, racks, devices],
+  );
+
+  const aimMove = useCallback(
+    (id: string, toRack: string, face: 'front' | 'rear', u: number) => {
+      const d = devices.find((x) => x.id === id);
+      const target = racks.find((r) => r.id === toRack);
+      return d && target ? moveLanding(d, target, devices, face, u) : null;
+    },
+    [racks, devices],
+  );
+
+  const colorOfNext =
+    CABLE_COLORS[(CABLE_COLORS.findIndex((c) => c === lastColor) + 1) % CABLE_COLORS.length]!;
+  const cablingHost = useMemo<CablingHost>(
+    () => ({
+      tool: cableTool,
+      nextColor: colorOfNext,
+      flash,
+      connect: (a, b) => cablingApi.current.connect(a, b),
+      move: (id, end, to) => cablingApi.current.move(id, end, to),
+      unplug: (id) => cablingApi.current.unplug(id),
+      reject: (reason) => cablingApi.current.reject(reason),
+    }),
+    [cableTool, colorOfNext, flash],
+  );
+  const cablingApi = useRef({
+    connect: connectPorts,
+    move: movePlug,
+    unplug: unplugCable,
+    reject: rejectCable,
+  });
+  cablingApi.current = { connect: connectPorts, move: movePlug, unplug: unplugCable, reject: rejectCable };
+
+  // Only while it is still the latest edit — otherwise its Undo would undo something else.
+  const run = lastRun?.rev === rev ? lastRun : null;
+  // How much further the last run could go, recomputed as ports fill up.
+  const nextPairs = useMemo(() => {
+    const a = devices.find((d) => d.id === lastRun?.pair.a.deviceId);
+    const b = devices.find((d) => d.id === lastRun?.pair.b.deviceId);
+    return lastRun && a && b ? followingPairs(a, b, lastRun.pair, usedPorts(cables)) : [];
+  }, [lastRun, devices, cables]);
+
   // ── No racks yet: warm empty state ─────────────────────────────────────────
   if (!rack) {
     return (
-      <div className={styles.root} style={{ gridTemplateColumns: '1fr' }}>
+      <div className={`${styles.root} ${styles.noLibrary} ${styles.noDetails}`}>
         <div className={styles.toolbar}>
           <span className={styles.title}>Rack designer</span>
         </div>
@@ -395,7 +513,6 @@ export function RackDesigner() {
       bay: useBay,
       depth,
     } as const;
-    lastPresetRef.current = preset;
     const occ = devices.filter((d) => d.rackId === rack.id);
     // Pre-check BEFORE creating anything — never leave an orphan device on rejection.
     const fit = canFit(rack, occ, slot);
@@ -407,31 +524,66 @@ export function RackDesigner() {
         pulseU: nearestFreeU(rack, occ, span, slot.ru, side, useBay, depth),
       });
       announce(`Placement rejected: ${rejectReason(fit)}`);
+      playFx('reject');
       window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
       return;
     }
     setReject(null);
-    // Create the device, give it a DISTINGUISHABLE auto-numbered name (so the cable
+    mountPreset(preset, rack.id, slot);
+  }
+
+  /** Create + mount a preset in one undo. The slot has already been checked or snapped. */
+  function mountPreset(preset: RackDevicePreset, rackId: string, slot: Slot) {
+    // Give it a DISTINGUISHABLE auto-numbered name (so the cable
     // schedule reads "sw-01:Gi1/0/1", not five identical "Switch" rows), auto-populate
-    // ports, all in one undoable edit, then place it.
-    const base = defaultDeviceName(preset.type);
+    // ports.
+    // `generic` covers several very different presets, so its name must say which.
+    const base = preset.type === 'generic' ? preset.label : defaultDeviceName(preset.type);
     const used = new Set(devices.map((d) => d.name));
     let n = devices.filter((d) => d.name === base || d.name.startsWith(`${base} `)).length + 1;
     while (used.has(`${base} ${n}`)) n++;
     const name = `${base} ${n}`;
-    const id = s().addDeviceAt(preset.type, -9999, -9999);
     const ifaces = preset.ports > 0
       ? Array.from({ length: preset.ports }, (_, i) =>
           createInterface(preset.portName(i), isPowerDevice(preset.type) ? { kind: DEFAULT_OUTLET_MEDIA } : {}),
         )
       : [];
-    s().updateDevice(
-      id,
-      { name: base, interfaces: [], watts: undefined, weightKg: undefined },
+    const id = s().mountNewDevice(
+      preset.type,
       { name, interfaces: ifaces, watts: preset.watts || undefined, weightKg: preset.weightKg || undefined },
+      rackId,
+      slot,
     );
-    s().placeInRack(id, rack.id, slot);
+    if (!id) return;
+    lastPresetRef.current = preset;
+    setRackId(rackId);
+    setSideState(slot.side);
     s().select([id]);
+    playFx('place');
+  }
+
+  /** Gear dragged to a new slot in 3D. Its cables stay plugged in. */
+  function moveLanded(id: string, l: Landing) {
+    const d = devices.find((x) => x.id === id);
+    if (d && d.rackId === l.rackId && d.ru === l.slot.ru && slotOf(d).side === l.slot.side) return;
+    if (!l.ok || !s().placeInRack(id, l.rackId, l.slot).ok) {
+      rejectCable(l.ok ? 'That slot was just taken' : l.label);
+      return;
+    }
+    setRackId(l.rackId);
+    setSideState(l.slot.side);
+    playFx('place');
+  }
+
+  /** A drop from the row or 3D view, onto the slot its ghost was showing. */
+  function placeLanding(l: Landing) {
+    if (!placing) return;
+    if (l.ok) {
+      mountPreset(placing, l.rackId, l.slot);
+      setArmed(null);
+    } else {
+      rejectCable(l.label);
+    }
   }
 
   /** Click-to-place: drop the currently armed preset at U, then disarm. */
@@ -466,7 +618,10 @@ export function RackDesigner() {
         pulseU: nearestFreeU(rack, others, slot.ruSpan, ru, slot.side, slot.bay, slot.depth),
       });
       announce(`Move rejected: ${rejectReason(fit)}`);
+      playFx('reject');
       window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
+    } else if (ru !== slot.ru) {
+      playFx('place');
     }
   }
 
@@ -481,6 +636,7 @@ export function RackDesigner() {
     if (!selected) return;
     s().select([selected.id]);
     s().deleteSelection();
+    playFx('remove');
   }
   function renameSelected(name: string) {
     if (!selected) return;
@@ -526,6 +682,7 @@ export function RackDesigner() {
 
   /** Canvas device click: plain = focus one; shift/cmd/ctrl = toggle into a multi-selection. */
   function selectDevice(id: string | null, additive?: boolean) {
+    setSelCable(null);
     if (!id) {
       s().select([]);
       return;
@@ -557,6 +714,7 @@ export function RackDesigner() {
     else setConnectingFrom(undefined);
     setInspectorTab('cabling');
     setConnecting(true);
+    setDrawer(null);
   }
 
   function focusFirstMissingAsset() {
@@ -635,23 +793,120 @@ export function RackDesigner() {
     }
   }
 
-  /** Move a rack one slot left/right in the row by swapping `order` with its neighbor. */
-  /**
-   * Connect two physical ports. ONE implementation shared by the focused editor and
-   * the unified row canvas (W6b) — duplicating it would let the two views drift on
-   * colour cycling, length estimation, or what gets selected afterwards.
-   */
-  function connectPorts(a: RackCableEnd, b: RackCableEnd) {
-    // Cycle the default palette so consecutive drag-cables aren't all one color.
-    const color = CABLE_COLORS[cables.length % CABLE_COLORS.length]!;
-    const aDevice = devices.find((d) => d.id === a.deviceId);
-    const bDevice = devices.find((d) => d.id === b.deviceId);
-    const lengthFt =
-      aDevice && bDevice ? estimateCableLengthFt(aDevice, bDevice, racks) ?? undefined : undefined;
-    const id = s().connectRackCable(a, b, color, undefined, lengthFt);
-    if (id) setSelCable(id);
+  /** Select a cable. It and a device are never selected together, so Delete is unambiguous. */
+  function selectCable(id: string | null) {
+    setSelCable(id);
+    if (id) s().select([]);
   }
 
+  function toggleCableTool() {
+    setCableTool((on) => !on);
+    setArmed(null);
+    playFx('toggle');
+  }
+
+  function lengthBetween(a: RackCableEnd, b: RackCableEnd): number | undefined {
+    const da = devices.find((d) => d.id === a.deviceId);
+    const db = devices.find((d) => d.id === b.deviceId);
+    return da && db ? estimateCableLengthFt(da, db, racks) ?? undefined : undefined;
+  }
+
+  function portLabel(end: RackCableEnd): string {
+    const d = devices.find((x) => x.id === end.deviceId);
+    return `${d?.name ?? '?'} ${d?.interfaces?.find((i) => i.id === end.ifaceId)?.name ?? ''}`.trim();
+  }
+
+  /** Celebrate + offer to continue. Shared by a new cable, a repeat, and a fill. */
+  function landed(ids: string[], pair: PortPair, color: string, note: string) {
+    setFlash({ ids, tick: performance.now() });
+    setLastRun({ pair, color, note, rev: s().rev, id: ids.length === 1 ? ids[0] : undefined });
+    announce(note);
+    playFx('plug');
+  }
+
+  /**
+   * Connect two physical ports. ONE implementation shared by every cabling surface
+   * (single rack, row, 3D) — duplicating it would let the views drift on colour cycling,
+   * length estimation, or what gets selected afterwards.
+   */
+  function connectPorts(a: RackCableEnd, b: RackCableEnd): boolean {
+    const color = colorOfNext;
+    const lengthFt = lengthBetween(a, b);
+    const id = s().connectRackCable(a, b, color, undefined, lengthFt);
+    if (!id) {
+      rejectCable('Those two ports can’t be connected');
+      return false;
+    }
+    // Leave nothing selected: the edit bar would open right over the next ports to be
+    // cabled. The strip offers Edit instead.
+    setSelCable(null);
+    s().select([]);
+    landed(
+      [id],
+      { a, b },
+      color,
+      `${portLabel(a)} → ${portLabel(b)}${lengthFt ? ` · ${lengthFt} ft` : ''}`,
+    );
+    return true;
+  }
+
+  function movePlug(id: string, end: 'a' | 'b', to: RackCableEnd): boolean {
+    const c = cables.find((x) => x.id === id);
+    if (!c) return false;
+    const fixed = end === 'a' ? c.bEnd : c.aEnd;
+    if (!s().moveRackCableEnd(id, end, to, lengthBetween(fixed, to))) {
+      rejectCable('That port can’t take this cable');
+      return false;
+    }
+    setSelCable(null);
+    setLastRun(null);
+    setFlash({ ids: [id], tick: performance.now() });
+    announce(`Moved to ${portLabel(to)}`);
+    playFx('plug');
+    return true;
+  }
+
+  function unplugCable(id: string) {
+    s().disconnectRackCable(id);
+    setSelCable(null);
+    setLastRun(null);
+    announce('Cable unplugged. Undo brings it back.');
+    playFx('remove');
+  }
+
+  function rejectCable(reason: string) {
+    setRowReject(reason);
+    announce(reason);
+    playFx('reject');
+    window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
+  }
+
+  /** Repeat the last run on the next `count` port pairs, as one undo. */
+  function continueRun(count: number) {
+    if (!lastRun) return;
+    const pairs = nextPairs.slice(0, count);
+    const before = new Set(cables.map((c) => c.id));
+    const made = s().connectRackCables(
+      pairs.map((p) => ({
+        aEnd: p.a,
+        bEnd: p.b,
+        color: lastRun.color, // one bundle, one colour
+        lengthFt: lengthBetween(p.a, p.b),
+      })),
+    );
+    if (!made) return;
+    const ids = s().rackCablesAll().map((c) => c.id).filter((id) => !before.has(id));
+    const last = pairs[pairs.length - 1]!;
+    selectCable(null);
+    landed(
+      ids,
+      last,
+      lastRun.color,
+      made === 1 ? `${portLabel(last.a)} → ${portLabel(last.b)}` : `${made} cables run`,
+    );
+  }
+
+  /** Move a rack one slot left/right in the row by swapping `order` with its neighbor. */
   function reorderRack(id: string, dir: -1 | 1) {
     const i = racks.findIndex((r) => r.id === id);
     const j = i + dir;
@@ -670,15 +925,17 @@ export function RackDesigner() {
   function moveDeviceToRack(deviceId: string, targetRackId: string, follow = true, preferredU?: number): boolean {
     const d = devices.find((x) => x.id === deviceId);
     const target = racks.find((r) => r.id === targetRackId);
-    if (!d || !target || d.rackId === targetRackId) return false;
+    // Within its own rack only a pointed-at U means anything.
+    if (!d || !target || (d.rackId === targetRackId && preferredU == null)) return false;
     const sl = slotOf(d);
     const occ = devices.filter((x) => x.rackId === targetRackId);
     // A pointer drag (row view) says WHERE the user pointed; the panel's
     // "Move to rack" control has no cursor, so it keeps the device's old U.
     const wanted = Math.max(1, Math.min(preferredU ?? sl.ru, target.ruHeight - sl.ruSpan + 1));
-    const u = nearestFreeU(target, occ, sl.ruSpan, wanted, sl.side, sl.bay, sl.depth, undefined, sl.mount);
+    const u = nearestFreeU(target, occ, sl.ruSpan, wanted, sl.side, sl.bay, sl.depth, deviceId, sl.mount);
     const showReject = (reason: string) => {
       announce(`Move rejected: ${reason}`);
+      playFx('reject');
       setReject({ u: wanted, span: sl.ruSpan, reason, pulseU: null });
       setRowReject(reason);
       window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
@@ -690,6 +947,7 @@ export function RackDesigner() {
     if (follow) setRackId(targetRackId);
     setSideState(sl.side);
     s().select([deviceId]);
+    playFx('place');
     return true;
   }
 
@@ -706,14 +964,14 @@ export function RackDesigner() {
       .objectsAll()
       .filter((o): o is TextObject => o.kind === 'text' && !!o.rackScope);
     const rackSvg =
-      view === 'row'
+      view !== 'focus'
         ? buildRackRowFacesSvg(racks, devices, cables, { showRear, background, callouts: allCallouts })
         : buildRackSvg(rack!, devices, cables, { background, side, callouts: allCallouts });
     if (mode === 'diagram') return rackSvg;
-    const tableSvg = buildConnectionsTableSvg(cableScheduleRows(devices, cables), { background, title: 'Connections' });
+    const tableSvg = buildConnectionsTableSvg(cableScheduleRows(devices, cables), { title: 'Connections' });
     return composeExport(rackSvg, tableSvg, mode, background);
   }
-  const exportName = () => (view === 'row' ? 'all-racks' : rack?.name ?? 'rack');
+  const exportName = () => (view !== 'focus' ? 'all-racks' : rack?.name ?? 'rack');
 
   function exportPng(mode: ExportMode = exportMode) {
     if (!rack) return;
@@ -742,8 +1000,31 @@ export function RackDesigner() {
     downloadBlob(new Blob([bomCsv(devices)], { type: 'text/csv' }), `${exportName()}-bom.csv`);
   }
 
+  const cableActions = (() => {
+  const c = selCable ? cables.find((x) => x.id === selCable) : null;
+  if (!c) return undefined;
+  return {
+    setColor: (color: string) =>
+      s().updateRackCable(c.id, { color: c.color }, { color }),
+    setLabel: (label: string) =>
+      s().updateRackCable(c.id, { label: c.label }, { label: label || undefined }),
+    setLength: (lengthFt: number | null) =>
+      s().updateRackCable(
+        c.id,
+        { lengthFt: c.lengthFt },
+        { lengthFt: lengthFt ?? undefined },
+      ),
+    remove: () => {
+      unplugCable(c.id);
+    },
+    colors: [...CABLE_COLORS],
+  };
+})();
+
   return (
-    <div className={styles.root}>
+    <div
+      className={`${styles.root} ${panelOpen('library') ? '' : styles.noLibrary} ${panelOpen('details') ? '' : styles.noDetails}`}
+    >
       {wheelHint && (
         <div
           aria-hidden="true" /* announced via the shared live region instead */
@@ -785,22 +1066,22 @@ export function RackDesigner() {
       <div className={styles.toolbar}>
         <div className={styles.brandBlock}>
           <span className={styles.title}>Rack designer</span>
-          <span>{view === 'row' ? `${racks.length} rack${racks.length === 1 ? '' : 's'} · row view` : `${rack.name} · ${side}`}</span>
+          <span>{view === 'focus' ? `${rack.name} · ${side}` : `${racks.length} rack${racks.length === 1 ? '' : 's'}`}</span>
         </div>
-        <div className={styles.breadcrumb} aria-label="Workspace path">
-          <button onClick={() => setView('row')}>Row</button>
-          <span>›</span>
-          <button onClick={() => setView('focus')}>{rack.name}</button>
-          <span>›</span>
-          <button onClick={() => setSide(side === 'front' ? 'rear' : 'front')}>{side}</button>
-          {(selected || selCable) && <span>›</span>}
-          {selected && <button onClick={() => setInspectorTab('placement')}>{selected.name}</button>}
-          {!selected && selCable && <button onClick={() => setInspectorTab('cabling')}>Cable</button>}
+        <div className={styles.commandGroup} aria-label="Panels">
+          {([['library', 'Gear', 'library'], ['details', 'Details', 'inspector']] as const).map(([p, label, icon]) => (
+            <button
+              key={p}
+              className={`${styles.btn} ${styles.toolBtn} ${panelOpen(p) ? styles.panelOn : ''}`}
+              aria-pressed={panelOpen(p)}
+              title={`${panelOpen(p) ? 'Hide' : 'Show'} the ${p === 'library' ? 'gear library' : 'details panel'}`}
+              onClick={() => togglePanel(p)}
+            >
+              <NexIcon name={icon} size={15} />{label}
+            </button>
+          ))}
         </div>
         <div className={styles.commandGroup} aria-label="Rack commands">
-          {view === 'focus' && (
-            <button className={styles.btn} title="Back to the all-racks canvas" onClick={() => setView('row')}>All racks</button>
-          )}
           <button className={styles.btn} onClick={createRack}>+ Rack</button>
           <button className={`${styles.btn} ${showTemplates ? styles.primary : ''}`} title="Insert a pre-made rack template" onClick={() => setShowTemplates((v) => !v)}>Templates</button>
           <button className={styles.btn} title="Duplicate the focused rack with its gear + cabling" onClick={cloneCurrentRack}>Clone</button>
@@ -809,8 +1090,19 @@ export function RackDesigner() {
           <div className={styles.seg} title="Workspace view">
             <button className={view === 'row' ? styles.on : ''} onClick={() => setView('row')}>Row view</button>
             <button className={view === 'focus' ? styles.on : ''} onClick={() => setView('focus')}>Single rack</button>
+            <button className={view === '3d' ? styles.on : ''} onClick={() => setView('3d')}>
+              <NexIcon name="iso" size={14} />3D
+            </button>
           </div>
-          {view === 'row' ? (
+          <button
+            className={`${styles.btn} ${styles.toolBtn} ${cableTool ? styles.primary : ''}`}
+            aria-pressed={cableTool}
+            title="Cable tool (C): click or drag from one device to another, at any zoom. It finds the free ports."
+            onClick={toggleCableTool}
+          >
+            <NexIcon name="plug" size={15} />Cable
+          </button>
+          {view === '3d' ? null : view === 'row' ? (
             <>
               <button className={`${styles.btn} ${!showRear ? styles.primary : ''}`} title="Show or hide the rear face of every rack" onClick={() => setShowRear((v) => !v)}>
                 {showRear ? 'Hide rear' : 'Show rear'}
@@ -877,16 +1169,13 @@ export function RackDesigner() {
             </>
           )}
         </div>
-        <span className={styles.commandMetric} title="Used / total U (and power/weight if capped)">
-          <b>{usedU}</b>/{rack.ruHeight}U{budget && budget.maxWatts != null ? ` · ${budget.watts}/${budget.maxWatts}W` : ''}
-          {budget && (budget.overWatts || budget.overWeight) ? ' ⚠' : ''}
-        </span>
         <div className={styles.spacer} />
         <div className={styles.commandGroup} aria-label="Export controls">
           <button className={`${styles.btn} ${styles.primary}`} title="Open export presets" onClick={() => setExportOpen(true)}>Export handoff</button>
         </div>
       </div>
 
+      {narrow && drawer && <div className={styles.scrim} onPointerDown={() => setDrawer(null)} />}
       {/* library */}
       <div className={styles.lib}>
         <div className={styles.panelTabs} aria-label="Rack library sections">
@@ -919,10 +1208,15 @@ export function RackDesigner() {
                   e.dataTransfer.setData('text/rack-preset', p.key);
                   e.dataTransfer.effectAllowed = 'copy';
                   setReject(null);
+                  setDragPreset(p);
+                  if (narrow) window.setTimeout(() => setDrawer(null)); // after the drag has begun
                 }}
+                onDragEnd={() => setDragPreset(null)}
                 onClick={() => {
                   setReject(null);
+                  setCableTool(false);
                   setArmed(armed?.key === p.key ? null : p);
+                  if (narrow) setDrawer(null); // get out of the way of the rack it's for
                 }}
                 aria-pressed={armed?.key === p.key}
                 title={`Click to arm, or drag onto a slot — ${p.label}`}
@@ -949,7 +1243,7 @@ export function RackDesigner() {
       </div>
 
       {/* canvas */}
-      <div className={`${styles.stage} ${armed && view === 'focus' ? styles.placing : ''}`} style={view === 'row' ? { flexDirection: 'column', alignItems: 'stretch' } : undefined}>
+      <div className={`${styles.stage} ${armed && view === 'focus' ? styles.placing : ''}`} >
         {showTemplates && (
           <div className={styles.templateOverlay} onClick={() => setShowTemplates(false)}>
             <div onClick={(e) => e.stopPropagation()}>
@@ -957,12 +1251,13 @@ export function RackDesigner() {
             </div>
           </div>
         )}
+        <div className={styles.stageBar}>
         <div className={styles.workflowRail} aria-label="Next actions">
           <button
+            title={armed ? `Mount ${armed.label}` : `${budget?.freeU ?? 0}U free in ${rack.name}`}
             className={`${styles.workflowAction} ${armed ? styles.workflowHot : ''}`}
             onClick={() => {
               if (armed && bestArmedU != null) {
-                setView('focus');
                 placePreset(armed, bestArmedU);
                 setArmed(null);
               } else {
@@ -974,12 +1269,13 @@ export function RackDesigner() {
             <b>{armed && bestArmedU != null ? `Place at U${bestArmedU}` : 'Place gear'}</b>
             <span>{armed ? `${armed.label}${bestArmedU == null ? ' needs a free slot' : ''}` : `${budget?.freeU ?? 0}U free in ${rack.name}`}</span>
           </button>
-          <button className={styles.workflowAction} onClick={openConnectFromSelected}>
+          <button className={styles.workflowAction} onClick={openConnectFromSelected} title="Cable two ports from a list">
             <b>Cable ports</b>
             <span>{selected ? `Start from ${selected.name}` : `${cables.length} cable${cables.length === 1 ? '' : 's'} in schedule`}</span>
           </button>
           <button
             className={`${styles.workflowAction} ${insights.some((i) => i.action === 'balance-power') ? styles.workflowWarn : ''}`}
+            title={insights.find((i) => i.action === 'balance-power')?.title ?? 'Review feed balance'}
             onClick={() => {
               const power = insights.find((i) => i.action === 'balance-power');
               if (power) handleInsight(power);
@@ -991,31 +1287,42 @@ export function RackDesigner() {
           </button>
           <button
             className={`${styles.workflowAction} ${inventory.missing > 0 ? styles.workflowWarn : ''}`}
+            title={`Inventory ${inventory.pct}% complete, ${inventory.missing} missing fields`}
             onClick={focusFirstMissingAsset}
           >
             <b>Add asset tags</b>
             <span>{inventory.pct}% complete · {inventory.missing} missing fields</span>
           </button>
-          <button className={styles.workflowAction} onClick={() => setExportOpen(true)}>
-            <b>Export handoff</b>
-            <span>{view === 'row' ? 'Install packet for row' : `${rack.name} elevation`}</span>
-          </button>
+        </div>
+          {view === 'focus' ? (
+            <div className={styles.rackMiniStats}>
+              {health && (
+                <span
+                  className={`${styles.healthChip} ${styles[`health_${health.band}`]}`}
+                  title={health.biggestRisk}
+                  aria-live="polite"
+                  aria-label={`Rack health ${health.score} of 100. ${health.biggestRisk}`}
+                >
+                  <i className={styles.healthDot} aria-hidden="true" />
+                  <b>{health.score}</b>/100
+                </span>
+              )}
+              <span><b>{budget?.freeU ?? 0}</b>U free</span>
+              <span><b>{((budget?.watts ?? 0) / 1000).toFixed(2)}</b> kW</span>
+            </div>
+          ) : view === 'row' ? (
+            <input
+              className={styles.workspaceSearch}
+              placeholder="Find any device…"
+              title="Name, model, owner, asset tag, serial or VLAN"
+              value={deviceSearch}
+              onChange={(e) => setDeviceSearch(e.target.value)}
+              aria-label="Search devices across racks by name, model, owner, asset tag, serial, or VLAN"
+            />
+          ) : null}
         </div>
         {view === 'row' ? (
           <>
-            <div className={styles.workspaceHead}>
-              <div>
-                <h2>Rack row operations</h2>
-                <p>Drag devices between cabinets, scan capacity, and drill into any rack for port-level work.</p>
-              </div>
-              <input
-                className={styles.workspaceSearch}
-                placeholder="Find by name, model, owner, asset tag, serial, VLAN…"
-                value={deviceSearch}
-                onChange={(e) => setDeviceSearch(e.target.value)}
-                aria-label="Search devices across racks by name, model, owner, asset tag, serial, or VLAN"
-              />
-            </div>
             {(() => {
               const f = fleetBudget(racks, devices);
               const pct = f.totalU > 0 ? Math.round((f.usedU / f.totalU) * 100) : 0;
@@ -1034,7 +1341,6 @@ export function RackDesigner() {
                 </div>
               );
             })()}
-            {rowReject && <div className={styles.rowReject} role="status">{rowReject}</div>}
             {colorBy !== 'gear' && (() => {
               const legend = colorByLegend(devices, colorBy);
               if (legend.length === 0) return null;
@@ -1066,39 +1372,36 @@ export function RackDesigner() {
                 else s().select([]);
               }}
               onReorder={reorderRack}
-              onConnectPorts={connectPorts}
+              cabling={cablingHost}
+              aimAt={aimAt}
+              onPlace={placeLanding}
+              selectedCableId={selCable}
+              onSelectCable={selectCable}
+              cableActions={cableActions}
               onMoveDeviceToRack={(deviceId, targetRackId, wantedU) => moveDeviceToRack(deviceId, targetRackId, false, wantedU)}
               gestureApi={rackGestureApi}
             />
           </>
+        ) : view === '3d' ? (
+          <Suspense fallback={<div className={styles.room3d}><p className={styles.hint}>Setting up the room…</p></div>}>
+            <Rack3D
+              racks={racks}
+              devices={devices}
+              cables={cables}
+              selectedId={selectedId}
+              selectedCableId={selCable}
+              host={cablingHost}
+              aimMove={aimMove}
+              onMove={moveLanded}
+              aimAt={aimAt}
+              onPlace={placeLanding}
+              onSelect={(id) => (id ? selectDevice(id) : s().select([]))}
+              onSelectCable={selectCable}
+              gestureApi={rackGestureApi}
+            />
+          </Suspense>
         ) : (
           <>
-            <div className={styles.workspaceHead}>
-              <div>
-                <h2>{rack.name} · {rack.ruHeight}U · {side}</h2>
-                <p>
-                  {armed
-                    ? `Place ${armed.label}: click a U slot or drag from the library.`
-                    : 'Select gear to manage placement, hardware, power, cabling, and asset fields.'}
-                </p>
-              </div>
-              <div className={styles.rackMiniStats}>
-                {health && (
-                  <span
-                    className={`${styles.healthChip} ${styles[`health_${health.band}`]}`}
-                    title={health.biggestRisk}
-                    aria-live="polite"
-                    aria-label={`Rack health ${health.score} of 100. ${health.biggestRisk}`}
-                  >
-                    <i className={styles.healthDot} aria-hidden="true" />
-                    <b>{health.score}</b>/100
-                  </span>
-                )}
-                <span><b>{usedU}</b> used</span>
-                <span><b>{budget?.freeU ?? 0}</b> free</span>
-                <span><b>{((budget?.watts ?? 0) / 1000).toFixed(2)}</b> kW</span>
-              </div>
-            </div>
             <div className={styles.focusCanvasWrap}>
               <RackCanvas
                 callouts={rackCallouts}
@@ -1124,27 +1427,7 @@ export function RackDesigner() {
                       }
                     : undefined
                 }
-                cableActions={(() => {
-                  const c = selCable ? cables.find((x) => x.id === selCable) : null;
-                  if (!c) return undefined;
-                  return {
-                    setColor: (color: string) =>
-                      s().updateRackCable(c.id, { color: c.color }, { color }),
-                    setLabel: (label: string) =>
-                      s().updateRackCable(c.id, { label: c.label }, { label: label || undefined }),
-                    setLength: (lengthFt: number | null) =>
-                      s().updateRackCable(
-                        c.id,
-                        { lengthFt: c.lengthFt },
-                        { lengthFt: lengthFt ?? undefined },
-                      ),
-                    remove: () => {
-                      s().disconnectRackCable(c.id);
-                      setSelCable(null);
-                    },
-                    colors: [...CABLE_COLORS],
-                  };
-                })()}
+                cableActions={cableActions}
                 rack={rack}
                 devices={devices}
                 cables={cables}
@@ -1158,12 +1441,59 @@ export function RackDesigner() {
                 onDropPreset={dropPreset}
                 onSelect={selectDevice}
                 onMarquee={(ids, additive) => s().select(ids, additive)}
-                onConnectPorts={connectPorts}
-                onSelectCable={setSelCable}
+                cabling={cablingHost}
+                onSelectCable={selectCable}
                 onMoveTo={moveTo}
               />
             </div>
           </>
+        )}
+        {(rowReject || run || cableTool || (armed && view !== 'focus')) && (
+          <div className={styles.strip} data-canvas-chrome>
+            {rowReject ? (
+              <span className={styles.stripBad} role="status">{rowReject}</span>
+            ) : armed && view !== 'focus' ? (
+              <>
+                <NexIcon name="rack" size={15} />
+                <span className={styles.stripText}>Click a rack to mount the {armed.label}.</span>
+                {bestArmedU != null && (
+                  <button className={`${styles.stripBtn} ${styles.stripGo}`} onClick={() => { placePreset(armed, bestArmedU); setArmed(null); }}>
+                    Pick for me · U{bestArmedU}
+                  </button>
+                )}
+                <button className={styles.stripBtn} onClick={() => setArmed(null)}>Cancel</button>
+              </>
+            ) : run ? (
+              <>
+                <i className={styles.stripDot} style={{ background: run.color }} />
+                <span className={styles.stripText}>{run.note}</span>
+                {nextPairs.length > 0 && (
+                  <button className={styles.stripBtn} onClick={() => continueRun(1)} title={`${portLabel(nextPairs[0]!.a)} → ${portLabel(nextPairs[0]!.b)}`}>
+                    Next pair
+                  </button>
+                )}
+                {nextPairs.length > 1 && (
+                  <button className={`${styles.stripBtn} ${styles.stripGo}`} onClick={() => continueRun(nextPairs.length)}>
+                    Fill {nextPairs.length} more
+                  </button>
+                )}
+                {run.id && (
+                  <button className={styles.stripBtn} title="Label, colour and length" onClick={() => selectCable(run.id!)}>
+                    Edit
+                  </button>
+                )}
+                <button className={styles.stripBtn} onClick={() => { s().undo(); setSelCable(null); setLastRun(null); playFx('unplug'); }}>
+                  Undo
+                </button>
+              </>
+            ) : (
+              <>
+                <NexIcon name="plug" size={15} />
+                <span className={styles.stripText}>Click a device, then another. Free ports are picked for you.</span>
+                <button className={styles.stripBtn} onClick={toggleCableTool}>Done</button>
+              </>
+            )}
+          </div>
         )}
       </div>
 
@@ -1503,7 +1833,7 @@ export function RackDesigner() {
                 <button
                   className={styles.x}
                   aria-label="Remove cable"
-                  onClick={(e) => { e.stopPropagation(); s().disconnectRackCable(c.id); }}
+                  onClick={(e) => { e.stopPropagation(); unplugCable(c.id); }}
                 >
                   ×
                 </button>
