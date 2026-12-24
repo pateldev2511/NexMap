@@ -53,6 +53,7 @@ import {
   type ConfirmReplace,
   type PickedFile,
 } from './persistence/usePersistence';
+import { startAutoSnapshots } from './persistence/autoSnapshot';
 import { canOpenPicker } from './persistence/fsaccess';
 import { severityRank } from './model/validate';
 import { defaultDeviceName } from './model/schema';
@@ -101,6 +102,9 @@ const OutlineDialog = lazy(() =>
 );
 const SubnetCalcDialog = lazy(() =>
   import('./ui/dialogs/SubnetCalcDialog').then((m) => ({ default: m.SubnetCalcDialog })),
+);
+const HistoryDialog = lazy(() =>
+  import('./ui/dialogs/HistoryDialog').then((m) => ({ default: m.HistoryDialog })),
 );
 const CompareDialog = lazy(() =>
   import('./ui/dialogs/CompareDialog').then((m) => ({ default: m.CompareDialog })),
@@ -233,6 +237,7 @@ export function App() {
   const [showCompare, setShowCompare] = useState(false);
   const [labels, setLabels] = useState<{ rackId?: string } | null>(null);
   const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
   // since App owns the dialogs but doesn't pass props that deep.
   useEffect(
@@ -242,6 +247,7 @@ export function App() {
         else if (r.dialog === 'compare') setShowCompare(true);
         else if (r.dialog === 'labels') setLabels({ rackId: r.rackId });
         else if (r.dialog === 'configs') setConfigs({ deviceId: r.deviceId });
+        else if (r.dialog === 'history') setShowHistory(true);
       }),
     [],
   );
@@ -256,6 +262,9 @@ export function App() {
 
   const persistence = usePersistence();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Version history: automatic versions, in this browser only.
+  useEffect(() => startAutoSnapshots(), []);
 
   // Paste-to-canvas: clipboard image → underlay, clipboard CSV → model objects.
   usePasteToCanvas();
@@ -428,6 +437,7 @@ export function App() {
     if (!readOnly) return;
     return keyboardRouter.registerOverlay((e) => {
       if (e.key === 'Escape' || e.key === '?') return false;
+      if (e.altKey && e.code === 'KeyH') return false;
       if (e.metaKey || e.ctrlKey) {
         const k = e.key.toLowerCase();
         if (k === 's' || k === 'e' || k === 'k') return false;
@@ -583,6 +593,10 @@ export function App() {
               <NexIcon name="inspector" />
               <span>Device configs</span>
             </button>
+            <button className={shell.menuItem} onClick={() => { setShowHistory(true); close(); }}>
+              <NexIcon name="history" />
+              <span>Version history</span>
+            </button>
             <button className={shell.menuItem} onClick={() => { switchDesigner(); close(); }}>
               <NexIcon name="rack" />
               <span>{mode === 'rack' ? 'Open in Network designer' : 'Open in Rack designer'}</span>
@@ -632,7 +646,7 @@ export function App() {
           e.preventDefault();
           return true;
         }
-        if (e.key === '?' || (e.altKey && e.code === 'KeyN')) return true;
+        if (e.key === '?' || (e.altKey && ['KeyN', 'KeyH'].includes(e.code))) return true;
       }
       // New project: Alt/Option+N (#56). ⌘N/Ctrl+N is the browser's New Window and
       // can't be intercepted, so it isn't offered. Matched by code: Option+N on
@@ -640,6 +654,12 @@ export function App() {
       if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyN') {
         e.preventDefault();
         void handleNewRef.current();
+        return true;
+      }
+      // Version history, by code for the same reason. Not on the launch screen.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyH' && mode) {
+        e.preventDefault();
+        setShowHistory(true);
         return true;
       }
       if (e.metaKey || e.ctrlKey) {
@@ -865,6 +885,13 @@ export function App() {
             {showCompare && <CompareDialog onClose={() => setShowCompare(false)} />}
             {labels && <LabelDialog rackId={labels.rackId} onClose={() => setLabels(null)} />}
             {configs && <DeviceConfigsDialog deviceId={configs.deviceId} onClose={() => setConfigs(null)} />}
+            {showHistory && (
+              <HistoryDialog
+                designer={mode}
+                fileName={persistence.fileName}
+                onClose={() => setShowHistory(false)}
+              />
+            )}
             {showSettings && (
               <SettingsDialog
                 theme={theme}
@@ -882,6 +909,7 @@ export function App() {
                 { id: 'new', label: 'New project', hint: '⌥N', group: 'File', run: () => void handleNew() },
                 { id: 'open', label: 'Open .nexmap…', hint: '⌘O', group: 'File', run: () => void handleOpen() },
                 { id: 'save', label: 'Save', hint: '⌘S', group: 'File', run: () => void persistence.save() },
+                { id: 'history', label: 'Version history…', hint: '⌥H', group: 'File', run: () => setShowHistory(true) },
                 { id: 'undo', label: 'Undo', hint: '⌘Z', group: 'Edit', run: doUndo },
                 { id: 'redo', label: 'Redo', hint: '⌘⇧Z', group: 'Edit', run: doRedo },
                 {
@@ -1258,12 +1286,12 @@ export function App() {
                 },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare', 'labels', 'configs']);
+              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
                   ? generic
-                  : [...generic.slice(0, 5), ...networkOnly, ...generic.slice(5)];
+                  : [...generic.slice(0, 6), ...networkOnly, ...generic.slice(6)];
               // Declare a rule by saying it: when the query reads as a custom rule
               // ("every camera lives in CCTV"), offer it first, with a live preview of
               // what it would flag. An identical rule already declared is shown, disabled.

@@ -12,6 +12,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl/Cmd + O', 'Open .nexmap'],
       ['Ctrl/Cmd + S', 'Save'],
       ['Ctrl/Cmd + E', 'Export'],
+      ['Alt/Option + H', 'Version history'],
     ],
   },
   {
