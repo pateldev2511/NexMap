@@ -10,7 +10,7 @@ can't be read, **Choose another file** lets you try again.
 | You have… | NexMap brings in |
 | --- | --- |
 | **A spreadsheet (CSV)** of devices | Devices with name, type, vendor, model, role, location, address and notes. Match your columns to NexMap's in the preview. |
-| **A CSV of connections** | Links between devices you already have, by name. If a name matches two devices, NexMap asks you to rename them rather than guess. |
+| **A CSV of connections** | Links between devices you already have, by name, with their ports, VLANs, mode, port-channel and circuit ID. If a name matches two devices, NexMap asks you to rename them rather than guess. |
 | **A CSV of subnets or VLANs** | Your IP plan or VLAN list. NexMap recognises it from the column headings. |
 | **A Visio drawing** (`.vsdx`) | Devices, connections, frames and notes, laid out like the drawing. Choose the pages. See below. |
 | **A draw.io diagram** (uncompressed `.drawio`/`.xml`) | Devices and connections, page by page. |
@@ -20,6 +20,8 @@ can't be read, **Choose another file** lets you try again.
 | **A topology JSON file** | Devices and links. |
 | **Command output** (a `.txt` or `.log` file, or pasted) | Devices, ports, VLANs, addresses, serial numbers and links from what your switches and routers print, merged into the devices you already have. See below. |
 | **A picture** (PNG, JPG, WebP, GIF or SVG) | A background image to draw over, such as a floor plan. |
+
+For device and connection lists, the preview names any column it has no field for.
 
 Files can be up to 20 MB.
 
