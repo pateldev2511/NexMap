@@ -47,6 +47,7 @@
   /* ── Surfaces — light theme ────────────────────────────────────────── */
   --canvas-bg: #eef1f6;
   --canvas-grid: #dce2ec;
+  --grid-ink: var(--canvas-grid); /* what grids are drawn with; Settings sets its strength */
   --chrome-bg: #ffffff;
   --chrome-bg-2: #f5f7fb; /* secondary / inset surface */
   --chrome-bg-3: #eceff5; /* tertiary / hover fill */
@@ -148,6 +149,15 @@
   --statusbar-h: 26px;
 
   color-scheme: light;
+  accent-color: var(--accent); /* native sliders and checkboxes */
+
+  /* Interface text size (Settings). Scales panels, bars and dialogs, not the canvas. */
+  --ui-zoom: 1;
+}
+
+:root[data-density='compact'] {
+  --topbar-h: 38px;
+  --statusbar-h: 22px;
 }
 
 :root[data-theme='dark'] {
@@ -166,6 +176,7 @@
   /* Brand / accent */
   --accent: #4c8dff;
   --accent-strong: #76a6ff;
+  --accent-fg: #08111f; /* white on this blue is only 3.2:1 */
   --accent-2: #2fe3f0;
   --accent-3: #9a7cff;
   --accent-soft: rgba(76, 141, 255, 0.16);
@@ -298,6 +309,13 @@ button {
    it; the ring belongs on its controls, not around the whole card. */
 [role='dialog'][aria-modal='true']:focus-visible {
   outline: none;
+}
+
+/* Interface text size: every dialog grows, but never past the window. */
+:root:not([data-text-size='normal']) [role='dialog'][aria-modal='true'] {
+  zoom: var(--ui-zoom, 1);
+  max-width: calc(94vw / var(--ui-zoom, 1));
+  max-height: calc(86vh / var(--ui-zoom, 1));
 }
 
 /* ── Motion primitives (reusable keyframes) ──────────────────────────── */

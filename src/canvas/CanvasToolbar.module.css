@@ -81,6 +81,18 @@
   line-height: 1.3;
 }
 
+:global(:root:not([data-text-size='normal'])) .toolbar {
+  zoom: var(--ui-zoom, 1);
+}
+:global(:root[data-density='compact']) .tool {
+  min-height: 27px;
+  padding: 3px 7px;
+}
+:global(:root[data-density='compact']) .icon {
+  width: 27px;
+  height: 27px;
+}
+
 .divider {
   width: 1px;
   align-self: stretch;

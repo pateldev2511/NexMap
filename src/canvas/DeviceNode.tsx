@@ -137,6 +137,7 @@ function DeviceNodeImpl({
         <NodeInfoCard
           name={device.name}
           descriptionHtml={device.descriptionHtml}
+          ip={device.managementIp}
           cx={cx}
           anchorY={ay}
           labelHeight={device.labelHeight ?? DEFAULT_LABEL_HEIGHT}
