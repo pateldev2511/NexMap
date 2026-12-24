@@ -39,6 +39,7 @@ import {
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
 import { useGestureLayer } from '@/input/useGestureLayer';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
+import { getZoomOptions } from '@/lib/settings';
 import {
   reduce,
   IDLE,
@@ -540,7 +541,7 @@ export function RackRow({
       // One-time migration hint for returning users: their wheel used to zoom.
       if (consumeRackWheelHint()) window.dispatchEvent(new CustomEvent(RACK_WHEEL_HINT_EVENT));
       const n = normalizeWheel(e);
-      const intent = resolveWheel(n, getWheelAction());
+      const intent = resolveWheel(n, getWheelAction(), getZoomOptions());
       if (intent.kind === 'zoom') {
         const r = el.getBoundingClientRect();
         setVp((v) => zoomAt(v, intent.factor, e.clientX - r.left, e.clientY - r.top));

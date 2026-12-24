@@ -17,6 +17,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Device, Rack, RackCable } from '@/model/types';
 import { motionOn, playFx } from '@/fx/fx';
+import { normalizeWheel, zoomInverted } from '@/input/wheel';
+import { getZoomOptions } from '@/lib/settings';
 import { BAY_W, U_PX, deviceRect } from './rackLayout';
 import { deviceFaceParts, devicePortLayout } from './rackDeviceArt';
 import { isFullDepth, slotOf } from './rackModel';
@@ -752,6 +754,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   };
 
   const onDown = (e: PointerEvent) => {
+    controls.zoomSpeed = 1; // a touch pinch follows the fingers, whatever the scroll settings
     if (e.button !== 0 || !e.isPrimary || !props) return;
     aim(e);
     const hit = pick();
@@ -860,6 +863,9 @@ export function createRackScene(container: HTMLElement): RackScene {
   };
   /** Two-finger sideways swipe turns the room; up/down and pinch keep zooming (OrbitControls). */
   const onWheel = (e: WheelEvent) => {
+    // OrbitControls does the zooming; its speed carries the user's setting and direction.
+    const zoom = getZoomOptions();
+    controls.zoomSpeed = zoom.speed * (zoomInverted(normalizeWheel(e), zoom.invert) ? -1 : 1);
     if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     e.preventDefault();
     e.stopImmediatePropagation();

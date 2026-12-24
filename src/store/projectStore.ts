@@ -73,6 +73,7 @@ import {
   clampRackUnits,
   isSafeImageHref,
 } from '@/model/schema';
+import { getSetting, newLinkStyle } from '@/lib/settings';
 import { cloneBlocks } from '@/model/callout';
 import { validate, resetIssueIds } from '@/model/validate';
 import { SpatialIndex, type Box } from '@/lib/spatial-index';
@@ -1075,6 +1076,10 @@ export interface ProjectStore {
   contentBounds(): Box;
 }
 
+/** A link the user makes, in the style Settings gives new links. */
+const newLink = (sourceId: string, targetId: string, layerId: string): Link =>
+  createLink(sourceId, targetId, layerId, newLinkStyle());
+
 const GRID = 16;
 function snapValue(v: number, suspend: boolean): number {
   return suspend ? v : Math.round(v / GRID) * GRID;
@@ -1614,7 +1619,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       });
       twins.push(twin);
       cmds.push(new AddDeviceCommand(twin));
-      for (const nId of neighborIds) cmds.push(new AddLinkCommand(createLink(twin.id, nId, layer)));
+      for (const nId of neighborIds) cmds.push(new AddLinkCommand(newLink(twin.id, nId, layer)));
     }
     return { cmds, twins };
   }
@@ -1918,6 +1923,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     dragTo(dx, dy, suspendSnap, scale = 1) {
       if (!dragOrigins) return;
+      // Settings can turn grid snapping off; lining up with neighbours still works.
+      const freeGrid = suspendSnap || !getSetting('snapToGrid');
 
       // Alignment snapping: nudge the whole selection so its closest edge/center
       // lands on a nearby static object's edge/center. Skipped when snap is
@@ -1986,9 +1993,9 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
       for (const [id, origin] of dragOrigins) {
         const x =
-          adjX !== null ? origin.x + dx + adjX : snapValue(origin.x + dx, suspendSnap);
+          adjX !== null ? origin.x + dx + adjX : snapValue(origin.x + dx, freeGrid);
         const y =
-          adjY !== null ? origin.y + dy + adjY : snapValue(origin.y + dy, suspendSnap);
+          adjY !== null ? origin.y + dy + adjY : snapValue(origin.y + dy, freeGrid);
         const d = model.devices.get(id);
         if (d) {
           model.devices.set(id, { ...d, x, y });
@@ -2168,7 +2175,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     connect(sourceId, targetId) {
       if (sourceId === targetId) return null;
       if (!model.devices.has(sourceId) || !model.devices.has(targetId)) return null;
-      const link = createLink(sourceId, targetId, firstLayerId());
+      const link = newLink(sourceId, targetId, firstLayerId());
       commit(new AddLinkCommand(link));
       history.commitCoalesceBoundary();
       return link.id;
@@ -2179,7 +2186,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const device = createDevice(type, x, y, firstLayerId(), standard ? { name: standard } : {});
       const cmds: Command[] = [new AddDeviceCommand(device)];
       if (model.devices.has(sourceId)) {
-        cmds.push(new AddLinkCommand(createLink(sourceId, device.id, firstLayerId())));
+        cmds.push(new AddLinkCommand(newLink(sourceId, device.id, firstLayerId())));
       }
       history.dispatch(transaction('Quick-create device', cmds), model);
       index.insert(device.id, deviceBox(device));
@@ -2221,7 +2228,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const neighbor =
         anchor ?? (hadCamera ? nearestDeviceTo(center.x, center.y, SUMMON_WIRE_RADIUS) : null);
       if (neighbor) {
-        cmds.push(new AddLinkCommand(createLink(neighbor.id, device.id, layer)));
+        cmds.push(new AddLinkCommand(newLink(neighbor.id, device.id, layer)));
       }
       history.dispatch(transaction(`Summon ${device.name}`, cmds), model);
       index.insert(device.id, deviceBox(device));
@@ -2281,7 +2288,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const cmds: Command[] = [];
       for (const [a, b] of fabricEdges(nodes)) {
         if (existing.has(`${a}|${b}`)) continue;
-        cmds.push(new AddLinkCommand(createLink(a, b, layer)));
+        cmds.push(new AddLinkCommand(newLink(a, b, layer)));
       }
       if (cmds.length === 0) return 0;
       history.dispatch(transaction('Weave fabric', cmds), model);
@@ -2310,7 +2317,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const cmds: Command[] = [];
       for (const [a, b] of starEdges(hubId, pool)) {
         if (existing.has(`${a}|${b}`)) continue;
-        cmds.push(new AddLinkCommand(createLink(a, b, layer)));
+        cmds.push(new AddLinkCommand(newLink(a, b, layer)));
       }
       if (cmds.length === 0) return 0;
       history.dispatch(transaction('Wire to hub', cmds), model);
@@ -2427,7 +2434,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         ispId = createdIsp.id;
         cmds.push(new AddDeviceCommand(createdIsp));
       }
-      cmds.push(new AddLinkCommand(createLink(ispId, plan.edgeId, layer)));
+      cmds.push(new AddLinkCommand(newLink(ispId, plan.edgeId, layer)));
       history.dispatch(transaction('Connect to internet', cmds), model);
       if (createdIsp) index.insert(createdIsp.id, deviceBox(createdIsp));
       history.commitCoalesceBoundary();
@@ -2473,7 +2480,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       });
       const cmds: Command[] = [new AddDeviceCommand(twin)];
       for (const nId of plan.neighborIds) {
-        cmds.push(new AddLinkCommand(createLink(twin.id, nId, layer)));
+        cmds.push(new AddLinkCommand(newLink(twin.id, nId, layer)));
       }
       history.dispatch(transaction(`Add redundant ${src.name}`, cmds), model);
       index.insert(twin.id, deviceBox(twin));
@@ -4205,7 +4212,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         const fix = next('cut') ?? next('connect');
         if (!fix) break;
         if (fix.kind === 'connect') {
-          const link = createLink(fix.deviceId, fix.targetId, firstLayerId());
+          const link = newLink(fix.deviceId, fix.targetId, firstLayerId());
           cmds.push(new AddLinkCommand(link));
           ctx = { ...ctx, links: [...ctx.links, link] };
           done.push(`connected ${fix.deviceName} to ${fix.targetName}`);

@@ -28,6 +28,10 @@
   text-overflow: ellipsis;
 }
 
+:global(:root:not([data-text-size='normal'])) .option {
+  zoom: var(--ui-zoom, 1);
+}
+
 .option:hover,
 .active {
   background: color-mix(in srgb, var(--accent) 16%, transparent);

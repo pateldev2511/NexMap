@@ -185,12 +185,21 @@ useful with a screen reader, or to read a big design at a glance.
 
 ## Settings
 
-**More → Settings** lets you choose:
+**More → Settings** (or `Ctrl/Cmd` + `,`) opens every option in one place. Changes
+apply right away, are kept in this browser only, and never change your design file or
+its exports. Type in the search box to find one, or use **Reset to defaults** beside a
+section's title.
 
-- **Theme:** light or dark.
-- **Connect behaviour:** click-or-drag, drag only, or click only.
-- **Scroll wheel:** pans (default) or zooms.
-- **Reduced motion** and **Living motion** (how much the diagram animates).
+- **Appearance:** light, dark or system theme, accent color, density and interface
+  text size.
+- **Canvas:** background grid and its strength, snap to grid, device label size, which
+  labels to show (descriptions, management IPs, interfaces), the style and arrow of
+  links you draw next, and the minimap.
+- **Mouse & touchpad:** how links are drawn, whether scrolling pans (default) or zooms,
+  zoom speed and direction.
+- **Sound & motion:** sounds and effects, volume, reduced motion, and how much the
+  diagram animates.
+- **Data & privacy:** export your settings to a file and import them in another browser.
 
 It also shows what your browser supports and how much storage NexMap uses,
 with **Clear all local data…** if you want a fresh start.

@@ -9,8 +9,7 @@
  * reduced-motion preference (OS or Settings) always wins for MOTION, but leaves sound
  * alone — they are different needs.
  */
-import { useSyncExternalStore } from 'react';
-import { readPref, writePref } from '@/lib/prefs';
+import { getSetting, setSetting, useSetting } from '@/lib/settings';
 
 export type FxSound =
   | 'pick'
@@ -22,46 +21,23 @@ export type FxSound =
   | 'remove'
   | 'toggle';
 
-const KEY = 'nexmap.effects';
-const listeners = new Set<() => void>();
-
-function read(): boolean {
-  return readPref(KEY) !== '0';
-}
-
-let enabled = read();
-
 export function fxOn(): boolean {
-  return enabled;
+  return getSetting('effects');
 }
 
-/** Mirror the preference onto <html> so CSS can gate every decorative animation. */
-export function applyFx(): void {
-  document.documentElement.dataset.fx = enabled ? 'on' : 'off';
-}
-
+/** settings.ts mirrors the switch onto <html data-fx> so CSS can gate decorative motion. */
 export function setFx(on: boolean): void {
-  enabled = on;
-  writePref(KEY, on ? '1' : '0');
-  applyFx();
-  for (const l of listeners) l();
+  setSetting('effects', on);
   if (on) playFx('toggle');
 }
 
 export function useFx(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    fxOn,
-    fxOn,
-  );
+  return useSetting('effects');
 }
 
 /** Decorative motion allowed: effects on AND nobody asked for reduced motion. */
 export function motionOn(): boolean {
-  if (!enabled) return false;
+  if (!fxOn()) return false;
   if (document.documentElement.dataset.reduceMotion === 'true') return false;
   return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
@@ -70,7 +46,8 @@ export function motionOn(): boolean {
 
 let ctx: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
-const MASTER = 0.22;
+/** Overall level: 0.22 at the full volume setting. Set by playFx before each sound. */
+let master = 0.22;
 
 function audio(): AudioContext | null {
   if (typeof AudioContext === 'undefined') return null;
@@ -101,7 +78,7 @@ function tone(
   osc.frequency.setValueAtTime(from, t);
   osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + ms / 1000);
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain * MASTER, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(gain * master, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
   osc.connect(g).connect(ac.destination);
   osc.start(t);
@@ -123,7 +100,7 @@ function tick(ac: AudioContext, hz: number, ms: number, gain: number, at = 0): v
   f.type = 'bandpass';
   f.frequency.value = hz;
   f.Q.value = 1.4;
-  g.gain.setValueAtTime(gain * MASTER, t);
+  g.gain.setValueAtTime(gain * master, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
   src.connect(f).connect(g).connect(ac.destination);
   src.start(t);
@@ -131,7 +108,9 @@ function tick(ac: AudioContext, hz: number, ms: number, gain: number, at = 0): v
 }
 
 export function playFx(sound: FxSound): void {
-  if (!enabled) return;
+  const volume = getSetting('volume') / 100;
+  if (!fxOn() || volume === 0) return;
+  master = 0.22 * volume;
   const ac = audio();
   if (!ac) return;
   switch (sound) {

@@ -11,6 +11,7 @@ import { BLUEPRINT } from './blueprintArt';
 import { CanvasSearch } from './CanvasSearch';
 import { MiniMap } from './MiniMap';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
+import { getSetting, getZoomOptions, useSetting } from '@/lib/settings';
 import { playFx } from '@/fx/fx';
 import { LiveCable, PlugFlash } from '@/fx/LiveCable';
 import { LINK_REACH_PX, distanceToDevice, nearestDevice } from './linkSnap';
@@ -65,7 +66,7 @@ import {
   initialViewport,
   pan,
   screenToCanvas,
-  snap,
+  snap as snapToGrid,
   visibleBox,
   zoomAt,
   type Viewport,
@@ -119,6 +120,10 @@ const PAGE = { w: 1123, h: 794 }; // A4 landscape @96dpi, in canvas units
 const ISO_TILE: IsoTile = { w: 32, h: 16 };
 // SVG affine matrix that maps flat pixel coords into iso screen space. Because
 // the iso projection is linear, the whole flat scene projects via one matrix.
+/** Grid snap, unless Alt is held or Settings turned it off. */
+const snap = (v: number, suspend: boolean) =>
+  snapToGrid(v, suspend || !getSetting('snapToGrid'));
+
 const ISO_A = ISO_TILE.w / (2 * GRID_SIZE);
 const ISO_B = ISO_TILE.h / (2 * GRID_SIZE);
 const ISO_MATRIX = `matrix(${ISO_A} ${ISO_B} ${-ISO_A} ${ISO_B} 0 0)`;
@@ -696,7 +701,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       const rect = el.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const intent = resolveWheel(n, getWheelAction());
+      const intent = resolveWheel(n, getWheelAction(), getZoomOptions());
       if (intent.kind === 'zoom') setViewport((v) => zoomAt(v, intent.factor, sx, sy));
       else setViewport((v) => pan(v, intent.dx, intent.dy));
     };
@@ -1922,6 +1927,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     return () => clearTimeout(t);
   }, [projection]);
 
+  const gridStyle = useSetting('grid');
+  const showMiniMap = useSetting('minimap');
   const svgClass = `${styles.svg} ${
     // 'active', not merely armed: a Flow press on a device arms a pan that is
     // usually just a click, and must not flash the grabbing cursor.
@@ -1934,6 +1941,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           : ''
   }${flipping ? ' ' + styles.flip : ''}${flowActive ? ' ' + styles.flowDimmed : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
   const gridStep = 16 * viewport.scale;
+  // Zoomed out, a line per cell would merge into a grey wash: rule every fifth instead.
+  const gridCell = gridStyle === 'lines' && gridStep < 8 ? gridStep * 5 : gridStep;
   const blueprint = projection === 'blueprint';
 
   return (
@@ -1985,17 +1994,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         <defs>
           <pattern
             id="nexmap-grid"
-            width={gridStep}
-            height={gridStep}
+            width={gridCell}
+            height={gridCell}
             patternUnits="userSpaceOnUse"
             patternTransform={`translate(${viewport.tx} ${viewport.ty})`}
           >
-            <circle
-              cx={0}
-              cy={0}
-              r={Math.max(0.5, viewport.scale)}
-              fill="var(--canvas-grid)"
-            />
+            {gridStyle === 'lines' ? (
+              <path
+                d={`M${gridCell} 0H0V${gridCell}`}
+                fill="none"
+                stroke="var(--grid-ink)"
+                strokeWidth={1}
+              />
+            ) : (
+              <circle cx={0} cy={0} r={Math.max(0.5, viewport.scale)} fill="var(--grid-ink)" />
+            )}
           </pattern>
           <marker
             id="nexmap-arrow"
@@ -2049,12 +2062,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           </radialGradient>
         </defs>
         {blueprint ? (
-          <>
+          gridStyle !== 'none' && <>
             <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-bp-minor)" />
             <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-bp-major)" />
           </>
         ) : projection !== 'iso' ? (
-          <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />
+          gridStyle !== 'none' && <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />
         ) : (
           <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-iso-stage)" />
         )}
@@ -2642,29 +2655,31 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         />
       )}
 
-      <MiniMap
-        viewRect={
-          projection !== 'iso' && size.w > 0
-            ? {
-                x: -viewport.tx / viewport.scale,
-                y: -viewport.ty / viewport.scale,
-                width: size.w / viewport.scale,
-                height: size.h / viewport.scale,
-              }
-            : null
-        }
-        onJump={(fx, fy) => {
-          const p =
-            projection === 'iso'
-              ? isoProjectPx(fx, fy, GRID_SIZE, ISO_TILE)
-              : { x: fx, y: fy };
-          setViewport((v) => ({
-            ...v,
-            tx: size.w / 2 - p.x * v.scale,
-            ty: size.h / 2 - p.y * v.scale,
-          }));
-        }}
-      />
+      {showMiniMap && (
+        <MiniMap
+          viewRect={
+            projection !== 'iso' && size.w > 0
+              ? {
+                  x: -viewport.tx / viewport.scale,
+                  y: -viewport.ty / viewport.scale,
+                  width: size.w / viewport.scale,
+                  height: size.h / viewport.scale,
+                }
+              : null
+          }
+          onJump={(fx, fy) => {
+            const p =
+              projection === 'iso'
+                ? isoProjectPx(fx, fy, GRID_SIZE, ISO_TILE)
+                : { x: fx, y: fy };
+            setViewport((v) => ({
+              ...v,
+              tx: size.w / 2 - p.x * v.scale,
+              ty: size.h / 2 - p.y * v.scale,
+            }));
+          }}
+        />
+      )}
 
       {readout && (
         <div className={styles.dragReadout} style={{ left: readout.sx, top: readout.sy }}>
