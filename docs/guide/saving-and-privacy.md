@@ -15,7 +15,8 @@ NexMap keeps your work in two places, both on your own computer:
 > [!IMPORTANT]
 > Browser storage is convenient but not permanent: clearing your browsing data,
 > or using a private window, removes it. **Save a file** for anything you want
-> to keep.
+> to keep. NexMap asks the browser not to clear its data by itself when the disk
+> fills up; **More → Settings → Data & privacy** shows whether it agreed.
 
 ### How Save behaves
 
@@ -81,6 +82,33 @@ Devices that were only moved on the canvas are counted but not listed.
 If your browser blocks site storage entirely, NexMap still works: you can
 open, edit and save files. Settings just won't be remembered between visits,
 and NexMap tells you so.
+
+## Password-protected files
+
+**More → Protect with password…** encrypts the project file. Without the password
+nobody can open it, not even NexMap, so keep it somewhere safe: **a lost password
+cannot be recovered**. You won't be asked again while the project is open, and
+every Save keeps the protection. The same menu changes or removes the password.
+
+What it covers is the `.nexmap` file (also the one inside a ZIP package).
+Pictures, PDFs and documents you export are readable by anyone, and so are the
+autosaves and version history inside your own browser. Older copies of the file
+stay as they were.
+
+NexMap uses the encryption built into your browser: AES-256-GCM, with a key made
+from your password by PBKDF2-SHA-256 (600,000 rounds).
+
+## Sharing a safe copy
+
+Need help from a vendor or a forum? **More → Share a safe copy…** makes a copy
+with the identity taken out: device, rack, place and zone names are replaced,
+every IP address is swapped for a random one, and serial numbers, asset tags,
+owners, circuit IDs, VLAN names, notes and pictures are left out.
+
+Addresses that shared a subnet still do, so the problem you're asking about is
+still there to find. The layout, cabling, port names, VLAN numbers and speeds
+stay. You choose whether makers and models do too. Someone who already knows your
+network may still recognise its shape.
 
 ## Working offline
 

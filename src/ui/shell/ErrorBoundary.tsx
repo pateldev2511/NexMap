@@ -1,5 +1,6 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useProjectStore } from '@/store/projectStore';
+import { activeLock } from '@/persistence/passwordPrompt';
 import { saveDocument } from '@/persistence/fsaccess';
 import styles from './ErrorBoundary.module.css';
 
@@ -111,7 +112,8 @@ function FullFallback({
     setStatus('Saving…');
     try {
       const doc = useProjectStore.getState().getDocument();
-      const saved = await saveDocument(doc, null);
+      const lock = activeLock.current === 'ask' ? null : activeLock.current;
+      const saved = await saveDocument(doc, null, undefined, lock);
       setStatus(`Saved a copy as ${saved.fileName}.`);
     } catch (e) {
       // A cancelled picker is not a failure.

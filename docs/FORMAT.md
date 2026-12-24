@@ -43,6 +43,10 @@ The authoritative TypeScript types live in
 
 - **Every object has a stable string `id`.** IDs are referenced, never names —
   renaming a device never breaks a link.
+- **A password-protected file** is an envelope instead: `{"format":
+  "nexmap-protected", "version": 1, "kdf": {...}, "cipher": {...}, "data":
+  "<base64>"}`. `data` is the document described here, encrypted with
+  AES-256-GCM; see `src/persistence/vault.ts`.
 - **Links reference device IDs** (`sourceId` / `targetId`), with optional
   first-class interface refs (`sourceIfaceId` / `targetIfaceId`) and free-text
   fallbacks for imported endpoints.

@@ -9,6 +9,7 @@ import {
   type DiffKind,
 } from '@/model/designDiff';
 import type { NexMapDocument } from '@/model/types';
+import { unlock } from '@/persistence/passwordPrompt';
 import { downloadBlob } from '@/io/export/raster';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
@@ -115,8 +116,9 @@ export function CompareDialog({
         );
         return;
       }
-      const text = await readText(file);
-      const result = loadDocument(text);
+      const opened = await unlock(await readText(file), file.name);
+      if (!opened) return;
+      const result = loadDocument(opened.text);
       if (!result.ok) {
         setError(result.message);
         return;

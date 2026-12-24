@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AppShell } from './ui/shell/AppShell';
+import { PasswordPrompt } from './ui/dialogs/PasswordDialog';
+import { askNewLock, unlock } from './persistence/passwordPrompt';
+import { canProtect } from './persistence/vault';
 import { MoreMenu } from './ui/shell/MoreMenu';
 import { onDialogRequest, requestDialog } from './ui/appEvents';
 import { FirstRun, shouldShowFirstRun } from './ui/firstrun/FirstRun';
@@ -103,6 +106,9 @@ const HistoryDialog = lazy(() =>
 );
 const CompareDialog = lazy(() =>
   import('./ui/dialogs/CompareDialog').then((m) => ({ default: m.CompareDialog })),
+);
+const SafeCopyDialog = lazy(() =>
+  import('./ui/dialogs/SafeCopyDialog').then((m) => ({ default: m.SafeCopyDialog })),
 );
 const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
 const DeviceConfigsDialog = lazy(() =>
@@ -219,6 +225,7 @@ export function App() {
   const [showCompare, setShowCompare] = useState(false);
   const [labels, setLabels] = useState<{ rackId?: string } | null>(null);
   const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
+  const [safeCopy, setSafeCopy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
   // since App owns the dialogs but doesn't pass props that deep.
@@ -364,7 +371,34 @@ export function App() {
     enterOpened();
   }
 
-  async function openPicked(file: PickedFile) {
+  /** Ask for the password of a protected file. Null when the user gives up or it is damaged. */
+  async function unlockFile(text: string, fileName: string | null) {
+    try {
+      return await unlock(text, fileName);
+    } catch (e) {
+      useProjectStore.getState().setFlash((e as Error).message);
+      return null;
+    }
+  }
+
+  /** Give the open project a password, a new one, or none; then save, so the file has it too. */
+  async function changeProtection(protect: boolean) {
+    if (persistence.readOnly) return;
+    if (!protect) {
+      persistence.setLock(null);
+      useProjectStore.getState().setFlash('Password removed. The file is unprotected from the next save.');
+      return;
+    }
+    const lock = await askNewLock();
+    if (!lock) return;
+    persistence.setLock(lock);
+    if (await persistence.save()) useProjectStore.getState().setFlash('Saved with a password. Older copies of the file are not protected.');
+  }
+
+  async function openPicked(picked: PickedFile) {
+    const opened = await unlockFile(picked.text, picked.fileName);
+    if (!opened) return;
+    const file = { ...picked, ...opened };
     // Another copy of the project with unsaved work from last time: opening it would
     // overwrite that work, so (as with a template) the recovery prompt comes first.
     if (persistence.replacesDraft(file)) {
@@ -582,6 +616,22 @@ export function App() {
               <NexIcon name="inspector" />
               <span>Device configs</span>
             </button>
+            <button className={shell.menuItem} onClick={() => { setSafeCopy(true); close(); }}>
+              <NexIcon name="share-safe" />
+              <span>Share a safe copy…</span>
+            </button>
+            {canProtect() && (
+              <button className={shell.menuItem} disabled={readOnly} onClick={() => { void changeProtection(true); close(); }}>
+                <NexIcon name="lock" />
+                <span>{persistence.isProtected ? 'Change password…' : 'Protect with password…'}</span>
+              </button>
+            )}
+            {persistence.isProtected && (
+              <button className={shell.menuItem} disabled={readOnly} onClick={() => { void changeProtection(false); close(); }}>
+                <NexIcon name="lock" />
+                <span>Remove password</span>
+              </button>
+            )}
             <button className={shell.menuItem} onClick={() => { setShowHistory(true); close(); }}>
               <NexIcon name="history" />
               <span>Version history</span>
@@ -801,6 +851,7 @@ export function App() {
           </Suspense>
         )}
         {unsavedDialog}
+        <PasswordPrompt />
       </>
     );
   }
@@ -845,9 +896,10 @@ export function App() {
             <FirstRun
               onDone={() => setFirstRunDone(true)}
               onBlank={() => setFirstRunDone(true)}
-              onOpenText={(text) =>
-                persistence.openText(text, confirmReplace('opening another file'))
-              }
+              onOpenText={async (text) => {
+                const opened = await unlockFile(text, null);
+                return !!opened && persistence.openText(opened.text, confirmReplace('opening another file'), opened.lock);
+              }}
             />
           )}
           {showRecovery && persistence.recoverable && (
@@ -871,7 +923,9 @@ export function App() {
           {flash && (
             <NoticeToast message={flash} onDismiss={() => useProjectStore.getState().setFlash(null)} />
           )}
+          <PasswordPrompt />
           <Suspense fallback={null}>
+            {safeCopy && <SafeCopyDialog onClose={() => setSafeCopy(false)} />}
             {nexText && <NexTextDialog onClose={() => setNexText(false)} />}
             {importing && (
               <ImportDialog initialText={importing.text} onClose={() => setImporting(null)} />
@@ -906,6 +960,24 @@ export function App() {
                 { id: 'new', label: 'New project', hint: '⌥N', group: 'File', run: () => void handleNew() },
                 { id: 'open', label: 'Open .nexmap…', hint: '⌘O', group: 'File', run: () => void handleOpen() },
                 { id: 'save', label: 'Save', hint: '⌘S', group: 'File', run: () => void persistence.save() },
+                {
+                  id: 'safe-copy',
+                  label: 'Share a safe copy…',
+                  hint: 'hides names, addresses and serials (anonymise, redact)',
+                  group: 'File',
+                  run: () => setSafeCopy(true),
+                },
+                ...(canProtect()
+                  ? [
+                      {
+                        id: 'protect',
+                        label: persistence.isProtected ? 'Change the project password…' : 'Protect with a password…',
+                        hint: 'encrypts the saved file',
+                        group: 'File',
+                        run: () => void changeProtection(true),
+                      },
+                    ]
+                  : []),
                 { id: 'history', label: 'Version history…', hint: '⌥H', group: 'File', run: () => setShowHistory(true) },
                 { id: 'undo', label: 'Undo', hint: '⌘Z', group: 'Edit', run: doUndo },
                 { id: 'redo', label: 'Redo', hint: '⌘⇧Z', group: 'Edit', run: doRedo },
@@ -1398,6 +1470,11 @@ function StatusBar({
             : 'All changes saved locally';
   return (
     <>
+      {persistence.isProtected && (
+        <span title="The saved file is encrypted with your password">
+          <NexIcon name="lock" size={12} /> Protected
+        </span>
+      )}
       <span>{persistence.fileName ?? 'Not saved to a file yet'}</span>
       <span>{label}</span>
       <span style={{ marginLeft: 'auto' }} />

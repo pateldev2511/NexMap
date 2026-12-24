@@ -101,7 +101,7 @@ the preview shows exactly what you'll get.
 | **HTML (viewer)** | A single web page anyone can open and pan or zoom, no NexMap needed |
 | **Documentation (HTML)** | An as-built document with the diagram, inventory, IP plan, port maps, racks, risks and findings. Opens anywhere, works offline, prints cleanly |
 | **Documentation (Markdown)** | The same document as text, for a wiki or a repository |
-| **PDF** | Printing or sending a document, with a page of your declared rules |
+| **PDF** | Printing or sending a document. A big design can spread over readable sheets with an index, or get a page for each zone or site; your declared rules follow |
 | **ZIP package** | A complete handoff (see below) |
 | **CSV · Inventory** / **CSV · Links** | Device and connection lists for a spreadsheet |
 | **CSV · Rules** | Your declared rules, whether each one holds, and what breaks it |

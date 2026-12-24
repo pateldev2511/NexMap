@@ -20,12 +20,15 @@ export interface DraftRecord {
   updatedAt: string;
   deviceCount: number;
   doc: NexMapDocument;
+  /** The project's file has a password. The draft doesn't, so a recovery must ask for one again. */
+  protected?: boolean;
 }
 
 export function makeDraft(
   doc: NexMapDocument,
   generation: number,
   now: string,
+  isProtected = false,
 ): DraftRecord {
   return {
     projectId: doc.project.id,
@@ -34,6 +37,7 @@ export function makeDraft(
     updatedAt: now,
     deviceCount: doc.devices.length,
     doc,
+    ...(isProtected ? { protected: true } : {}),
   };
 }
 

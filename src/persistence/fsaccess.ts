@@ -7,6 +7,7 @@
  * truthfully via `canWriteBack` so the UI can set expectations rather than pretend.
  */
 import type { NexMapDocument } from '@/model/types';
+import { protectText, type Lock } from './vault';
 
 // Minimal typing for the not-everywhere File System Access API.
 interface FsWritable {
@@ -60,8 +61,10 @@ export async function saveDocument(
   handle: FsFileHandle | null,
   /** Suggested file name (without extension), when it shouldn't be the project's. */
   suggestedName: string = doc.project.name,
+  /** Write it password-protected. */
+  lock: Lock | null = null,
 ): Promise<SavedFile> {
-  const data = serialize(doc);
+  const data = lock ? await protectText(serialize(doc), lock) : serialize(doc);
   const fileName = safeFileName(suggestedName);
 
   if (handle) {
