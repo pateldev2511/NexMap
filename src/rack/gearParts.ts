@@ -98,7 +98,7 @@ const SOCKET_DEFS = [
   '<defs>',
   slotShape('rkSlot', 0.08),
   slotShape('rkSlotQ', 0.055),
-  // Duplex LC coupler. The plastic takes its colour from the <use>, one shape for every mode.
+  // Duplex LC coupler. The plastic takes its color from the <use>, one shape for every mode.
   '<g id="rkLc"><rect width="1" height="1" rx=".07"/>',
   cells([[0, 0, 1, 0.12, '#fff', 0.45], [0, 0.88, 1, 0.12, '#000', 0.35], [0.485, 0.14, 0.03, 0.72, '#000', 0.3]]),
   ...[0.09, 0.53].map((x) =>

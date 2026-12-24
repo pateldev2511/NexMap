@@ -16,7 +16,7 @@ function build(vendors: (string | undefined)[], opts: Partial<DiagramRenderOptio
 }
 const parse = (svg: string) => new DOMParser().parseFromString(svg, 'image/svg+xml');
 
-describe('colour by in exports', () => {
+describe('color by in exports', () => {
   for (const projection of ['flat', 'iso', 'blueprint'] as const)
     it(`${projection}: draws plates and a legend that fits the page`, () => {
       const doc = parse(build(['Cisco', 'Cisco', undefined], { projection }));

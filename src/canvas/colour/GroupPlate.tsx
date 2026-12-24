@@ -17,7 +17,7 @@ interface Props {
   lod: NodeLod;
 }
 
-/** The tinted plate behind a device while a "Colour by" view is on. */
+/** The tinted plate behind a device while a "Color by" view is on. */
 export const GroupPlate = memo(function GroupPlate({ tag, x, y, w, h, floorX, floorY, lod }: Props) {
   const floor = floorX === undefined || floorY === undefined ? null : { x: floorX, y: floorY };
   const one = tag.marks.length === 1 ? tag.marks[0]! : null;

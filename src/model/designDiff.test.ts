@@ -355,7 +355,7 @@ describe('diffDocuments — links', () => {
     expect(diffDocuments(b, a).entries).toEqual([]);
   });
 
-  it('link waypoints, colour and routing are presentation', () => {
+  it('link waypoints, color and routing are presentation', () => {
     const b = doc({ devices: base(), links: [createLink('1', '2', LAYER, { id: 'l' })] });
     const a = doc({
       devices: base(),

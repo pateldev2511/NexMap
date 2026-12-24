@@ -460,7 +460,7 @@ export interface ProjectStore {
   issues: ValidationIssue[];
   /** Topology-health report, recomputed on the same debounce as validation. */
   health: HealthReport;
-  /** Colour links by topology risk. On only while the Health panel is open. */
+  /** Color links by topology risk. On only while the Health panel is open. */
   showHealth: boolean;
   setShowHealth(on: boolean): void;
   /** Invariant ids the current design has declared (opted into). */

@@ -1,4 +1,4 @@
-/** "Colour by" on the canvas: what it draws, and that it stays off the per-frame path. */
+/** "Color by" on the canvas: what it draws, and that it stays off the per-frame path. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Canvas } from '../Canvas';
@@ -36,7 +36,7 @@ afterEach(() => {
 const groups = (c: HTMLElement) => ids.map((id) => c.querySelector(`[data-id="${id}"] [data-groups]`)?.getAttribute('data-groups'));
 const dimmed = (c: HTMLElement) => ids.map((id) => /dimmed/.test(c.querySelector(`[data-id="${id}"]`)!.getAttribute('class')!));
 
-describe('colour by on the canvas', () => {
+describe('color by on the canvas', () => {
   it('puts a plate behind every device, in flat and isometric, with ungrouped ones neutral', () => {
     const { container } = render(<Canvas />);
     expect(groups(container)).toEqual(['Cisco', 'Dell', 'none']);

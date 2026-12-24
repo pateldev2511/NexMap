@@ -22,13 +22,13 @@ function below(el: Element): { left: number; top: number } {
   return { left: r.left, top: r.bottom + 6 };
 }
 
-/** The toolbar's compact "Colour by" control. */
+/** The toolbar's compact "Color by" control. */
 export function ColourButton({ className, activeClass }: { className: string; activeClass: string }) {
   const by = useColourStore((s) => s.by);
   const open = useColourStore((s) => s.menuAt !== null);
   const openMenu = useColourStore((s) => s.openMenu);
   const flow = useProjectStore((s) => s.flowMode);
-  const label = by ? `Coloured by ${colourByInfo(by).label}` : 'Colour by VLAN, subnet, site…';
+  const label = by ? `Colored by ${colourByInfo(by).label}` : 'Color by VLAN, subnet, site…';
   return (
     <button
       className={`${className} ${by && !flow ? activeClass : ''}`}
@@ -36,8 +36,8 @@ export function ColourButton({ className, activeClass }: { className: string; ac
       data-colour-button
       disabled={flow}
       onClick={(e) => openMenu(open ? null : below(e.currentTarget))}
-      title={flow ? 'Colours are off during a stress-test' : label}
-      aria-label="Colour by"
+      title={flow ? 'Colors are off during a stress-test' : label}
+      aria-label="Color by"
       aria-haspopup="menu"
       aria-expanded={open}
     >
@@ -101,7 +101,7 @@ export function ColourLegend({ view }: { view: ColourView }) {
   return (
     <section
       className={`${styles.legend} ${open ? '' : styles.closed} ${isolated.size ? styles.isolating : ''}`}
-      aria-label={`Colour by ${info.label}`}
+      aria-label={`Color by ${info.label}`}
       data-canvas-chrome
     >
       <div className={styles.head}>
@@ -109,9 +109,9 @@ export function ColourLegend({ view }: { view: ColourView }) {
           className={styles.headBtn}
           onClick={(e) => openMenu(below(e.currentTarget))}
           aria-haspopup="menu"
-          title="Change what colours mean"
+          title="Change what colors mean"
         >
-          <span>Colour by</span> <b>{info.label}</b>
+          <span>Color by</span> <b>{info.label}</b>
           <NexIcon name="chevron-down" size={12} />
         </button>
         <button
@@ -123,7 +123,7 @@ export function ColourLegend({ view }: { view: ColourView }) {
         >
           <NexIcon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
         </button>
-        <button className={styles.iconBtn} onClick={() => setBy(null)} aria-label="Turn colours off" title="Turn colours off">
+        <button className={styles.iconBtn} onClick={() => setBy(null)} aria-label="Turn colors off" title="Turn colors off">
           <NexIcon name="close" size={14} />
         </button>
       </div>
@@ -156,7 +156,7 @@ export function ColourLegend({ view }: { view: ColourView }) {
 
 const MENU_W = 176;
 
-/** What to colour by. Opens from the toolbar button or the legend's title. */
+/** What to color by. Opens from the toolbar button or the legend's title. */
 export function ColourMenu() {
   const { menuAt, by, setBy, openMenu } = useColourStore();
   const ref = useRef<HTMLDivElement>(null);
@@ -200,14 +200,14 @@ export function ColourMenu() {
       ref={ref}
       className={styles.menu}
       role="menu"
-      aria-label="Colour by"
+      aria-label="Color by"
       data-canvas-chrome
       style={{
         left: Math.max(8, Math.min(menuAt.left, window.innerWidth - MENU_W - 8)),
         top: Math.max(8, Math.min(menuAt.top, window.innerHeight - options.length * 30 - 48)),
       }}
     >
-      <div className={styles.menuTitle}>Colour by</div>
+      <div className={styles.menuTitle}>Color by</div>
       {options.map((o) => (
         <button
           key={o.label}

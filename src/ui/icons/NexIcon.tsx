@@ -256,7 +256,7 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M8 10h8M8 13h8M8 16h5" />
     </>
   ),
-  // Colour by: three overlapping groups.
+  // Color by: three overlapping groups.
   'colour-by': (
     <>
       <circle cx="12" cy="8.5" r="4.75" />

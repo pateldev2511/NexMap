@@ -29,7 +29,7 @@ export interface DiagramRenderOptions {
   modern?: boolean;
   /** Device artwork as data URIs (`loadSpriteData`); lettered tiles without it. */
   sprites?: SpriteData;
-  /** "Colour by" view to draw, with its legend. */
+  /** "Color by" view to draw, with its legend. */
   colour?: ColourView | null;
 }
 

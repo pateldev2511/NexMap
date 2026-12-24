@@ -443,7 +443,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                   <option value="iso">Isometric</option>
                   <option value="blueprint">Blueprint sheet (title block, on blue paper)</option>
                 </select>
-                <label htmlFor="export-colour">Colour by</label>
+                <label htmlFor="export-colour">Color by</label>
                 <select
                   id="export-colour"
                   value={colourBy ?? ''}

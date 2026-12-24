@@ -1665,7 +1665,7 @@ export function RackDesigner() {
                   </button>
                 )}
                 {run.id && (
-                  <button className={styles.stripBtn} title="Label, colour and length" onClick={() => selectCable(run.id!)}>
+                  <button className={styles.stripBtn} title="Label, color and length" onClick={() => selectCable(run.id!)}>
                     Edit
                   </button>
                 )}
