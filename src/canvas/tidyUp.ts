@@ -1,0 +1,33 @@
+import { cardOptions } from '@/lib/settings';
+import type { Device } from '@/model/types';
+import { useProjectStore } from '@/store/projectStore';
+import { announce } from '@/ui/announce';
+import { nameCardBox } from './nameCard';
+import { placeDevice } from './sprites';
+
+/** A device as drawn: its artwork and the name above it. */
+function covers(d: Device) {
+  const cx = d.x + d.width / 2;
+  const { box } = placeDevice(d, 'hero', cx, d.y + d.height / 2);
+  const name = nameCardBox(d, box, cx, cardOptions());
+  const x = Math.min(box.x, name.x);
+  return {
+    x,
+    y: name.y,
+    width: Math.max(box.x + box.w, name.x + name.w) - x,
+    height: box.y + box.h - name.y,
+  };
+}
+
+/** The Tidy up command, wherever it is run from, and a word on what it did. */
+export function tidyDiagram(): void {
+  const st = useProjectStore.getState();
+  if (st.flowMode || st.readOnly) return;
+  const moved = st.tidyUp(covers);
+  if (moved) st.runValidation();
+  const said = moved
+    ? `Straightened ${moved} ${moved === 1 ? 'device' : 'devices'}. Undo puts ${moved === 1 ? 'it' : 'them'} back.`
+    : 'Already tidy. Nothing was moved.';
+  st.setFlash(said);
+  announce(said);
+}

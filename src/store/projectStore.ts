@@ -79,7 +79,7 @@ import { cloneBlocks } from '@/model/callout';
 import { validate, resetIssueIds } from '@/model/validate';
 import { SpatialIndex, type Box } from '@/lib/spatial-index';
 import { computeAlignSnap, computeSpacingSnap, type AlignGuide } from '@/canvas/align';
-import { autoLayoutGrouped, autoLayoutPositions } from '@/lib/layout';
+import { followBends, tidyPositions } from '@/lib/tidy';
 import { avoidRoute } from '@/lib/routing';
 import { pointInPolygon, polylineIntersectsBox, segmentHitsRect, type Point } from '@/lib/geometry';
 import { PARALLEL_LINK_SPACING, routePoints } from '@/canvas/connector';
@@ -859,10 +859,12 @@ export interface ProjectStore {
   alignSelection(edge: AlignEdge): void;
   /** Evenly distribute 3+ selected entities along an axis (one undoable entry). */
   distributeSelection(axis: 'h' | 'v'): void;
-  /** Arrange all unlocked devices into a tidy layered layout (one undoable entry). */
-  autoLayout(): void;
-  /** Auto-layout with each site (device Location) kept together as one block. */
-  autoLayoutBySite(): void;
+  /**
+   * Straighten the arrangement the user made, without rearranging it (see lib/tidy): the
+   * selected devices when there are two or more, else every visible one. `covers` is what a
+   * device takes up when drawn, name included. One undoable entry; returns how many moved.
+   */
+  tidyUp(covers?: (d: Device) => Box): number;
   /** Group selected devices so they select/move together. */
   groupSelection(): void;
   /** Clear the group of selected devices. */
@@ -3456,25 +3458,45 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       });
     },
 
-    autoLayout() {
-      const ds = [...model.devices.values()];
-      if (ds.length === 0) return;
-      const pos = autoLayoutPositions(
-        ds.map((d) => ({ id: d.id, width: d.width, height: d.height })),
-        [...model.links.values()].map((l) => ({
-          sourceId: l.sourceId,
-          targetId: l.targetId,
+    tidyUp(covers) {
+      const visible = [...model.devices.values()].filter((d) => get().isLayerVisible(d.layerId));
+      const free = (d: Device) => !d.locked && !model.layers.get(d.layerId)?.locked;
+      const picked = visible.filter((d) => get().selection.has(d.id) && free(d));
+      const only = picked.length > 1 ? new Set(picked.map((d) => d.id)) : null;
+      const pos = tidyPositions(
+        visible.map((d) => ({
+          id: d.id,
+          x: d.x,
+          y: d.y,
+          width: d.width,
+          height: d.height,
+          fixed: !free(d) || (!!only && !only.has(d.id)),
+          covers: covers?.(d),
         })),
+        [...model.objects.values()].filter((o) => o.kind === 'shape' && get().isLayerVisible(o.layerId)),
       );
+      if (pos.size === 0) return 0;
       const cmds: Command[] = [];
-      for (const d of ds) {
-        if (d.locked || model.layers.get(d.layerId)?.locked) continue;
-        const p = pos.get(d.id);
-        if (!p || (p.x === d.x && p.y === d.y)) continue;
-        cmds.push(new MoveDeviceCommand(d.id, { x: d.x, y: d.y }, p));
+      for (const [id, to] of pos) {
+        const d = model.devices.get(id)!;
+        cmds.push(new MoveDeviceCommand(id, { x: d.x, y: d.y }, to));
       }
-      if (cmds.length === 0) return;
-      history.dispatch(transaction('Auto-layout', cmds), model);
+      for (const l of model.links.values()) {
+        const before = l.waypoints;
+        if (!before?.length || model.layers.get(l.layerId)?.locked) continue;
+        const ends = [l.sourceId, l.targetId].flatMap((id) => {
+          const d = model.devices.get(id);
+          const to = pos.get(id);
+          if (!d) return [];
+          const at = (p: { x: number; y: number }) => ({ x: p.x + d.width / 2, y: p.y + d.height / 2 });
+          return [{ from: at(d), to: at(to ?? d) }];
+        });
+        if (!pos.has(l.sourceId) && !pos.has(l.targetId)) continue;
+        const after = followBends(before, ends);
+        if (after.some((p, i) => p.x !== before[i]!.x || p.y !== before[i]!.y))
+          cmds.push(new UpdateLinkCommand(l.id, { waypoints: before }, { waypoints: after }));
+      }
+      history.dispatch(transaction('Tidy up', cmds), model);
       rebuildIndex();
       history.commitCoalesceBoundary();
       set({
@@ -3483,35 +3505,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canRedo: history.canRedo,
         dirty: true,
       });
-    },
-
-    autoLayoutBySite() {
-      const ds = [...model.devices.values()];
-      if (ds.length === 0) return;
-      const pos = autoLayoutGrouped(
-        ds.map((d) => ({ id: d.id, width: d.width, height: d.height, group: d.location })),
-        [...model.links.values()].map((l) => ({
-          sourceId: l.sourceId,
-          targetId: l.targetId,
-        })),
-      );
-      const cmds: Command[] = [];
-      for (const d of ds) {
-        if (d.locked || model.layers.get(d.layerId)?.locked) continue;
-        const p = pos.get(d.id);
-        if (!p || (p.x === d.x && p.y === d.y)) continue;
-        cmds.push(new MoveDeviceCommand(d.id, { x: d.x, y: d.y }, p));
-      }
-      if (cmds.length === 0) return;
-      history.dispatch(transaction('Auto-layout by site', cmds), model);
-      rebuildIndex();
-      history.commitCoalesceBoundary();
-      set({
-        rev: get().rev + 1,
-        canUndo: history.canUndo,
-        canRedo: history.canRedo,
-        dirty: true,
-      });
+      return pos.size;
     },
 
     groupSelection() {

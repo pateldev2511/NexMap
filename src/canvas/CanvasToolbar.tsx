@@ -15,7 +15,7 @@ interface Props {
   onToggleProjection: () => void;
   /** Blueprint skin on/off (back to flat). */
   onToggleBlueprint: () => void;
-  onAutoLayout: () => void;
+  onTidy: () => void;
   /** Flow lens ("stress-test your design") — read-only blast-radius mode. */
   flowMode: boolean;
   onToggleFlow: () => void;
@@ -36,7 +36,7 @@ export function CanvasToolbar({
   projection,
   onToggleProjection,
   onToggleBlueprint,
-  onAutoLayout,
+  onTidy,
   flowMode,
   onToggleFlow,
 }: Props) {
@@ -90,11 +90,11 @@ export function CanvasToolbar({
       </button>
       <button
         className={styles.icon}
-        onClick={onAutoLayout}
-        title="Auto-layout - tidy the diagram (Cmd+Shift+L)"
-        aria-label="Auto-layout"
+        onClick={onTidy}
+        title="Tidy up: straighten rows, columns and gaps. Keeps your arrangement (Cmd+Shift+L)"
+        aria-label="Tidy up"
       >
-        <NexIcon name="auto-layout" />
+        <NexIcon name="tidy" />
       </button>
       <ColourButton className={styles.icon!} activeClass={styles.active!} />
       <span className={styles.divider} />
