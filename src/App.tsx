@@ -105,6 +105,7 @@ const SubnetCalcDialog = lazy(() =>
 const CompareDialog = lazy(() =>
   import('./ui/dialogs/CompareDialog').then((m) => ({ default: m.CompareDialog })),
 );
+const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
 
 /** Warm both designers' chunks in idle time, once per page. */
 let prefetched = false;
@@ -227,6 +228,7 @@ export function App() {
   const [showOutline, setShowOutline] = useState(false);
   const [subnetCalc, setSubnetCalc] = useState<{ cidr?: string } | null>(null);
   const [showCompare, setShowCompare] = useState(false);
+  const [labels, setLabels] = useState<{ rackId?: string } | null>(null);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
   // since App owns the dialogs but doesn't pass props that deep.
   useEffect(
@@ -234,6 +236,7 @@ export function App() {
       onDialogRequest((r) => {
         if (r.dialog === 'subnet-calc') setSubnetCalc({ cidr: r.cidr });
         else if (r.dialog === 'compare') setShowCompare(true);
+        else if (r.dialog === 'labels') setLabels({ rackId: r.rackId });
       }),
     [],
   );
@@ -851,6 +854,7 @@ export function App() {
               <SubnetCalcDialog initialCidr={subnetCalc.cidr} onClose={() => setSubnetCalc(null)} />
             )}
             {showCompare && <CompareDialog onClose={() => setShowCompare(false)} />}
+            {labels && <LabelDialog rackId={labels.rackId} onClose={() => setLabels(null)} />}
             {showSettings && (
               <SettingsDialog
                 theme={theme}
@@ -881,6 +885,13 @@ export function App() {
                 { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
+                {
+                  id: 'labels',
+                  label: 'Print labels…',
+                  hint: 'cables, devices and patch panels',
+                  group: 'File',
+                  run: () => setLabels({}),
+                },
               ];
               // Conductor (slice 1): summon a device by name. Type its name in the
               // palette and it appears, selected, with the view jumped to it — the
@@ -1230,7 +1241,7 @@ export function App() {
                 },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare']);
+              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare', 'labels']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
