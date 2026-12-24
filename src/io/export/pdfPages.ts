@@ -10,6 +10,7 @@
 import { isoProjectPx } from '@/canvas/iso';
 import { ISO_TILE } from '@/canvas/isoFloor';
 import { GRID_SIZE } from '@/canvas/viewport';
+import { isParked } from '@/model/parked';
 import { computeColourView, parseVlanList } from '@/model/colourBy';
 import type { CanvasObject, Device, Link, NexMapDocument } from '@/model/types';
 
@@ -96,7 +97,8 @@ const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
  * One area per labelled zone, else per site. Null when that says nothing: fewer than two.
  * A device in nested zones belongs to the innermost; whatever is in none comes last.
  */
-export function planAreas(scene: Scene, doc: Pick<NexMapDocument, 'vlans' | 'subnets' | 'locations' | 'racks'>): Area[] | null {
+export function planAreas(whole: Scene, doc: Pick<NexMapDocument, 'vlans' | 'subnets' | 'locations' | 'racks'>): Area[] | null {
+  const scene = { ...whole, devices: whole.devices.filter((d) => !isParked(d)) };
   const zones = scene.objects
     .flatMap((o) => (o.kind === 'shape' && text(o.label) ? [o] : []))
     .sort((a, b) => a.width * a.height - b.width * b.height);

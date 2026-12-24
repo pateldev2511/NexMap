@@ -76,6 +76,8 @@ import { alongLine, carriedVlans } from './linkArt';
 import { vlanLooks as lookUpVlans } from '@/model/vlanLook';
 import { drawnLine, linkExtent } from './linkScene';
 import { useVlanLooks } from './useVlanLooks';
+import { isParked } from '@/model/parked';
+import { RackGearHint } from './RackGearHint';
 import { tidyDiagram } from './tidyUp';
 import type { Box } from '@/lib/spatial-index';
 import { noteCanvasCopy } from '@/io/import/canvasClipboard';
@@ -335,7 +337,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // Only while the lens is on: with Flow off these copies ran on every drag frame
   // for nothing (#79), so they stay a stable empty array.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const flowDevices = useMemo(() => (flowMode ? store().devicesAll() : NO_DEVICES), [rev, flowMode]);
+  const flowDevices = useMemo(() => (flowMode ? store().devicesAll().filter((d) => !isParked(d)) : NO_DEVICES), [rev, flowMode]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const flowLinks = useMemo(() => (flowMode ? store().linksAll() : NO_LINKS), [rev, flowMode]);
   // Flow (stress-test) is an interaction MODE (#87): while it is on the canvas is
@@ -408,6 +410,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     const o = id ? store().getObject(id) : undefined;
     const target = d ?? o;
     if (!target || size.w === 0) return;
+    if (d && isParked(d)) {
+      store().setFlash(`${d.name || 'This device'} is in a rack and not on this diagram.`);
+      return;
+    }
     setViewport((v) => {
       const scale = Math.max(v.scale, 0.75);
       const cx = target.x + target.width / 2;
@@ -1140,7 +1146,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     if (size.w === 0 || b.width <= 0 || b.height <= 0) return;
     if (projection === 'iso') {
       // Projecting the bounding BOX leaves big empty corners; frame what's really there.
-      const pts = [...store().devicesAll(), ...store().objectsAll()].flatMap((o) =>
+      const pts = [...store().devicesAll().filter((d) => !isParked(d)), ...store().objectsAll()].flatMap((o) =>
         [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) =>
           isoProjectPx(o.x + i! * o.width, o.y + j! * o.height, GRID_SIZE, ISO_TILE),
         ),
@@ -1173,7 +1179,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     setViewport({ scale, tx: size.w / 2 - mid.x * scale, ty: TOP + h / 2 - mid.y * scale });
   };
   frameContentRef.current = frameContent;
-  const deviceCount = store().devicesAll().length;
+  const deviceCount = store().devicesAll().filter((d) => !isParked(d)).length;
   const docIdentity = useProjectStore((s) => s.docIdentity);
   const framedRef = useRef({ count: deviceCount, projection, sized: false, doc: docIdentity });
   useLayoutEffect(() => {
@@ -1907,7 +1913,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       (hasSize
         ? store().visibleLinks({ x: boxX, y: boxY, width: boxW, height: boxH })
         : []
-      ).filter((l) => store().isLayerVisible(l.layerId)),
+      ).filter(
+        (l) =>
+          store().isLayerVisible(l.layerId) &&
+          // A link to gear that isn't on the diagram would run off to nowhere.
+          [l.sourceId, l.targetId].every((id) => !isParked(store().getDevice(id)!)),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rev, store, hasSize, boxX, boxY, boxW, boxH],
   );
@@ -2677,6 +2688,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       {colour && <ColourLegend view={colour.view} />}
       <ColourMenu />
       <PathPickHint />
+      {!editLocked && <RackGearHint />}
 
       {flowActive && (
         <FlowHud
@@ -3261,6 +3273,7 @@ function selectionBounds(s: ProjectStore): RBox | null {
   };
   for (const id of s.selection) {
     const d = s.getDevice(id);
+    if (d && isParked(d)) continue;
     if (d) {
       inc(d.x, d.y, d.width, d.height);
       continue;

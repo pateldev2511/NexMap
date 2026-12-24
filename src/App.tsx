@@ -1309,6 +1309,13 @@ export function App() {
                 { id: 'import', label: 'Import…', group: 'File', run: () => setImporting({}) },
                 { id: 'nextext', label: 'NexText (describe in text)…', group: 'Build', run: () => setNexText(true) },
                 {
+                  id: 'rack-gear',
+                  label: 'Add rack gear to the diagram',
+                  hint: 'connected the way it is cabled',
+                  group: 'Build',
+                  run: () => void st().addRackGearToDiagram(),
+                },
+                {
                   id: 'tidy',
                   label: 'Tidy up',
                   hint: 'align rows, columns and gaps; keeps your layout',

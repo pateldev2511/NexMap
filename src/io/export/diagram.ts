@@ -8,6 +8,7 @@ import type { StrokeHealth } from '@/canvas/connector';
 import type { SpriteData } from '@/canvas/sprites';
 import type { CanvasObject, Device, Link, Vlan } from '@/model/types';
 import type { ColourView } from '@/model/colourBy';
+import { isParked } from '@/model/parked';
 import { buildSvg } from './buildSvg';
 
 export interface DiagramScene {
@@ -46,7 +47,9 @@ export function buildDiagramSvg(
   opts: DiagramRenderOptions,
   date: string = localDate(),
 ): string {
-  return buildSvg(scene.devices, scene.links, {
+  // Rack gear that was never put on the diagram isn't part of the drawing.
+  const drawn = scene.devices.filter((d) => !isParked(d));
+  return buildSvg(drawn, scene.links, {
     background: opts.background,
     includeLabels: opts.includeLabels,
     objects: scene.objects,

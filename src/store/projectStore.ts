@@ -148,6 +148,8 @@ import {
 import { planPruneDanglingLinks, planClearDanglingIfaces } from '@/model/integrity';
 import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
 import { parsePartsList, planMount } from '@/rack/partsList';
+import { planOntoDiagram } from '@/rack/ontoDiagram';
+import { PARKED, isParked } from '@/model/parked';
 import { planShift, type ShiftPlan } from '@/rack/rackMove';
 import { catalogPorts } from '@/rack/catalogPorts';
 import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
@@ -1089,6 +1091,11 @@ export interface ProjectStore {
    * (free ports, P-### labels, estimated lengths). One undo. Returns cables added.
    */
   patchFromTopology(): number;
+  /**
+   * Put rack gear that isn't on the network diagram yet on it, beside what is there, with the
+   * connections its cabling already has. One undoable step; returns how many were added.
+   */
+  addRackGearToDiagram(): number;
   /** Rebalance A/B power by flipping single-corded gear to even the load. One undo. Returns devices moved. */
   balancePower(): number;
   /**
@@ -3496,7 +3503,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     tidyUp(covers) {
-      const visible = [...model.devices.values()].filter((d) => get().isLayerVisible(d.layerId));
+      const visible = [...model.devices.values()].filter((d) => !isParked(d) && get().isLayerVisible(d.layerId));
       const free = (d: Device) => !d.locked && !model.layers.get(d.layerId)?.locked;
       const picked = visible.filter((d) => get().selection.has(d.id) && free(d));
       const only = picked.length > 1 ? new Set(picked.map((d) => d.id)) : null;
@@ -3942,7 +3949,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     boxSelect(box, additive = false) {
       const next = additive ? new Set(get().selection) : new Set<string>();
-      for (const id of index.query(box)) next.add(id);
+      for (const id of index.query(box)) if (get().isLayerVisible(movable(id)!.layerId)) next.add(id);
       set({ selection: next, selectedPort: null });
     },
 
@@ -3950,21 +3957,22 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const next = additive ? new Set(get().selection) : new Set<string>();
       const inside = (x: number, y: number) => pointInPolygon(x, y, points);
       for (const d of model.devices.values()) {
-        if (inside(d.x + d.width / 2, d.y + d.height / 2)) next.add(d.id);
+        if (get().isLayerVisible(d.layerId) && inside(d.x + d.width / 2, d.y + d.height / 2)) next.add(d.id);
       }
       for (const o of model.objects.values()) {
-        if (inside(o.x + o.width / 2, o.y + o.height / 2)) next.add(o.id);
+        if (get().isLayerVisible(o.layerId) && inside(o.x + o.width / 2, o.y + o.height / 2)) next.add(o.id);
       }
       set({ selection: next, selectedPort: null });
     },
 
     selectAll() {
       set({
+        // What can be seen: Select all then Delete must not take things nobody was looking at.
         selection: new Set([
-          ...model.devices.keys(),
-          ...model.objects.keys(),
-          ...model.links.keys(),
-        ]),
+          ...[...model.devices.values()].filter((d) => !isParked(d) && get().isLayerVisible(d.layerId)),
+          ...[...model.objects.values()].filter((o) => !(o.kind === 'text' && o.rackScope) && get().isLayerVisible(o.layerId)),
+          ...[...model.links.values()].filter((l) => get().isLayerVisible(l.layerId)),
+        ].map((e) => e.id)),
       });
     },
 
@@ -4898,7 +4906,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
               )
             : [];
           const interfaces = (catalog && catalogPorts(ports, catalog.id)) ?? ports;
-          const dev = createDevice(p.type, -9999, -9999, firstLayerId(), {
+          const dev = createDevice(p.type, PARKED, PARKED, firstLayerId(), {
             ...(td.name ? { name: td.name } : {}),
             ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
             interfaces,
@@ -4948,7 +4956,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         const watts = catalog?.watts ?? preset.watts;
         const weightKg = catalog?.weightKg ?? preset.weightKg;
         const ports = Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i)));
-        const dev = createDevice(preset.type, -9999, -9999, firstLayerId(), {
+        const dev = createDevice(preset.type, PARKED, PARKED, firstLayerId(), {
           name,
           ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
           interfaces: (catalog && catalogPorts(ports, catalog.id)) ?? ports,
@@ -5013,7 +5021,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         set({ flash: `No free rail channel in ${rack.name} for another PDU.` });
         return null;
       }
-      const dev = createDevice(preset.type, -9999, -9999, firstLayerId(), {
+      const dev = createDevice(preset.type, PARKED, PARKED, firstLayerId(), {
         name: uniqueName(`PDU ${feed}`, [...model.devices.values()].map((d) => d.name)),
         interfaces: Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i))),
         rackId,
@@ -5088,7 +5096,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const { ru, ruSpan, mount, side, bay } = slot;
       // Parked far off the network canvas: rack gear isn't part of that drawing.
       const device: Device = {
-        ...createDevice(type, -9999, -9999, firstLayerId()),
+        ...createDevice(type, PARKED, PARKED, firstLayerId()),
         ...fields,
         rackId, ru, ruSpan, mount, side, bay,
       };
@@ -5236,6 +5244,36 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return n;
     },
 
+    addRackGearToDiagram() {
+      const plan = planOntoDiagram([...model.devices.values()], [...model.links.values()], [...model.rackCables.values()]);
+      const n = plan.moves.length;
+      if (n === 0) {
+        set({ flash: 'Everything in your racks that belongs on the diagram is on it.' });
+        return 0;
+      }
+      const layer = firstLayerId();
+      history.dispatch(
+        transaction('Add rack gear to the diagram', [
+          ...plan.moves.map((m) => new MoveDeviceCommand(m.id, m.from, m.to)),
+          ...plan.links.map((l) => new AddLinkCommand({ ...newLink(l.sourceId, l.targetId, layer), ...l })),
+        ]),
+        model,
+      );
+      rebuildIndex();
+      history.commitCoalesceBoundary();
+      const k = plan.links.length;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        selection: new Set(),
+        flash: `Added ${n} device${n === 1 ? '' : 's'}${k ? ` and the ${k === 1 ? 'connection' : `${k} connections`} cabled between them` : ''}. ${keys('⌘Z')} undoes it.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
     balancePower() {
       const proposal = proposePowerBalance([...model.devices.values()]);
       if (!proposal.flips.length) return 0;
@@ -5373,7 +5411,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         maxX = Math.max(maxX, x + width);
         maxY = Math.max(maxY, y + height);
       };
-      for (const d of model.devices.values()) includeBox(d.x, d.y, d.width, d.height);
+      for (const d of model.devices.values()) if (!isParked(d)) includeBox(d.x, d.y, d.width, d.height);
       for (const o of model.objects.values()) {
         if (o.kind === 'text' && o.rackScope) continue; // lives on a rack elevation
         includeBox(o.x, o.y, o.width, o.height);

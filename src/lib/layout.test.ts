@@ -115,6 +115,21 @@ describe('autoLayoutPositions — read top down', () => {
     expect(rows(inside, l('f1-f2 f1-core f2-core')).map((r) => r.length)).toEqual([2, 1]);
   });
 
+  it('routers outside a firewall pair go on top, pairs on one row, though none share neighbours', () => {
+    const rows = (['r-1:router', 'r-2:router', 'fw-1:firewall', 'fw-2:firewall', 'c-1:switch', 'c-2:switch'] as const).map((s) => {
+      const [id, type] = s.split(':') as [string, NonNullable<LayoutNode['type']>];
+      return { ...n(id), type, name: id };
+    });
+    const link = (a: string, b: string) => ({ sourceId: a, targetId: b });
+    const pos = autoLayoutPositions(rows, [link('r-1', 'fw-1'), link('r-2', 'fw-2'), link('fw-1', 'c-1'), link('fw-2', 'c-2'), link('c-1', 'c-2')]);
+    const y = (id: string) => pos.get(id)!.y;
+    expect([y('r-2'), y('fw-2'), y('c-2')]).toEqual([y('r-1'), y('fw-1'), y('c-1')]);
+    expect(y('r-1') < y('fw-1') && y('fw-1') < y('c-1')).toBe(true);
+    // Without the routers the firewall pair leads.
+    const inner = autoLayoutPositions(rows.slice(2), [link('fw-1', 'c-1'), link('fw-2', 'c-2'), link('c-1', 'c-2')]);
+    expect(inner.get('fw-1')!.y).toBe(inner.get('fw-2')!.y);
+  });
+
   it('keeps a hub above its branch routers when no internet is drawn', () => {
     const nodes = ['b1', 'b2', 'hq', 'b3'].map((id) => t(id, 'router'));
     expect(rows(nodes, l('hq-b1 hq-b2 hq-b3'))[0]).toEqual(['hq']);

@@ -51,12 +51,15 @@ function seed(offscreen: number): string {
 
 /** Spy the store's per-item and cull calls; survives setState (methods are copied). */
 function spies() {
-  return {
+  const sp = {
     vis: vi.spyOn(s(), 'isLayerVisible'),
     devices: vi.spyOn(s(), 'visibleDevices'),
     objects: vi.spyOn(s(), 'visibleObjects'),
     links: vi.spyOn(s(), 'visibleLinks'),
   };
+  // A spy copied into the state by setState outlives its test, and comes back with its calls.
+  for (const spy of Object.values(sp)) spy.mockClear();
+  return sp;
 }
 
 /** Opening a design frames all of it; these tests need most of it to stay out of view. */

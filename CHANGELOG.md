@@ -32,6 +32,8 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Fixed
 
+- Select all, box select and lasso leave hidden layers alone, so a following Delete can't remove
+  things you can't see.
 - The command palette runs the highlighted command, always. Pressing Enter right after typing, or
   just as an autosave finished, could run a different one or nothing.
 - Copies of a device keep everything about the hardware (power, depth, description, size) and no
@@ -53,6 +55,8 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Changed
 
+- Build and test tools updated to current major versions (Vite 8, Vitest 5): no known vulnerabilities
+  left in any dependency.
 - Click a library device to add it. The double-click picker filters as you type, and a new text note
   takes your typing straight away.
 - NexText places new devices with the internet or firewall on top and one row per hop.
@@ -63,6 +67,11 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
+- **From rack to network diagram in one click.** Open a project built in the rack designer in the
+  network designer, and NexMap offers to add its gear: arranged from the edge down, and connected the
+  way it is cabled, traced through patch panels, with port names. Power gear, panels and cable
+  managers stay in the rack. Before, everything lay in one pile far off the canvas and threw off
+  Fit to screen, the minimap and exports.
 - **Edit many at once.** Select several devices or connections and set vendor, model, role, status,
   location, owner, VLANs, bandwidth or routing on all of them, in one undo step.
 - **An install packet you can build from.** Rack PDFs give each rack face a page of its own, then the
