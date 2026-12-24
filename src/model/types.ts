@@ -1,7 +1,7 @@
 /**
  * NexMap data model.
  *
- * Invariants (from PLAN.md §2 / spec Data Model):
+ * Invariants (from docs/archive/2026-05-mvp-plan.md §2 / spec Data Model):
  *  - Every object has a stable string ID.
  *  - Links reference device IDs, never names — renaming never breaks a connection.
  *  - Unknown/future fields are preserved through load→save via `extra` (DA-D1).
@@ -37,6 +37,12 @@ export type DeviceType =
   | 'patch-panel'
   | 'ups'
   | 'camera'
+  // Endpoints and edge gear (schema-additive: an older build draws them as generic).
+  | 'laptop'
+  | 'ip-phone'
+  | 'mobile'
+  | 'modem'
+  | 'nas'
   // Cloud objects (Phase 6).
   | 'vpc'
   | 'cloud-subnet'
@@ -82,13 +88,13 @@ export interface Interface {
    */
   vlan?: number;
   /**
-   * Which face of the device this port sits on (schema v5). Absent → 'front'.
+   * Which face of the device this port sits on (schema v8). Absent → 'front'.
    * A patch panel models BOTH faces: front jacks and rear punchdowns are separate
    * ports coupled by `throughTo`, because each side is cabled independently.
    */
   side?: 'front' | 'rear';
   /**
-   * Internally coupled partner port ON THE SAME DEVICE (schema v5) — a patch-panel
+   * Internally coupled partner port ON THE SAME DEVICE (schema v8) — a patch-panel
    * pass-through, i.e. the front jack and the rear punchdown of one physical
    * circuit.
    *
@@ -99,6 +105,13 @@ export interface Interface {
    * the cabling does not have.
    */
   throughTo?: string;
+  /**
+   * Per-port IP address (schema v5 additive). An IPv4 address, optionally with a
+   * /prefix, e.g. "10.0.0.2" or "10.0.0.2/24". Absent → the port is unaddressed.
+   * Participates in the same duplicate/invalid/outside-subnet validations as a
+   * device's management IP.
+   */
+  ip?: string;
   notes?: string;
   extra?: ExtraFields;
 }
@@ -161,6 +174,22 @@ export interface Device {
   /** Power draw (watts) and weight (kg) for the rack power/weight budget. Optional. */
   watts?: number;
   weightKg?: number;
+  /** Chassis depth (mm) for rack depth-fit. Additive and optional: absent → not checked. */
+  depthMm?: number;
+  /**
+   * What a passive rack accessory is, when its device type can't say (a cable manager is
+   * type 'generic'). Lets cable runs be routed through managers; on the 0U rail it is a
+   * vertical manager. 'none' says a unit is NOT one even though its name reads like one
+   * ("cm-01"). Additive and optional.
+   */
+  rackAccessory?: 'cable-manager' | 'none';
+  /**
+   * Whether this device belongs in the logical network (additive and optional). Absent →
+   * automatic: power gear, patch panels, cable managers and port-less rack fillers are
+   * physical-only; everything else is a network device. Read through
+   * `expectsLogicalLinks` (model/topologyRole.ts), which ignores any other value.
+   */
+  topologyRole?: 'logical' | 'physical-only';
   /** Unit list price (USD) for the bill-of-materials cost rollup (schema v3 additive). Optional. */
   priceUsd?: number;
   /** Airflow direction for hot-aisle hinting (schema v3 additive). Absent → front-to-rear. */
@@ -171,6 +200,21 @@ export interface Device {
    * (survives losing either feed). Absent → single feed 'A' (back-compat).
    */
   powerFeed?: 'A' | 'B' | 'AB';
+  /**
+   * A PDU's input rating: the circuit's amps and volts, as printed on the strip or its
+   * breaker. Single-phase capacity is amps × volts; three-phase is √3 × amps × volts,
+   * with volts line-to-line (208, 400). Additive and optional: absent → the strip's load
+   * isn't checked; absent phases → single-phase.
+   */
+  ratedAmps?: number;
+  ratedVolts?: number;
+  ratedPhases?: 1 | 3;
+  /**
+   * A rack UPS's output rating in watts (its nameplate W, not VA). The UPS backs the feed
+   * in `powerFeed`; the load on that feed is checked against it. Additive and optional:
+   * absent → not checked.
+   */
+  ratedWatts?: number;
   /**
    * Lifecycle state (schema v3 additive). Absent → 'active'. Drives a status tint on the
    * rack art so planned/decommissioned gear reads differently from live gear.
@@ -389,8 +433,12 @@ export interface View {
   /** Layer IDs hidden in this view. */
   hiddenLayers: string[];
   camera?: { tx: number; ty: number; scale: number };
-  /** Render projection for this view (Phase 9). Absent = flat (back-compat). */
-  projection?: 'flat' | 'iso';
+  /**
+   * Render projection for this view (Phase 9). `blueprint` is the drafting skin
+   * over flat geometry. Absent = flat (back-compat); an older build that doesn't
+   * know `blueprint` falls back to flat, since it only special-cases `iso`.
+   */
+  projection?: 'flat' | 'iso' | 'blueprint';
 }
 
 /**
@@ -448,6 +496,11 @@ export interface Rack {
   /** Capacity caps for the power/weight budget (additive, optional). */
   maxWatts?: number;
   maxWeightKg?: number;
+  /**
+   * Usable mounting depth, front rail to rear (mm). Additive and optional: absent →
+   * depth isn't checked (an open two-post rack has no depth limit).
+   */
+  depthMm?: number;
   /** Left-to-right order in the multi-rack row view; absent → insertion order. */
   order?: number;
   /**
@@ -506,6 +559,33 @@ export interface ProjectMeta {
  * Reserved collections are kept as `unknown[]` so the schema is forward-stable
  * and can round-trip future content without dropping it.
  */
+/**
+ * An authored, parameterized invariant (schema v7). Kinds:
+ *  - 'connectivity': "every `fromRole` connects to at least `min` `toRole`"
+ *  - 'isolation':    "no `fromRole` may reach any `toRole`" (path-level, `min` unused)
+ *  - 'placement':    "every `fromRole` lives in `subnet`"
+ *  - 'count':        "at least `min` `fromRole`" (role or device type)
+ * The shape leaves room for more; an unknown kind is preserved and skipped.
+ */
+export interface CustomRuleSpec {
+  id: string;
+  kind: 'connectivity' | 'isolation' | 'placement' | 'count' | 'naming';
+  /** The role the rule is about (count, naming: matches a device's role OR its type). */
+  fromRole: string;
+  /** Target role (connectivity/isolation); unused ('') for placement and count. */
+  toRole: string;
+  /** Connectivity: minimum neighbors. Count: minimum devices. Else 0. */
+  min: number;
+  /** Placement only: the subnet a role must live in, by name or exact CIDR. */
+  subnet?: string;
+  /**
+   * Naming only: the name template, e.g. "FW-#" — `#` stands for a number, `*` for
+   * anything; the rest is literal. Additive (no schema bump): older builds keep the
+   * rule and report it "not checked".
+   */
+  pattern?: string;
+}
+
 export interface NexMapDocument {
   schemaVersion: number;
   appVersion: string;
@@ -526,6 +606,20 @@ export interface NexMapDocument {
    */
   locations: Location[];
   views: View[];
+  /**
+   * Declarative invariants the design has opted into, by id (schema v6). The rules
+   * a design asserts about itself travel with the file; unknown ids are preserved
+   * and simply ignored, so a rule added in a newer build round-trips safely.
+   */
+  invariants: string[];
+  /** Authored, parameterized rules (role-based connectivity, schema v7). */
+  customRules: CustomRuleSpec[];
+  /**
+   * Ids of declared rules (built-in or authored) the design enforces: an edit that
+   * would break one is taken back. Optional and additive — no schema bump; a build
+   * that predates it opens the file fine and simply doesn't enforce.
+   */
+  enforcedRules?: string[];
   // Forward-declared, unused yet — preserved verbatim on load→save.
   interfaces: unknown[];
   assets: unknown[];
@@ -539,4 +633,6 @@ export interface ValidationIssue {
   message: string;
   /** Object IDs this issue points at, for jump-to-object (DA-DES-2.5). */
   objectIds: string[];
+  /** For an address finding (duplicate IP): the canonical address, so the UI can open the field that holds it. */
+  address?: string;
 }

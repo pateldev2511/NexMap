@@ -67,10 +67,10 @@ test('3D: drag from the library onto the rack', async ({ page }) => {
   await expect.poll(() => devices(page)).toBe(before + 1);
 });
 
-test('network links are only coloured by risk while the Health tab is open', async ({ page }) => {
-  page.on('dialog', (d) => d.accept());
-  await page.getByRole('button', { name: 'Switch designer' }).click();
-  await page.getByRole('button', { name: /Network Designer/ }).click();
+test('network links are only coloured by risk while the Health tab is open', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage(); // no rack draft to recover
+  await page.goto('/');
+  await page.getByRole('button', { name: /Network Designer/ }).first().click();
   await page.getByRole('button', { name: /Branch office/ }).click();
   const amber = () => page.locator('path[class*="_link_"][style*="217, 119, 6"]').count();
   await page.waitForTimeout(600); // health is debounced
@@ -139,19 +139,19 @@ test('3D: the selected device can be dragged to a new slot; the room does not tu
 });
 
 test.describe('on a tablet', () => {
-  test('panels are drawers: pick gear, the drawer closes, tap the rack', async ({ page }) => {
+  test('one pane at a time: pick gear, the rack comes back, tap it', async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 1100 });
     const before = await devices(page);
     await expect(chip(page)).toBeHidden();
     const canvas = (await page.locator('[data-canvas-surface]').boundingBox())!;
     expect(canvas.width).toBeGreaterThan(700); // the rack gets the screen
-    await page.getByRole('button', { name: 'Gear', exact: true }).click();
+    await page.getByRole('tab', { name: /Library/ }).click();
     await chip(page).click();
     await expect(chip(page)).toBeHidden();
     const at = await emptyBay(page);
     await page.mouse.click(at.x, at.y);
     await expect.poll(() => devices(page)).toBe(before + 1);
-    await page.getByRole('button', { name: 'Details', exact: true }).click();
+    await page.getByRole('tab', { name: /Inspect/ }).click();
     await expect(page.getByRole('heading', { name: 'Selected device' })).toBeVisible();
   });
 });

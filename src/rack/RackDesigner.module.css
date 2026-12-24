@@ -397,6 +397,36 @@
   line-height: 1.35;
 }
 
+/* What an artifact covers and the file it saves as. */
+.exportScope {
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* An export that didn't render: says why, with Retry. */
+.exportError,
+.exportBusy {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.exportError {
+  border: 1px solid #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.exportBusy {
+  border: 1px solid var(--chrome-border);
+  color: var(--chrome-fg-muted);
+}
+
 /* SVG rack interaction */
 .svg {
   display: block;
@@ -419,6 +449,37 @@
     opacity: 0.4;
   }
 }
+
+/* Signal flow along a patched cable: a bright packet of light travelling from
+   the A plug to the B plug, so a wired elevation reads as a live, carrying
+   fabric rather than a static drawing. Shares the network canvas's motion
+   language. Frozen to a steady sheen under reduced-motion. */
+@keyframes rackCableFlow {
+  to {
+    stroke-dashoffset: -34;
+  }
+}
+.cableFlow {
+  stroke-dasharray: 1 16;
+  stroke-dashoffset: 0;
+  animation: rackCableFlow 1.25s linear infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cableFlow {
+    animation: none;
+    opacity: 0.35 !important;
+    stroke-dasharray: 1 7;
+  }
+}
+
+/* Living-motion dial (Settings): the rack cable light-packets are traveling
+   motion, so both 'subtle' and 'off' freeze them. See Canvas.module.css. */
+:root[data-motion='off'] .cableFlow,
+:root[data-motion='subtle'] .cableFlow {
+  animation: none;
+}
+
 .devhit {
   cursor: grab;
 }
@@ -456,7 +517,9 @@
   border: 1px solid var(--chrome-border);
   border-radius: 12px;
   width: 460px;
-  max-width: 92vw;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
 }
 .dialog .dhead {
@@ -718,7 +781,7 @@
 /* ── Ops cockpit redesign ─────────────────────────────────────────────────── */
 .root {
   grid-template-columns: var(--lib-w, 250px) minmax(0, 1fr) var(--side-w, 312px);
-  grid-template-rows: 52px 1fr;
+  grid-template-rows: minmax(52px, auto) minmax(0, 1fr);
   background:
     var(--canvas-bg);
 }
@@ -727,8 +790,20 @@
   gap: 7px;
   padding: 0 10px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+}
+/* A laptop can't fit every single-rack command on one line: wrap, never cut off. */
+@media (min-width: 901px) {
+  .toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-block: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .toolbar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 }
 
 .brandBlock {
@@ -794,6 +869,8 @@
 .panelTabs,
 .inspectorTabs {
   display: flex;
+  /* Five tabs do not fit a 300px inspector on one line (#89): wrap, never clip. */
+  flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
   margin-bottom: 10px;
@@ -1132,6 +1209,56 @@
   border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--chrome-border));
 }
 
+.powerOver {
+  color: var(--sev-warn);
+  border-color: color-mix(in srgb, var(--sev-warn) 40%, var(--chrome-border));
+}
+
+.ratingPair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ratingPair input {
+  width: 0;
+  flex: 1;
+}
+
+.ratingPair span {
+  color: var(--chrome-fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cordList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--chrome-fg);
+}
+
+.cordList small {
+  color: var(--chrome-fg-muted);
+}
+
+.cordList b {
+  display: inline-block;
+  min-width: 54px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.cordList i {
+  color: var(--chrome-fg-muted);
+}
+
+.cordList .fateBad {
+  color: var(--sev-warn);
+}
+
 .fieldHint {
   display: flex;
   align-items: center;
@@ -1387,52 +1514,6 @@
   }
 }
 
-@media (max-width: 1000px) {
-  .root {
-    grid-template-columns: 0 minmax(0, 1fr) 0;
-  }
-  .lib,
-  .side {
-    grid-column: 1 / 4;
-    z-index: 21;
-    width: min(320px, 86vw);
-    box-shadow: var(--float);
-  }
-  .side {
-    justify-self: end;
-  }
-  .noLibrary .lib,
-  .noDetails .side {
-    width: 0;
-    box-shadow: none;
-  }
-  .scrim {
-    grid-column: 1 / 4;
-    grid-row: 2;
-    z-index: 20;
-    background: rgba(10, 14, 20, 0.38);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) and (max-width: 1000px) {
-  :global(:root[data-fx='on']) .lib {
-    animation: drawerLeft 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-  :global(:root[data-fx='on']) .side {
-    animation: drawerRight 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-}
-@keyframes drawerLeft {
-  from {
-    transform: translateX(-100%);
-  }
-}
-@keyframes drawerRight {
-  from {
-    transform: translateX(100%);
-  }
-}
-
 @container (max-width: 540px) {
   .stageBar {
     flex-wrap: wrap;
@@ -1590,5 +1671,211 @@
   from {
     opacity: 0;
     transform: translate(-50%, 14px);
+  }
+}
+
+/* Paste a parts list (PartsListPanel). */
+.partsHint {
+  margin: 6px 0 8px;
+  font-size: 12px;
+  color: var(--chrome-fg-muted);
+}
+.partsInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font: 12px/1.5 var(--font-mono);
+  color: var(--chrome-fg);
+  background: var(--chrome-bg-2);
+  border: 1px solid var(--chrome-border);
+  border-radius: 8px;
+  resize: vertical;
+}
+.partsInput:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.partsPreview {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+  border-top: 1px solid var(--chrome-border);
+}
+.partsPreview li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 2px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+.partsQty {
+  flex: none;
+  min-width: 28px;
+  font-weight: 600;
+  color: var(--chrome-fg-muted);
+}
+.partsLabel {
+  flex: 1;
+  min-width: 0;
+}
+.partsLabel small {
+  color: var(--chrome-fg-muted);
+}
+.partsWhere {
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--chrome-fg-muted);
+}
+.partsUnknown .partsLabel,
+.partsUnknown .partsWhere {
+  color: var(--chrome-fg-muted);
+}
+.partsShort .partsWhere {
+  color: var(--sev-warn);
+  font-weight: 600;
+}
+.partsFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--chrome-fg-muted);
+}
+
+/* Cable-manager fill chips under the cable schedule header. */
+.laneFill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 6px;
+  font-size: 11px;
+  color: var(--chrome-fg-muted);
+}
+.laneFill span {
+  padding: 1px 6px;
+  border: 1px solid var(--chrome-border, rgba(127, 127, 127, 0.3));
+  border-radius: 999px;
+}
+.laneFill .laneOver {
+  color: var(--sev-warn);
+  border-color: var(--sev-warn);
+}
+/* A cable's route through cable managers: its own line under the endpoints. */
+.cable:has(.route) {
+  flex-wrap: wrap;
+  row-gap: 1px;
+}
+.cable:has(.route) .ep {
+  flex: 1 1 0; /* shrink to an ellipsis rather than wrap the labels */
+}
+.cable .route {
+  flex-basis: 100%;
+  padding-left: 19px;
+  font: 10px var(--font-mono);
+  color: var(--chrome-fg-muted);
+}
+
+/* The one-line verdict above the "If feed A fails" legend. */
+.failureVerdict {
+  align-self: center;
+  max-width: 100%;
+  margin: -6px 0 14px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--chrome-fg);
+}
+
+/* ── Narrow screens: one panel at a time (issue #89) ─────────────────────────
+   Same 900px breakpoint as the app shell. Panels are hidden, never unmounted. */
+.paneTabs {
+  display: none;
+}
+.lib:focus,
+.stage:focus,
+.side:focus {
+  outline: none;
+}
+
+@media (max-width: 900px) {
+  .root {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 52px minmax(0, 1fr) 48px;
+  }
+  .toolbar {
+    grid-column: 1;
+  }
+  .lib,
+  .stage,
+  .side {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+    min-height: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .root[data-pane='rack'] .lib,
+  .root[data-pane='rack'] .side,
+  .root[data-pane='library'] .side,
+  .root[data-pane='inspect'] .lib {
+    /* Hidden without display:none — see the shared-gradient note above. */
+    visibility: hidden;
+    pointer-events: none;
+    height: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+  }
+  .root[data-pane='library'] .stage,
+  .root[data-pane='inspect'] .stage {
+    visibility: hidden;
+  }
+  .paneTabs {
+    grid-column: 1;
+    grid-row: 3;
+    display: flex;
+    background: var(--chrome-bg);
+    border-top: 1px solid var(--chrome-border);
+  }
+  .paneTab {
+    flex: 1 1 0;
+    min-height: 44px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--chrome-fg-muted);
+    background: transparent;
+    border: 0;
+    border-top: 2px solid transparent;
+    cursor: pointer;
+  }
+  .paneTab[aria-selected='true'] {
+    color: var(--chrome-fg);
+    border-top-color: var(--accent);
+  }
+  .paneTab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -3px;
+  }
+  .paneBadge {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+    background: var(--accent);
+    color: var(--accent-fg);
   }
 }

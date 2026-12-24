@@ -1,105 +1,1118 @@
+/* ───────────────────────────────────────────────────────────────────────
+   NexMap home screen — "from the room to the map".
+   A drafting sheet: paper grid, hairlines, silkscreen-style mono labels, real
+   hardware, and a red pen for the marks a person would make. One accent (the
+   cable blue). No glass, no glow, no gradient type.
+
+   Scroll effects read two numbers the component writes on .root:
+     --stage  0 (hero) … 3 (document), the same value the 3D scene eases toward
+     --story  0 … 1 along the cable
+   The global reduced-motion switch (styles/global.css) freezes every CSS
+   animation and transition here; the page then scrolls natively.
+   ─────────────────────────────────────────────────────────────────────── */
+
 .root {
+  --gutter: clamp(18px, 4vw, 56px);
+  --bar: 56px;
+  --pen: #b92e1c;
+  --paper: var(--canvas-bg);
+  --paper-line: color-mix(in srgb, var(--canvas-grid) 62%, transparent);
+  --ink: var(--chrome-fg);
+  --ink-2: var(--chrome-fg-muted);
+  --hair: var(--chrome-border-strong);
+  --stage: 0;
+  --story: 0;
+
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-overlay);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  font-family: var(--font-ui-pre);
+  font-size: 15px;
+  line-height: 1.55;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--paper-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-attachment: local;
+}
+:global(:root[data-theme='dark']) .root {
+  --pen: #ff8571;
+}
+
+.page {
+  min-height: 100%;
+}
+
+/* ── Top bar ───────────────────────────────────────────────────────────── */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: var(--bar);
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: safe center; /* tall content scrolls from its top, not its middle */
-  gap: 28px;
-  background: var(--canvas-bg);
-  padding: 32px;
-  overflow: auto;
-}
-.brand {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  color: var(--chrome-fg);
-}
-.brand span {
-  color: var(--accent);
-}
-.tagline {
-  margin-top: -16px;
-  color: var(--chrome-fg-muted);
-  font-size: 14px;
-  text-align: center;
-}
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 20px;
-  width: min(760px, 100%);
-}
-.card {
-  display: flex;
-  flex-direction: column;
+  justify-content: space-between;
   gap: 12px;
-  text-align: left;
-  padding: 22px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 20px;
+  padding: 0 var(--gutter);
+  background: var(--paper);
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-2);
+}
+.root[data-scrolled='true'] .topbar {
+  border-bottom-color: var(--hair);
+}
+.topbarRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.localChip,
+.version {
+  font-family: var(--font-mono-pre);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+.localChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-pill);
   background: var(--chrome-bg);
-  color: var(--chrome-fg);
-  cursor: pointer;
+  text-transform: uppercase;
+}
+.localDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1f9d55;
+}
+.iconBtn {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: var(--chrome-bg);
+  color: var(--ink-2);
   transition:
-    border-color 0.12s,
-    transform 0.12s,
-    box-shadow 0.12s;
+    color var(--dur-1),
+    border-color var(--dur-1);
 }
-.card:hover,
-.card:focus-visible {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 30px rgba(20, 30, 50, 0.14);
-  outline: none;
+.iconBtn:hover {
+  color: var(--ink);
+  border-color: var(--ink-2);
 }
-.art {
+.iconBtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Story: text scrolls on the left, the model stays put on the right ── */
+.story {
   position: relative;
-  height: 172px;
-  margin: -22px -22px 6px;
-  border-radius: 19px 19px 0 0;
-  background: radial-gradient(ellipse at 50% 20%, var(--chrome-bg), var(--control-hover));
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 12fr);
+}
+
+.sceneCol {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  position: sticky;
+  top: var(--bar);
+  align-self: start;
+  height: calc(100vh - var(--bar));
+  height: calc(100dvh - var(--bar));
+  min-height: 320px;
   overflow: hidden;
 }
-.art i {
+.scene {
   position: absolute;
-  line-height: 0;
+  inset: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
-  :global(:root[data-fx='on']) .art i {
-    transition: transform 320ms cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-  :global(:root[data-fx='on']) .card:hover .art i {
-    transform: translateY(-4px) scale(1.04);
-  }
+
+/* The drawing sheet that frames the model at the last stop. */
+.sheet {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  pointer-events: none;
+  opacity: clamp(0, calc((var(--stage) - 2.25) * 1.6), 1);
 }
-.card h3 {
+.sheetBox {
+  position: relative;
+  width: 100%;
+  max-height: 100%;
+  aspect-ratio: 16 / 10;
+  container-type: inline-size;
+}
+/* Where the model goes on the sheet: inside the border, left of the title block. */
+.sheetArea {
+  position: absolute;
+  left: 4%;
+  top: 6.5%;
+  width: 59.5%;
+  height: 87%;
+}
+.sheetFrame {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-2);
+  -webkit-mask: url('../assets/home/sheet-frame.svg') center / 100% 100% no-repeat;
+  mask: url('../assets/home/sheet-frame.svg') center / 100% 100% no-repeat;
+}
+/* Sits exactly on the empty title block drawn in sheet-frame.svg (1600 × 1000):
+   the block is x 1040–1560, y 810–960; rows 60/45/45; cells 180+170+170 and 260+260. */
+.titleBlock {
+  position: absolute;
+  left: 65%;
+  top: 81%;
+  width: 32.5%;
+  height: 15%;
   margin: 0;
-  font-size: 16px;
+  display: grid;
+  grid-template-columns: repeat(52, minmax(0, 1fr));
+  grid-template-rows: 40% 30% 30%;
+  font-size: clamp(6px, 1.3cqw, 12.5px);
+  line-height: 1.25;
+  font-family: var(--font-mono-pre);
+  color: var(--ink);
 }
-.card p {
+.titleBlock > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 0.7em;
+  overflow: hidden;
+}
+.titleBlock > div:nth-child(1) {
+  grid-column: 1 / -1;
+}
+.titleBlock > div:nth-child(2) {
+  grid-column: span 18;
+}
+.titleBlock > div:nth-child(3),
+.titleBlock > div:nth-child(4) {
+  grid-column: span 17;
+}
+.titleBlock > div:nth-child(5),
+.titleBlock > div:nth-child(6) {
+  grid-column: span 26;
+}
+/* Too small to read: keep the drawn frame, drop the lettering. */
+@container (max-width: 760px) {
+  .titleBlock {
+    font-size: clamp(8px, 1.75cqw, 12px);
+  }
+  .titleBlock dt {
+    display: none;
+  }
+}
+@container (max-width: 460px) {
+  .titleBlock {
+    display: none;
+  }
+}
+.titleBlock dt {
+  font-size: 0.72em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.titleBlock dd {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--chrome-fg-muted);
-}
-.card .go {
-  margin-top: auto;
-  font-size: 13px;
+  font-size: 1em;
   font-weight: 600;
-  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.foot {
-  font-size: 12px;
+
+.figCaption {
+  position: absolute;
+  left: 22px;
+  bottom: 16px;
+  margin: 0;
+  font-family: var(--font-mono-pre);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  pointer-events: none;
+}
+.figCaption span {
+  display: none;
+}
+.root[data-stage='0'] .figCaption [data-fig='0'],
+.root[data-stage='1'] .figCaption [data-fig='1'],
+.root[data-stage='2'] .figCaption [data-fig='2'],
+.root[data-stage='3'] .figCaption [data-fig='3'] {
+  display: inline;
+}
+.root[data-stage='3'] .figCaption {
+  opacity: 0;
+}
+
+.tryIt {
+  position: absolute;
+  right: 22px;
+  bottom: 16px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono-pre);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pen);
+  pointer-events: none;
+  opacity: clamp(0, calc(1 - (var(--stage) - 2.4) * 3), 1);
+}
+.tryItArrow {
+  width: 44px;
+  height: 20px;
+  transform: scaleX(-1) rotate(-24deg);
+}
+
+/* ── The cable down the page ───────────────────────────────────────────── */
+.spine {
+  position: absolute;
+  left: calc(var(--gutter) + 5px);
+  width: 2px;
+  background: var(--hair);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.spineFill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  border-radius: 2px;
+  transform-origin: top;
+  transform: scaleY(var(--story));
+}
+.spineSignal {
+  position: absolute;
+  left: -3px;
+  top: calc(var(--story) * 100%);
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 0 3px var(--paper);
+}
+
+/* ── Hero ──────────────────────────────────────────────────────────────── */
+.hero,
+.step {
+  grid-column: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 40px clamp(16px, 3vw, 40px) 40px calc(var(--gutter) + 40px);
+}
+.hero {
+  min-height: calc(100vh - var(--bar));
+  min-height: calc(100dvh - var(--bar));
+}
+/* Each stop is a node on the cable. */
+.hero::before,
+.step::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--gutter) + 6px);
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 2px solid var(--hair);
+  background: var(--paper);
+  transition:
+    border-color var(--dur-2),
+    background var(--dur-2);
+}
+.hero::before,
+.root[data-stage='1'] .step[data-step='1']::before,
+.root[data-stage='2'] .step[data-step='1']::before,
+.root[data-stage='2'] .step[data-step='2']::before,
+.root[data-stage='3'] .step::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.reveal {
+  animation: nx-rise var(--dur-4) var(--ease-out) both;
+}
+
+.eyebrow,
+.stepTag {
+  margin: 0 0 18px;
+  font-family: var(--font-mono-pre);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.headline {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(36px, 4.5vw, 72px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.penWord {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+.penUnderline {
+  position: absolute;
+  left: -4%;
+  bottom: -0.2em;
+  width: 108%;
+  height: 0.24em;
+  color: var(--pen);
+  overflow: visible;
+}
+.sub {
+  margin: 22px 0 0;
+  max-width: 46ch;
+  font-size: clamp(15px, 1.25vw, 17.5px);
+  color: var(--ink-2);
+}
+
+/* The two designers: ports on a faceplate. */
+.ports {
+  margin-top: 28px;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-lg);
+  background: var(--chrome-bg);
+  box-shadow: var(--shadow-1);
+}
+.port {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'silk silk'
+    'jack go'
+    'title title'
+    'desc desc';
+  align-items: center;
+  padding: 14px 16px 16px;
+  border: 0;
+  border-radius: calc(var(--r-lg) - 1px);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  transition: background var(--dur-1);
+}
+.port + .port {
+  border-left: 1px solid var(--chrome-border);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.port:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.port:hover {
+  background: var(--chrome-bg-2);
+}
+.port:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: calc(var(--r-lg) - 1px);
+}
+.portSilk {
+  grid-area: silk;
+  margin-bottom: 10px;
+  font-family: var(--font-mono-pre);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   color: var(--chrome-fg-muted);
 }
-.foot button {
+.jack {
+  grid-area: jack;
+  width: 44px;
+  height: 40px;
+}
+.jackBody {
+  fill: var(--chrome-bg-3);
+  stroke: var(--hair);
+  stroke-width: 1.5;
+}
+.jackHole {
+  fill: var(--ink);
+  opacity: 0.86;
+}
+.jackPins {
+  stroke: #d9a441;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.jackLed {
+  fill: var(--chrome-fg-subtle);
+  transition: fill var(--dur-1);
+}
+.port:hover .jackLed,
+.port:focus-visible .jackLed {
+  fill: #22b455;
+}
+.portTitle {
+  grid-area: title;
+  margin-top: 12px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.portDesc {
+  grid-area: desc;
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+.portGo {
+  grid-area: go;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--hair);
+  color: var(--ink-2);
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    background var(--dur-1),
+    color var(--dur-1),
+    border-color var(--dur-1);
+}
+.portGo svg {
+  width: 15px;
+  height: 15px;
+  transform: rotate(90deg);
+}
+.port:hover .portGo,
+.port:focus-visible .portGo {
+  transform: translateX(3px);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.minor {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 4px;
+}
+.minorBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    color var(--dur-1),
+    background var(--dur-1);
+}
+.minorBtn:hover {
+  color: var(--ink);
+  background: var(--chrome-bg-3);
+}
+.minorBtn svg {
+  width: 16px;
+  height: 16px;
+}
+.kbd {
+  font-family: var(--font-mono-pre);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--chrome-border-strong);
+  background: var(--chrome-bg);
+  color: var(--ink-2);
+}
+
+.scrollCue {
+  margin-top: clamp(20px, 5vh, 56px);
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
   border: 0;
   background: transparent;
-  color: var(--accent);
-  cursor: pointer;
-  font: inherit;
-  text-decoration: underline;
+  color: var(--ink-2);
+  font-family: var(--font-mono-pre);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.scrollCue:hover {
+  color: var(--ink);
+}
+.scrollCue svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Story steps ───────────────────────────────────────────────────────── */
+.step {
+  min-height: 92vh;
+}
+.stepNo {
+  margin-right: 12px;
+  color: var(--accent-strong);
+}
+.stepTitle {
+  margin: 0;
+  max-width: 16ch;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(28px, 3.3vw, 46px);
+  line-height: 1.05;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+.stepBody {
+  margin: 20px 0 0;
+  max-width: 44ch;
+  font-size: clamp(15px, 1.15vw, 16.5px);
+  color: var(--ink-2);
+}
+
+.test {
+  margin-top: 24px;
+  max-width: 460px;
+}
+.testBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.testBtn {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: var(--chrome-bg);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition:
+    border-color var(--dur-1),
+    background var(--dur-1);
+}
+.testBtn:hover:not([aria-disabled='true']) {
+  border-color: var(--ink-2);
+  background: var(--chrome-bg-2);
+}
+.testBtn[aria-disabled='true'] {
+  color: var(--chrome-fg-subtle);
+  cursor: default;
+}
+.testStatus {
+  margin: 14px 0 0;
+  min-height: 4.2em;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-family: var(--font-mono-pre);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.testMark,
+.testMarkOk {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+.testMark {
+  color: var(--pen);
+}
+.testMarkOk {
+  color: #1f9d55;
+}
+
+.outputs {
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.outputs li {
+  padding: 4px 10px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-sm);
+  background: var(--chrome-bg);
+  font-family: var(--font-mono-pre);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+/* ── Templates ─────────────────────────────────────────────────────────── */
+.templates,
+.local {
+  position: relative;
+  padding: clamp(56px, 9vh, 110px) var(--gutter);
+  border-top: 1px solid var(--hair);
+  background: var(--paper);
+}
+.templates .stepTitle,
+.local .stepTitle {
+  max-width: 22ch;
+}
+.templateGroup {
+  margin-top: 34px;
+}
+.templateGroupTitle {
+  margin: 0 0 12px;
+  font-family: var(--font-mono-pre);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.templateGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+.template {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 15px 15px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: var(--chrome-bg);
+  color: inherit;
+  text-align: left;
+  transition:
+    border-color var(--dur-1),
+    transform var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2);
+}
+.template:hover,
+.template:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
+}
+.template strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+}
+.template span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+/* ── Local-first: the label on the back of the box ─────────────────────── */
+.local {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(24px, 5vw, 80px);
+  align-items: center;
+}
+.reelBtn {
+  margin-top: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 16px 8px 12px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-pill);
+  background: var(--chrome-bg);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: border-color var(--dur-1);
+}
+.reelBtn:hover {
+  border-color: var(--ink-2);
+}
+.reelPlay {
+  width: 0;
+  height: 0;
+  margin-left: 4px;
+  border-style: solid;
+  border-width: 6px 0 6px 10px;
+  border-color: transparent transparent transparent var(--accent);
+}
+.plate {
+  position: relative;
+  margin: 0;
+  justify-self: end;
+  width: min(100%, 440px);
+  padding: 22px 26px 20px;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--chrome-bg);
+  font-family: var(--font-mono-pre);
+  font-size: 13px;
+  transform: rotate(-1.2deg);
+}
+/* Two screws hold the plate on. */
+.plate::before,
+.plate::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-2);
+}
+.plate::before {
+  left: 9px;
+}
+.plate::after {
+  right: 9px;
+}
+.plate > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px dashed var(--hair);
+}
+.plate dt {
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.plate dd {
+  margin: 0 0 0 auto;
+  font-weight: 600;
+  text-align: right;
+}
+.plate .plateHead {
+  border-top: 0;
+  padding: 2px 0 12px;
+}
+.plateHead dt {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+/* ── Footer ────────────────────────────────────────────────────────────── */
+.foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding: 22px var(--gutter) 28px;
+  border-top: 1px solid var(--hair);
+  background: var(--paper);
+}
+.footNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.footNote svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Narrow screens: the model sits in a band under the bar ────────────── */
+@media (max-width: 900px) {
+  .story {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sceneCol {
+    grid-column: 1;
+    grid-row: 1;
+    z-index: 4;
+    height: 30vh;
+    height: 30svh;
+    min-height: 210px;
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(var(--paper-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .hero,
+  .step {
+    padding: 28px var(--gutter) 28px calc(var(--gutter) + 26px);
+  }
+  .hero {
+    min-height: 0;
+    justify-content: flex-start;
+    padding-top: 26px;
+  }
+  .hero::before {
+    top: 44px;
+  }
+  .step {
+    min-height: 62vh;
+    min-height: 62svh;
+  }
+  .spine {
+    left: calc(var(--gutter) + 2px);
+  }
+  .hero::before,
+  .step::before {
+    left: calc(var(--gutter) + 3px);
+  }
+  .sub {
+    margin-top: 18px;
+  }
+  .ports {
+    margin-top: 22px;
+  }
+  .tryIt {
+    display: none;
+  }
+  .figCaption {
+    display: none;
+  }
+  .sheet {
+    display: none;
+  }
+  .local {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plate {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 560px) {
+  .ports {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .port + .port {
+    border-left: 0;
+    border-top: 1px solid var(--chrome-border);
+    border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px);
+  }
+  .port:first-child {
+    border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
+  }
+  /* Compact ports: both designers stay above the fold on a phone. */
+  .port {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'jack title go'
+      'jack desc go';
+    column-gap: 12px;
+    padding: 12px 14px;
+  }
+  .portSilk {
+    display: none;
+  }
+  .portTitle {
+    margin-top: 0;
+    align-self: end;
+    font-size: 17px;
+  }
+  .portDesc {
+    margin-top: 0;
+    align-self: start;
+  }
+  .localChip {
+    display: none;
+  }
+  .scrollCue {
+    margin-top: 14px;
+  }
+}
+
+/* Short and narrow (a small phone on its side): a pinned model would cover the way in,
+   so it scrolls away with the page instead. */
+@media (max-width: 900px) and (max-height: 560px) {
+  .sceneCol {
+    position: relative;
+    top: auto;
+  }
+}
+
+/* ── Short windows: the two designers stay above the fold ──────────────────
+   Only the hero tightens, and only when the window is short; a tall window keeps
+   the roomy layout above. */
+
+/* Wide but short (a laptop with the dock and devtools open, a half-height window). */
+@media (min-width: 901px) and (max-height: 700px) {
+  .hero {
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+  .eyebrow {
+    margin-bottom: 12px;
+  }
+  .headline {
+    font-size: clamp(30px, min(4.5vw, 8vh), 72px);
+  }
+  .sub {
+    margin-top: 14px;
+  }
+  .ports {
+    margin-top: 18px;
+  }
+  .minor {
+    margin-top: 12px;
+  }
+  .scrollCue {
+    margin-top: 12px;
+  }
+}
+@media (min-width: 901px) and (max-height: 540px) {
+  .hero {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .headline {
+    font-size: clamp(28px, min(4.5vw, 7.5vh), 72px);
+  }
+  .sub {
+    margin-top: 10px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .ports {
+    margin-top: 14px;
+  }
+  .port {
+    padding: 10px 14px 12px;
+  }
+  .portSilk {
+    display: none;
+  }
+  .portTitle {
+    margin-top: 8px;
+  }
+}
+
+/* A phone on its side, or a short tablet split: wide enough for the model to sit beside
+   the text again (so it no longer pushes the way in off the screen), with a hero small
+   enough to fit the height. */
+@media (min-width: 641px) and (max-width: 900px) and (max-height: 560px) {
+  .story {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .sceneCol {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    position: sticky;
+    top: var(--bar);
+    height: calc(100vh - var(--bar));
+    height: calc(100dvh - var(--bar));
+    min-height: 200px;
+    background: none;
+    border-bottom: 0;
+  }
+  .hero,
+  .step {
+    padding-right: 12px;
+  }
+  .hero {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .hero::before {
+    top: 20px;
+  }
+  .eyebrow {
+    margin-bottom: 8px;
+    font-size: 10.5px;
+  }
+  .headline {
+    font-size: clamp(24px, 8vh, 36px);
+  }
+  .sub {
+    margin-top: 10px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .ports {
+    margin-top: 12px;
+  }
+  /* Two small ports side by side: the name and what it is for, nothing else. */
+  .port {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'title'
+      'desc';
+    padding: 10px 12px;
+  }
+  .portSilk,
+  .jack,
+  .portGo {
+    display: none;
+  }
+  .portTitle {
+    margin-top: 0;
+    font-size: 16px;
+  }
+  .minor {
+    margin-top: 8px;
+  }
+  .scrollCue {
+    margin-top: 8px;
+  }
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

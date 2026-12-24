@@ -10,6 +10,7 @@
  * alone — they are different needs.
  */
 import { useSyncExternalStore } from 'react';
+import { readPref, writePref } from '@/lib/prefs';
 
 export type FxSound =
   | 'pick'
@@ -25,11 +26,7 @@ const KEY = 'nexmap.effects';
 const listeners = new Set<() => void>();
 
 function read(): boolean {
-  try {
-    return localStorage.getItem(KEY) !== '0';
-  } catch {
-    return true;
-  }
+  return readPref(KEY) !== '0';
 }
 
 let enabled = read();
@@ -45,11 +42,7 @@ export function applyFx(): void {
 
 export function setFx(on: boolean): void {
   enabled = on;
-  try {
-    localStorage.setItem(KEY, on ? '1' : '0');
-  } catch {
-    /* private mode — the choice still holds for this session */
-  }
+  writePref(KEY, on ? '1' : '0');
   applyFx();
   for (const l of listeners) l();
   if (on) playFx('toggle');

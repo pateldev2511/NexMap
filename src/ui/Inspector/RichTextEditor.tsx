@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import styles from './RichTextEditor.module.css';
 
@@ -29,6 +29,10 @@ export function RichTextEditor({
   onCommit: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+  // execCommand is deprecated; if a browser drops it, say so instead of doing nothing.
+  const canFormat = typeof document.execCommand === 'function';
 
   // Sync external value in (e.g. selecting a different device) without clobbering the
   // caret mid-type: only write innerHTML when the editor isn't the focused element.
@@ -44,7 +48,24 @@ export function RichTextEditor({
     if (el) onChange(sanitizeHtml(el.innerHTML));
   };
 
+  const onToolbarKey = (e: React.KeyboardEvent) => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    const n = COMMANDS.length;
+    const next =
+      e.key === 'Home' ? 0
+      : e.key === 'End' ? n - 1
+      : (active + (e.key === 'ArrowRight' ? 1 : -1) + n) % n;
+    e.preventDefault();
+    // The arrow belongs to the toolbar: keep it from the editor's own key handling,
+    // which would otherwise nudge the selected device.
+    e.stopPropagation();
+    setActive(next);
+    toolbarRef.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+  };
+
   const exec = (cmd: string) => {
+    if (!canFormat) return;
     // execCommand acts on the current selection inside the focused editor.
     document.execCommand(cmd, false);
     ref.current?.focus();
@@ -53,12 +74,21 @@ export function RichTextEditor({
 
   return (
     <div className={styles.editor}>
-      <div className={styles.toolbar}>
-        {COMMANDS.map((c) => (
+      <div
+        ref={toolbarRef}
+        className={styles.toolbar}
+        role="toolbar"
+        aria-label="Text formatting"
+        onKeyDown={onToolbarKey}
+      >
+        {COMMANDS.map((c, i) => (
           <button
             key={c.cmd}
             type="button"
-            title={c.title}
+            tabIndex={i === active ? 0 : -1}
+            disabled={!canFormat}
+            onFocus={() => setActive(i)}
+            title={canFormat ? c.title : `${c.title} is unavailable: this browser has no rich-text editing support`}
             aria-label={c.title}
             style={c.style}
             // preventDefault keeps the selection in the editor when the button is clicked

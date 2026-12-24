@@ -2,14 +2,19 @@
  * Export orchestrator: format → build-from-model → download. One entry point so
  * the dialog stays declarative and the build/download wiring lives in one place.
  */
-import type { CanvasObject, Device, Link, Rack, Subnet, Vlan } from '@/model/types';
-import { buildSvg } from './buildSvg';
+import type { CanvasObject, Device, Link, NexMapDocument, Rack, Subnet, Vlan } from '@/model/types';
+import { buildDiagramSvg, type DiagramRenderOptions } from './diagram';
 import { loadSpriteData } from '@/canvas/sprites';
 import { buildStandaloneHtml } from './html';
-import { rasterize, downloadBlob } from './raster';
-import { buildPdfBlob, type PageSize } from './pdf';
-import { exportInventoryCsv, exportLinksCsv } from './csvExport';
-import { buildPackageZip } from './zip';
+import { rasterize, downloadBlob, scaleWarning } from './raster';
+import { buildPdf, pdfWarning, type PageSize } from './pdf';
+import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport';
+import { buildRulesReport, hasDeclaredRules, type RulesReportInput } from './rulesReport';
+import { buildPackageZip, packageSvg } from './zip';
+import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown, type ValidationIssueLike } from './networkDoc';
+import { localDate } from './diagram';
+
+export { localDate } from './diagram';
 
 export type ExportFormat =
   | 'png'
@@ -19,7 +24,19 @@ export type ExportFormat =
   | 'html'
   | 'csv-inventory'
   | 'csv-links'
+  | 'csv-rules'
+  | 'doc-html'
+  | 'doc-md'
   | 'zip';
+
+/**
+ * Whether a format honors the export scope. The ZIP package is always the whole
+ * project (see zip.ts), and the rules report and the network documentation always
+ * the whole design.
+ */
+export function formatHasScope(format: ExportFormat): boolean {
+  return format !== 'zip' && format !== 'csv-rules' && format !== 'doc-html' && format !== 'doc-md';
+}
 
 export interface ExportScene {
   devices: Device[];
@@ -29,23 +46,43 @@ export interface ExportScene {
   subnets: Subnet[];
   racks: Rack[];
   projectName: string;
-  /** Serialized .nexmap JSON (for the ZIP package's editable file). */
-  docJson: string;
+  /** The whole document. The ZIP package is built from it alone, never from the scope above. */
+  doc: NexMapDocument;
+  /** The whole design + its declared rules, for the rules report (never scoped). */
+  rules?: RulesReportInput;
+  /** Validation issues the app already computed, for the network documentation (else it computes them). */
+  issues?: readonly ValidationIssueLike[];
 }
 
-export interface ExportOptions {
+export interface ExportOptions extends DiagramRenderOptions {
   format: ExportFormat;
   scale: number;
-  background: string | null; // null = transparent (png/svg)
-  includeLabels: boolean;
   quality: number; // jpg
   pageSize: PageSize;
   orientation: 'portrait' | 'landscape';
   fileName: string;
-  /** Render the isometric projection in image/vector exports (Phase 9.6). */
-  projection?: 'flat' | 'iso';
-  /** Topology-health context to tint risky links in exports (null = no tint). */
-  health?: import('@/canvas/connector').StrokeHealth | null;
+}
+
+function renderOptions(opts: ExportOptions): DiagramRenderOptions {
+  return {
+    // JPEG has no alpha, so it always gets paper.
+    background: opts.format === 'jpg' ? (opts.background ?? '#ffffff') : opts.background,
+    includeLabels: opts.includeLabels,
+    projection: opts.projection,
+    health: opts.health,
+    modern: opts.modern,
+    sprites: opts.sprites,
+  };
+}
+
+/**
+ * The diagram a format renders. The Export dialog previews exactly this, and the
+ * export writes exactly this, so the preview can't drift from the file.
+ */
+export function exportDiagramSvg(scene: ExportScene, opts: ExportOptions): string {
+  return opts.format === 'zip'
+    ? packageSvg({ doc: scene.doc, projectName: scene.projectName }, renderOptions(opts))
+    : buildDiagramSvg(scene, renderOptions(opts));
 }
 
 function safeName(name: string, ext: string): string {
@@ -62,11 +99,17 @@ export interface ExportOutcome {
   warning?: string;
 }
 
+/** The network documentation always covers `scene.doc`, never the export scope. */
+export function sceneNetworkDoc(scene: ExportScene) {
+  return buildNetworkDoc({ doc: scene.doc, issues: scene.issues, rules: scene.rules, date: localDate() });
+}
+
 export async function runExport(
   scene: ExportScene,
-  opts: ExportOptions,
+  options: ExportOptions,
 ): Promise<ExportOutcome> {
   const { devices, links } = scene;
+  let opts = options;
 
   if (opts.format === 'csv-inventory') {
     const csv = exportInventoryCsv(devices);
@@ -81,33 +124,48 @@ export async function runExport(
     return { fileName: fn };
   }
 
-  if (opts.format === 'zip') {
-    const blob = await buildPackageZip(
-      {
-        devices,
-        links,
-        objects: scene.objects,
-        vlans: scene.vlans,
-        subnets: scene.subnets,
-        racks: scene.racks,
-        projectName: scene.projectName,
-        docJson: scene.docJson,
-      },
-      opts.scale,
+  if (opts.format === 'csv-rules') {
+    const csv = exportRulesCsv(
+      scene.rules ?? { devices, links, subnets: scene.subnets, invariants: [], customRules: [] },
     );
-    const fn = safeName(opts.fileName || `${scene.projectName}-package`, 'zip');
-    downloadBlob(blob, fn);
+    const fn = safeName(opts.fileName || `${scene.projectName}-rules`, 'csv');
+    downloadBlob(new Blob([csv], { type: 'text/csv' }), fn);
     return { fileName: fn };
   }
 
-  const svg = buildSvg(devices, links, {
-    background: opts.format === 'jpg' ? (opts.background ?? '#ffffff') : opts.background,
-    includeLabels: opts.includeLabels,
-    objects: scene.objects,
-    projection: opts.projection,
-    sprites: await loadSpriteData(devices, opts.projection === 'iso' ? 'iso' : 'hero'),
-    health: opts.health,
-  });
+  if (opts.format === 'doc-md') {
+    const md = networkDocToMarkdown(sceneNetworkDoc(scene));
+    const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'md');
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), fn);
+    return { fileName: fn };
+  }
+  // The renderers are pure, so the artwork is loaded up front. The package and the
+  // documentation draw the whole design, not the scope.
+  if (!opts.sprites && opts.projection !== 'blueprint') {
+    const drawn = formatHasScope(opts.format) ? devices : scene.doc.devices;
+    opts = { ...opts, sprites: await loadSpriteData(drawn, opts.projection === 'iso' ? 'iso' : 'hero') };
+  }
+
+  if (opts.format === 'doc-html') {
+    // The same diagram the SVG export writes, for the whole design.
+    const diagramSvg = exportDiagramSvg({ ...scene, devices: scene.doc.devices, links: scene.doc.links, objects: scene.doc.objects }, opts);
+    const html = networkDocToHtml(sceneNetworkDoc(scene), { diagramSvg });
+    const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'html');
+    downloadBlob(new Blob([html], { type: 'text/html' }), fn);
+    return { fileName: fn };
+  }
+
+  if (opts.format === 'zip') {
+    const { blob, warning } = await buildPackageZip(
+      { doc: scene.doc, projectName: scene.projectName },
+      { scale: opts.scale, render: renderOptions(opts) },
+    );
+    const fn = safeName(opts.fileName || `${scene.projectName}-package`, 'zip');
+    downloadBlob(blob, fn);
+    return { fileName: fn, warning };
+  }
+
+  const svg = exportDiagramSvg(scene, opts);
 
   if (opts.format === 'svg') {
     const fn = safeName(opts.fileName || scene.projectName, 'svg');
@@ -115,11 +173,15 @@ export async function runExport(
     return { fileName: fn };
   }
 
+  // The shareable formats carry the declared rules too (whole design, like the CSV).
+  const rulesReport = hasDeclaredRules(scene.rules) ? buildRulesReport(scene.rules) : [];
+
   if (opts.format === 'html') {
     const html = buildStandaloneHtml(svg, {
       projectName: scene.projectName,
       deviceCount: devices.length,
       linkCount: links.length,
+      rules: rulesReport,
     });
     const fn = safeName(opts.fileName || scene.projectName, 'html');
     downloadBlob(new Blob([html], { type: 'text/html' }), fn);
@@ -127,14 +189,18 @@ export async function runExport(
   }
 
   if (opts.format === 'pdf') {
-    const blob = await buildPdfBlob(svg, {
-      pageSize: opts.pageSize,
-      orientation: opts.orientation,
-      scale: opts.scale,
-    });
+    const { blob, raster, fitRatio, capped } = await buildPdf(
+      svg,
+      { pageSize: opts.pageSize, orientation: opts.orientation, scale: opts.scale },
+      rulesReport,
+      scene.projectName,
+    );
     const fn = safeName(opts.fileName || scene.projectName, 'pdf');
     downloadBlob(blob, fn);
-    return { fileName: fn };
+    return {
+      fileName: fn,
+      warning: [scaleWarning(opts.scale, raster), pdfWarning({ fitRatio, capped })].filter(Boolean).join(' ') || undefined,
+    };
   }
 
   // png / jpg
@@ -142,15 +208,10 @@ export async function runExport(
   const result = await rasterize(svg, {
     scale: opts.scale,
     mimeType: mime,
-    background: opts.format === 'jpg' ? (opts.background ?? '#ffffff') : opts.background,
+    background: renderOptions(opts).background,
     quality: opts.quality,
   });
   const fn = safeName(opts.fileName || scene.projectName, opts.format);
   downloadBlob(result.blob, fn);
-  return {
-    fileName: fn,
-    warning: result.clamped
-      ? `Diagram too large at ${opts.scale}× — exported at ${result.effectiveScale.toFixed(2)}× to fit the browser canvas limit.`
-      : undefined,
-  };
+  return { fileName: fn, warning: scaleWarning(opts.scale, result) };
 }

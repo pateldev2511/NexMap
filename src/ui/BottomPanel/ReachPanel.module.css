@@ -1,0 +1,243 @@
+.reach {
+  --reach-ok: #1a9a52;
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: 0;
+  font-size: 12px;
+  color: var(--chrome-fg);
+}
+@media (max-width: 700px) {
+  .reach {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .question {
+    border-right: none;
+    border-bottom: 1px solid var(--chrome-border);
+  }
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-right: 1px solid var(--chrome-border);
+}
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.pickerRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pickerLabel {
+  width: 34px;
+  flex: none;
+  font-weight: 600;
+  color: var(--chrome-fg-muted);
+}
+.pickerField {
+  flex: 1;
+  min-width: 0;
+}
+.pickerField input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 4px 8px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 5px;
+}
+.pickerField input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+  padding-left: 42px;
+}
+
+.smallBtn {
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 9px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.smallBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.smallBtn:focus-visible,
+.chip:focus-visible,
+.checkBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--chrome-fg-muted);
+}
+.empty p {
+  margin: 0;
+}
+
+.verdictRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  flex: none;
+}
+.ok {
+  color: var(--reach-ok);
+  background: color-mix(in srgb, var(--reach-ok) 14%, transparent);
+}
+.warn {
+  color: var(--sev-warn);
+  background: color-mix(in srgb, var(--sev-warn) 14%, transparent);
+}
+.err {
+  color: var(--sev-error);
+  background: color-mix(in srgb, var(--sev-error) 14%, transparent);
+}
+.info {
+  color: var(--sev-info);
+  background: color-mix(in srgb, var(--sev-info) 14%, transparent);
+}
+.headline {
+  font-size: 13px;
+  min-width: 0;
+}
+
+.trailRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.trail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chip {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 9px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.routes {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.port {
+  font-size: 10px;
+  color: var(--chrome-fg-muted);
+  font-family: ui-monospace, monospace;
+}
+.arrow {
+  color: var(--chrome-fg-muted);
+}
+
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.level {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+.checkBtn {
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  color: var(--chrome-fg);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.checkBtn:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.muted {
+  margin: 0;
+  color: var(--chrome-fg-muted);
+}
+.fine {
+  margin: 0;
+  font-size: 10px;
+  color: var(--chrome-fg-muted);
+}

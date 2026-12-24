@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { RACK_DEVICE_PRESETS } from './rackDevicePresets';
 import {
   deviceFaceParts,
   deviceGhostParts,
@@ -341,5 +342,55 @@ describe('rack art stays cheap to repaint', () => {
     expect(RACK_ART_DEFS).not.toContain('<filter');
     for (const type of ['switch', 'server', 'ups', 'patch-panel', 'generic'] as DeviceType[])
       expect(join(deviceFaceParts(dev(type), panel))).not.toContain('filter=');
+  });
+});
+
+describe('deviceFaceParts — every library unit, both faces', () => {
+  const ports = (n: number, name = (i: number) => `Gi1/0/${i + 1}`) =>
+    Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: name(i) }));
+
+  it('library thumbnails and short rail strips never emit a negative size', () => {
+    for (const p of RACK_DEVICE_PRESETS) {
+      const d = dev(p.type, {
+        name: p.name ?? p.label, rackAccessory: p.accessory, mount: p.mount, ruSpan: p.span,
+        interfaces: ports(Math.min(p.ports, 48), p.portName),
+      });
+      const box = p.mount === 'rail'
+        ? { x: 50, y: 5, w: 16, h: 30 }
+        : { x: 5, y: 5, w: 112, h: Math.max(22, Math.min(34, p.span * 13)) };
+      for (const face of ['front', 'rear'] as const) {
+        const svg = join(deviceFaceParts(d, box, face));
+        expect(svg, `${p.key} ${face}`).not.toMatch(/(width|height|rx|r)="-/);
+        expect(svg, `${p.key} ${face}`).not.toContain('NaN');
+      }
+    }
+  });
+
+  it('a PDU strip too short for its outlets draws fewer of them', () => {
+    const pdu = dev('ups', { name: 'PDU 1', mount: 'rail', interfaces: ports(8) });
+    const drawn = devicePortLayout(pdu, { x: 50, y: 5, w: 16, h: 30 });
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.length).toBeLessThan(8);
+    expect(devicePortLayout(pdu, { x: 50, y: 5, w: 16, h: 240 })).toHaveLength(8);
+  });
+
+  it('a branded rail PDU still draws as an outlet strip, lettered with its feed', () => {
+    const pdu = dev('ups', { name: 'PDU', vendor: 'APC', model: 'AP8853', mount: 'rail', powerFeed: 'B', interfaces: ports(8) });
+    const svg = join(deviceFaceParts(pdu, { x: 500, y: 40, w: 16, h: 240 }));
+    expect(svg).toContain('data-feed="B"');
+    expect(svg).not.toContain('url(#rkLCD)');
+  });
+
+  it('a rail-mounted cable manager draws a finger duct per U, not PDU outlets', () => {
+    const vm = dev('generic', { name: 'Vertical manager 1', mount: 'rail', rackAccessory: 'cable-manager', ruSpan: 8, interfaces: [] });
+    const svg = join(deviceFaceParts(vm, { x: 500, y: 40, w: 16, h: 240 }));
+    expect([...svg.matchAll(/<rect\b[^>]*height="4"[^>]*>/g)].length).toBe(8);
+    expect(svg).not.toContain('url(#rkLedG)');
+  });
+
+  it('a 24-port patch panel fits a half-width bay', () => {
+    const half = { x: 10, y: 0, w: 288, h: 30 };
+    const rects = devicePortLayout(dev('patch-panel', { interfaces: ports(24) }), half);
+    expect(Math.max(...rects.map((r) => r.x + r.w))).toBeLessThanOrEqual(half.x + half.w);
   });
 });

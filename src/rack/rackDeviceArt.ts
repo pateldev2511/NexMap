@@ -31,6 +31,7 @@ import { rackPhotoSkinParts } from './rackPhotoSkins';
 import { devicePortLayout } from './portLayouts';
 import {
   FACE_PART_DEFS,
+  REAR_LABEL_INSET,
   drivePart,
   fanPart,
   jackPart,
@@ -195,9 +196,32 @@ function pduStripParts(device: Device, p: Rect): string[] {
   // Breaker rocker + power LED at the top.
   out.push(`<rect x="${n(p.x + p.w / 2 - 3)}" y="${n(p.y + 4)}" width="6" height="8" rx="1.2" fill="${C.cage}" stroke="${C.jackBd}" stroke-width="0.6"/>`);
   out.push(`<circle cx="${n(p.x + p.w / 2)}" cy="${n(p.y + 16)}" r="1.6" fill="url(#rkLedG)"/>`);
+  // The feed it's on, as the strip's silkscreen letter (only when there's room for it).
+  const feed = device.powerFeed === 'A' || device.powerFeed === 'B' ? device.powerFeed : null;
+  if (feed && p.h >= 60) {
+    out.push(`<text data-feed="${feed}" x="${n(p.x + p.w / 2)}" y="${n(p.y + 29)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="800" fill="${C.text}">${feed}</text>`);
+  }
   // Outlets come from devicePortLayout, so every drawn outlet is exactly a cable
   // target. The old loop computed its own column and could drift from hit-testing.
   for (const o of devicePortLayout(device, p)) out.push(outletPart(o.x, o.y, o.w, o.h));
+  return out;
+}
+
+/**
+ * A vertical 0U cable manager: a dark channel with a finger duct at every U, so cords
+ * read as dressed into it beside the gear they leave.
+ */
+function verticalManagerParts(device: Device, p: Rect): string[] {
+  const out: string[] = [
+    `<rect x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="2.5" fill="#1a1f26" stroke="#04070a" stroke-width="0.9"/>`,
+    `<rect x="${n(p.x + 3)}" y="${n(p.y + 2)}" width="${n(p.w - 6)}" height="${n(p.h - 4)}" rx="1.5" fill="#0b0e12"/>`,
+  ];
+  const fingers = Math.max(1, device.ruSpan ?? 1);
+  const pitch = p.h / fingers;
+  for (let i = 0; i < fingers; i++) {
+    const fy = p.y + i * pitch + pitch / 2 - 2;
+    out.push(`<rect x="${n(p.x + 1)}" y="${n(fy)}" width="${n(p.w - 2)}" height="4" rx="2" fill="#2b343f" stroke="${C.cageBd}" stroke-width="0.5"/>`);
+  }
   return out;
 }
 
@@ -205,7 +229,7 @@ function pduStripParts(device: Device, p: Rect): string[] {
 function chassis(
   device: Device,
   p: Rect,
-  opts: { faceplate?: string; led?: string; hideLabel?: boolean; darkText?: boolean; roomLess?: number } = {},
+  opts: { faceplate?: string; led?: string; hideLabel?: boolean; darkText?: boolean; roomLess?: number; inset?: number } = {},
 ): string {
   const room = labelRoom(panelKindFor(device.type), p) - (opts.roomLess ?? 0);
   const ink = opts.darkText
@@ -213,7 +237,7 @@ function chassis(
     : { model: C.text, maker: C.textMut };
   return [
     ...platePart(p, opts.faceplate ?? '#262e38', C.chassisBd),
-    ...(opts.hideLabel ? [] : labelPart(device, p, room, ink)),
+    ...(opts.hideLabel ? [] : labelPart(device, p, room, ink, opts.inset)),
     ledPart(p.x + p.w - 4, p.y + 5, opts.led),
   ].join('');
 }
@@ -273,15 +297,17 @@ export function deviceFaceParts(
   face: 'front' | 'rear' = 'front',
   hideLabel = false,
 ): string[] {
-  const photoSkin = rackPhotoSkinParts(device, panel, face, hideLabel);
-  if (photoSkin.length > 0) return [...photoSkin, ...statusOverlay(device, panel)];
-
   // Rail-mounted power (a vertical 0U PDU) is a narrow tall strip — a column of
   // outlets down its length, not any horizontal faceplate. Keyed on MOUNT, not
-  // type (a PDU is stored as type 'ups', same as a rack UPS). No name label.
+  // type (a PDU is stored as type 'ups', same as a rack UPS), and checked before vendor
+  // skins: an APC strip is still a strip. No name label.
   if (slotOf(device).mount === 'rail') {
-    return [...pduStripParts(device, panel), ...statusOverlay(device, panel)];
+    const strip = isCableManager(device) ? verticalManagerParts(device, panel) : pduStripParts(device, panel);
+    return [...strip, ...statusOverlay(device, panel)];
   }
+
+  const photoSkin = rackPhotoSkinParts(device, panel, face, hideLabel);
+  if (photoSkin.length > 0) return [...photoSkin, ...statusOverlay(device, panel)];
 
   // The rear of a full-depth chassis is power + cooling, not a mirror of the front jacks.
   if (face === 'rear' && isFullDepth(device.type)) {
@@ -472,7 +498,7 @@ function statusOverlay(device: Device, p: Rect): string[] {
  * actually see from the back of the rack. Hex-only, shared by editor/canvas/export.
  */
 function rearFaceParts(device: Device, p: Rect, hideLabel = false): string[] {
-  const out = [chassis(device, p, { led: 'url(#rkLedG)', hideLabel })];
+  const out = [chassis(device, p, { led: 'url(#rkLedG)', hideLabel, inset: REAR_LABEL_INSET })];
   const x0 = p.x + labelRoom(panelKindFor(device.type), p) + 14; // clear of the printed name
 
   // redundant hot-swap PSU modules on the right, each with a power inlet + status LED

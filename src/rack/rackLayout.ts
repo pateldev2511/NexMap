@@ -7,7 +7,7 @@
  * jacks, and U position are computed in exactly ONE place. Pure + deterministic.
  */
 import type { Device, Rack } from '@/model/types';
-import { slotOf, topU } from './rackModel';
+import { railChannel, slotOf, topU } from './rackModel';
 
 /** Pixels per rack unit. Generous so a 1U panel + its jacks read clearly. */
 export const U_PX = 30;
@@ -89,8 +89,8 @@ export function deviceRect(rack: Rack, device: Device): Rect {
   const y = uToY(rack, s.ru, s.ruSpan);
   const h = s.ruSpan * U_PX;
   if (s.mount === 'rail') {
-    // Side rail: thin strip hugging the right rail (front view convention).
-    return { x: BAY_W - RAIL_PX - 16, y, w: 16, h };
+    // Side rail: thin strip hugging the left or right rail of the channel it's in.
+    return { x: railChannel(s) === 'left' ? RAIL_PX : BAY_W - RAIL_PX - 16, y, w: 16, h };
   }
   if (s.bay === 'left') return { x: RAIL_PX, y, w: innerW / 2 - 2, h };
   if (s.bay === 'right') return { x: RAIL_PX + innerW / 2 + 2, y, w: innerW / 2 - 2, h };
@@ -135,7 +135,8 @@ export const PATCH_PORT_OPTS = {
   gap: 2,
   groupEvery: 6,
   groupGap: 7,
-  maxJack: 16,
+  // 15px keystones leave a 1U panel room for its model line under the row.
+  maxJack: 15,
 } as const;
 
 export function portLayout(
@@ -156,7 +157,8 @@ export function portLayout(
   const n = ports.length;
   if (n === 0) return [];
   const gap = opts.gap ?? 3;
-  const nameZone = opts.nameZone ?? 98; // left strip reserved for the brand label
+  // Left strip reserved for the brand label. A half-width bay gives up label before ports.
+  const nameZone = Math.min(opts.nameZone ?? 98, panel.w * 0.18);
   const rightInset = opts.rightInset ?? 10;
   const maxJack = opts.maxJack ?? 20;
   const groupEvery = opts.groupEvery ?? 0;
@@ -179,7 +181,7 @@ export function portLayout(
   const totalGroupGap = numGroupGaps * groupGap;
   // Size jacks to fill the available width (capped), then constrain by row height.
   const jackW = Math.max(
-    7,
+    Math.min(7, Math.max(3, (areaW - (cols - 1) * gap - totalGroupGap) / cols)),
     Math.min(maxJack, (areaW - (cols - 1) * gap - totalGroupGap) / cols),
   );
   const jackH = Math.max(6, Math.min(jackW, (areaH - (rows - 1) * gap) / rows));

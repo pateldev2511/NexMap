@@ -13,6 +13,7 @@ import { nanoid } from 'nanoid';
 import type {
   CalloutBlock,
   CanvasObject,
+  CustomRuleSpec,
   Device,
   DeviceType,
   Interface,
@@ -35,10 +36,10 @@ import { bayOrigin, BAY_W } from '@/rack/rackLayout';
 import { DEFAULT_LEADER } from '@/model/leader';
 import { calloutRowsOrPlaceholder } from '@/model/callout';
 import { titleBlockBlocks, legendBlocks, legendEntries } from '@/model/docBlocks';
-import { canFit, isFullDepth, type FitResult, type Slot } from '@/rack/rackModel';
+import { canFit, isFullDepth, isFullHeightRail, nearestFreeRail, slotOf, type FitResult, type Slot } from '@/rack/rackModel';
 import { checkConnect, pruneCablesForInterfaces } from '@/rack/rackCables';
-import { presetByKey } from '@/rack/rackDevicePresets';
-import { catalogById } from '@/rack/rackCatalog';
+import { presetByKey, presetSpan } from '@/rack/rackDevicePresets';
+import { catalogById, planCatalogDepths } from '@/rack/rackCatalog';
 import { estimateCableLengthFt } from '@/rack/cableLength';
 import {
   isTransitive,
@@ -48,7 +49,7 @@ import {
 } from '@/rack/cableTrace';
 import { reconcile, type Reconciliation } from '@/rack/reconcile';
 import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
-import { proposePowerBalance } from '@/rack/rackPower';
+import { cordsIntoPdu, isPdu, nextPduFeed, proposePowerBalance } from '@/rack/rackPower';
 import { pickBulkPatch } from '@/rack/rackBulk';
 import { rackFieldsFromPreset, rackPresetById, DEFAULT_RACK_PRESET } from '@/rack/rackTypes';
 import type { RackTemplate } from '@/rack/rackTemplates';
@@ -56,6 +57,8 @@ import {
   createDevice,
   createEmptyDocument,
   createInterface,
+  DEFAULT_DEVICE_SIZE,
+  defaultDeviceName,
   createLink,
   createImageObject,
   createLayer,
@@ -67,15 +70,24 @@ import {
   createTextObject,
   createView,
   createVlan,
+  clampRackUnits,
+  isSafeImageHref,
 } from '@/model/schema';
 import { cloneBlocks } from '@/model/callout';
 import { validate, resetIssueIds } from '@/model/validate';
 import { SpatialIndex, type Box } from '@/lib/spatial-index';
 import { computeAlignSnap, computeSpacingSnap, type AlignGuide } from '@/canvas/align';
-import { autoLayoutPositions } from '@/lib/layout';
+import { autoLayoutGrouped, autoLayoutPositions } from '@/lib/layout';
 import { avoidRoute } from '@/lib/routing';
-import { pointInPolygon, type Point } from '@/lib/geometry';
-import { parseNexText, buildModel, type Diagnostic as NexDiagnostic } from '@/lib/nextext';
+import { pointInPolygon, polylineIntersectsBox, segmentHitsRect, type Point } from '@/lib/geometry';
+import { PARALLEL_LINK_SPACING, routePoints } from '@/canvas/connector';
+import {
+  parseNexText,
+  planNexText,
+  nexTextHandles,
+  type Diagnostic as NexDiagnostic,
+  type NexTextPlan,
+} from '@/lib/nextext';
 import { analyzeHealth, edgeDisjointPaths, type HealthReport } from '@/lib/health';
 import {
   deleteBlockers,
@@ -86,6 +98,54 @@ import {
   wouldCycle,
   type DeleteBlockers,
 } from '@/model/location';
+import { fabricEdges } from '@/sim/fabric';
+import { pickHub, starEdges } from '@/sim/hub';
+import {
+  planAddresses,
+  planGateways,
+  planDeduplicateIps,
+  planCoveringSubnets,
+  planInterfaceAddresses,
+} from '@/sim/autoAddress';
+import { planSegment } from '@/sim/segment';
+import { planUplink } from '@/sim/uplink';
+import { planTwin } from '@/sim/redundancy';
+import { findSpofs, planHardening } from '@/sim/resilience';
+import { uniqueName, planDeduplicateNames, planNameDevices } from '@/model/naming';
+import { planDeduplicateVlans } from '@/model/vlans';
+import {
+  evaluateInvariants,
+  evaluateCustomRules,
+  createConnectivityRule,
+  createIsolationRule,
+  createPlacementRule,
+  createCountRule,
+  customRuleLabel,
+  planPlacement,
+  placementRef,
+  clampRuleMin,
+  nextStandardName,
+  createNamingRule,
+  namingCanGenerate,
+  planNaming,
+  findRestated,
+  hasMinimum,
+  planPortRetag,
+  placementTargetName,
+  placementTargetProblem,
+  planCount,
+  violationTodo,
+  BUILT_IN_INVARIANTS,
+  type Invariant,
+  type InvariantContext,
+  type InvariantViolation,
+} from '@/model/invariants';
+import { planPruneDanglingLinks, planClearDanglingIfaces } from '@/model/integrity';
+import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
+import { parsePartsList, planMount } from '@/rack/partsList';
+import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
+import { blockedMessage, brokeMessage, evaluateDeclared, ruleFixes, type RuleFix, ruleSupports as computeRuleSupports, type RuleSupport } from '@/model/ruleStakes';
+import { buildTemplateObjects } from '@/model/templates';
 import { History } from './history';
 import {
   AddDeviceCommand,
@@ -111,6 +171,8 @@ import {
   UpdateLayerCommand,
   UpdateLinkCommand,
   UpdateLocationCommand,
+  SetRulesCommand,
+  type RulesState,
   UpdateObjectCommand,
   UpdateRackCableCommand,
   UpdateRackCommand,
@@ -122,7 +184,11 @@ import {
 
 export type CanvasMode = 'select' | 'pan' | 'connect' | 'lasso' | 'text' | 'shape';
 export type AlignEdge = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
-export type Projection = 'flat' | 'iso';
+/**
+ * How the canvas is drawn. `blueprint` is the drafting-sheet skin: flat geometry
+ * (every `=== 'iso'` check treats it as flat), drawn in one ink on blue paper.
+ */
+export type Projection = 'flat' | 'iso' | 'blueprint';
 import { emptyModel, fromDocument, toDocument, type ModelState } from './modelState';
 
 // Module-private mutable internals. Kept outside React state so command mutation
@@ -152,12 +218,51 @@ let resizeOrig: { id: string; box: Box } | null = null;
 /** Clipboard of copied model snapshots. Module-scoped, session-only. */
 let clipboard: Array<Device | CanvasObject> = [];
 let pasteOffset = 0;
+/**
+ * A pending MOVE (#51): exactly what the last cut removed, so paste can put those
+ * very entities back — same ids, interfaces and the links' port references,
+ * addresses, callout anchors, groups — with every link and rack cable the cut took
+ * along. Cleared by a copy. Paste moves while the cut entities are absent from the
+ * project, and copies once they're back (see pasteCut).
+ */
+let cutPayload: {
+  projectId: string;
+  movables: Array<Device | CanvasObject>;
+  links: Link[];
+  cables: RackCable[];
+} | null = null;
 /** Latest canvas camera, reported by the renderer (module-scoped to avoid re-render loops). */
 let currentCamera = { tx: 0, ty: 0, scale: 1 };
 /** Camera the canvas should jump to (set by applyView, read on cameraTick). */
 let pendingCamera: { tx: number; ty: number; scale: number } | null = null;
+/**
+ * Flat canvas-space point at the center of the visible viewport, reported by the
+ * renderer. null when no canvas is mounted (headless/first run) so summon/insert
+ * can fall back to content-bounds placement. Module-scoped to avoid render loops.
+ */
+let currentViewCenter: { x: number; y: number } | null = null;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Whether a history step changed the rules (see commitRules) — by command, not label text. */
+const isRulesStep = (command: Command | null) => command instanceof SetRulesCommand;
 /** A saved view applies temporary visibility without mutating saved layer state. */
 let activeViewHiddenLayers: Set<string> | null = null;
+/**
+ * Rule guard: the declared rules' last settled verdict — which were broken, under
+ * which declared set, as of which history step. A later settled step that breaks a
+ * rule that held says so (see runValidation). Transient, never saved.
+ */
+let ruleGuard: {
+  key: string;
+  epoch: number;
+  seq: number;
+  broken: Set<string>;
+  /** Where to revert to if the next settled step breaks an enforced rule. */
+  cp: { pushes: number; travels: number };
+} | null = null;
+/** Last "held up by" result and the design facts it was computed from (see supportsFor). */
+let supportsCache: { key: string; value: Map<string, RuleSupport[]> } | null = null;
+/** The guard's own banner, so it can retract itself once its rules hold again. */
+let guardFlash: { text: string; ids: string[] } | null = null;
 
 function deviceBox(d: Device): Box {
   return { x: d.x, y: d.y, width: d.width, height: d.height };
@@ -217,8 +322,15 @@ function cloneMovable(
       extra: item.extra ? { ...item.extra } : undefined,
     });
   }
-  return createImageObject(x, y, item.width, item.height, layerId, item.href, {
-    opacity: item.opacity,
+  // A pasted image may only carry an embedded (data:) source — the same rule the
+  // load path enforces — so a clone can never put a remote href into an export.
+  const href = isSafeImageHref(item.href) ? item.href : '';
+  const opacity =
+    typeof item.opacity === 'number' && Number.isFinite(item.opacity)
+      ? Math.min(1, Math.max(0, item.opacity))
+      : undefined;
+  return createImageObject(x, y, item.width, item.height, layerId, href, {
+    opacity,
     z: item.z,
     groupId: item.groupId,
     extra: item.extra ? { ...item.extra } : undefined,
@@ -237,6 +349,65 @@ function remapCloneGroups<T extends Device | CanvasObject>(clones: T[]): T[] {
     if (!replacements.has(c.groupId)) replacements.set(c.groupId, nanoid());
     return { ...c, groupId: replacements.get(c.groupId) };
   });
+}
+
+/**
+ * Per-link route bounds for viewport culling (#34), rebuilt only when the model
+ * changes (keyed on `rev`). A pan or zoom frame — same model, new viewport — is
+ * then one numeric pass over the links, not two map lookups apiece.
+ *
+ * Bounds cover both endpoint device boxes plus every waypoint, so they contain the
+ * whole drawn route (the orthogonal elbow stays inside its endpoints' bounds).
+ * `pads[i]` ≥ 0 marks a straight run, grown by how far a parallel-group member can
+ * bow off its chord: up to half the group's fan, and the group can't outnumber
+ * either end's links — exact for a lone link, no grouping pass. -1 marks a route
+ * tested leg by leg (waypoints or orthogonal).
+ */
+let linkCull: {
+  model: ModelState;
+  rev: number;
+  links: Link[];
+  bounds: Float64Array;
+  pads: Float64Array;
+} | null = null;
+
+function linkCullBounds(rev: number): NonNullable<typeof linkCull> {
+  if (linkCull && linkCull.model === model && linkCull.rev === rev) return linkCull;
+  const links: Link[] = [];
+  const bounds = new Float64Array(model.links.size * 4);
+  const pads = new Float64Array(model.links.size);
+  for (const l of model.links.values()) {
+    const a = model.devices.get(l.sourceId);
+    const b = model.devices.get(l.targetId);
+    if (!a || !b) continue; // dangling: draws nothing, so never culls in
+    let minX = Math.min(a.x, b.x);
+    let minY = Math.min(a.y, b.y);
+    let maxX = Math.max(a.x + a.width, b.x + b.width);
+    let maxY = Math.max(a.y + a.height, b.y + b.height);
+    const wps = l.waypoints;
+    if (wps) {
+      for (const p of wps) {
+        minX = Math.min(minX, p.x);
+        minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x);
+        maxY = Math.max(maxY, p.y);
+      }
+    }
+    let pad = -1;
+    if ((wps?.length ?? 0) === 0 && l.routing !== 'orthogonal') {
+      const n = Math.min(model.adjacency.get(a.id)?.size ?? 1, model.adjacency.get(b.id)?.size ?? 1);
+      pad = ((n - 1) / 2) * PARALLEL_LINK_SPACING;
+    }
+    const grow = Math.max(pad, 0);
+    const i = links.push(l) - 1;
+    pads[i] = pad;
+    bounds[i * 4] = minX - grow;
+    bounds[i * 4 + 1] = minY - grow;
+    bounds[i * 4 + 2] = maxX + grow;
+    bounds[i * 4 + 3] = maxY + grow;
+  }
+  linkCull = { model, rev, links, bounds, pads };
+  return linkCull;
 }
 
 function rebuildIndex(): void {
@@ -289,12 +460,52 @@ export interface ProjectStore {
   /** Colour links by topology risk. On only while the Health panel is open. */
   showHealth: boolean;
   setShowHealth(on: boolean): void;
+  /** Invariant ids the current design has declared (opted into). */
+  invariantsEnabled: Set<string>;
+  /** Authored role-based rules (schema v7). */
+  customRules: CustomRuleSpec[];
+  /** Declared rule ids whose breaking edits Conductor takes back (see toggleEnforced). */
+  rulesEnforced: Set<string>;
+  /**
+   * Bumped by every validation pass. Rule readers in the UI (Inspector stakes, the
+   * Rules tab's why-list and suggestions) key on this, not `rev`, so dragging or
+   * typing doesn't re-evaluate every rule per frame — they refresh when validation
+   * does (debounced 300 ms after an edit, immediately after a rule change).
+   */
+  ruleCheckRev: number;
+  /** Declared invariants not currently met (built-in + custom), with validation. */
+  invariantViolations: InvariantViolation[];
+  /**
+   * For each met declared rule, the devices it can't lose (deleting any one breaks
+   * it) — the Rules tab's "held up by" and the canvas's load-bearing mark.
+   */
+  ruleSupports: Map<string, RuleSupport[]>;
   canUndo: boolean;
   canRedo: boolean;
+  /** Unsaved to a file since the document was loaded or last saved. */
   dirty: boolean;
+  /**
+   * Which document is open: bumped by every loadDoc (open, new, template,
+   * recovery). Anything bound to one document — its file handle, a pending save
+   * — compares this before acting, so it can't land on a different project.
+   */
+  docIdentity: number;
+  /** Advances on every document change (see the wrapped `set`). */
+  docRevision: number;
+  /**
+   * Another tab holds the writer role (#24): the document is view-only here.
+   * Editing surfaces read this; persistence sets it from the Web Locks state.
+   */
+  readOnly: boolean;
   mode: CanvasMode;
   /** Active render projection (flat or isometric). View-level, not undoable. */
   projection: Projection;
+  /** Flow lens: read-only "stress-test your design" mode. View-level, not undoable. */
+  flowMode: boolean;
+  /** Device ids currently "pulled" (failed) in Flow mode. Cleared on exit. */
+  flowFailed: string[];
+  /** The destination Flow measures reachability to; null = any exit. Cleared on exit. */
+  flowTarget: string | null;
   projectName: string;
   activeLayerId: string;
   activeViewId: string | null;
@@ -303,8 +514,12 @@ export interface ProjectStore {
   /** Bumped to ask the canvas to center on `focusTarget` (jump-to-object). */
   focusTarget: string | null;
   focusTick: number;
+  /** Transient one-line result banner for Conductor moves (null = hidden). */
+  flash: string | null;
 
   // --- actions (the only writers) ---
+  /** Set or clear the transient Conductor result banner. */
+  setFlash(message: string | null): void;
   addDeviceAt(type: DeviceType, x: number, y: number): string;
   addText(x: number, y: number): string;
   addShape(x: number, y: number, width: number, height: number): string;
@@ -351,6 +566,163 @@ export interface ProjectStore {
   /** Quick-create "Connect to new…" (M4b): create the device AND its link as
       ONE undoable transaction — one gesture, one Cmd+Z. Returns the device id. */
   addDeviceAndConnect(type: DeviceType, x: number, y: number, sourceId: string): string;
+  /**
+   * Conductor: summon a device where the user is looking. Places it at the visible
+   * viewport center (grid-snapped, nudged clear of overlaps), auto-wires it to the
+   * nearest existing device within reach, selects it — all as ONE undoable entry.
+   * Falls back to below-the-content placement when no canvas camera is known.
+   */
+  summonDevice(type: DeviceType): string;
+  /**
+   * Conductor: scaffold a whole validation-clean topology (see sim/templates.ts)
+   * centered on the viewport, as ONE undoable transaction. Selects the new group.
+   * Returns the new device ids, or [] for an unknown template key.
+   */
+  insertTemplate(key: string): string[];
+  /**
+   * Lasso-to-fabric: weave the given devices (default: the current selection) into
+   * one connected fabric — a euclidean MST — adding only the links that don't
+   * already exist, as ONE undoable transaction. Returns the number of links added.
+   */
+  weaveFabric(ids?: string[]): number;
+  /**
+   * Wire-to-hub: connect the given devices (default: the current selection) into a
+   * hub-and-spoke star around their single infrastructure node (switch/router/
+   * firewall/LB/WLC), adding only the links that don't already exist, as ONE
+   * undoable transaction. Returns the number of links added, or 0 when the
+   * selection has zero or more than one hub (ambiguous — we don't guess).
+   */
+  wireToHub(ids?: string[]): number;
+  /**
+   * Conductor: give the topology real IP addresses. Assigns the next free host from
+   * the project's subnets to every addressable device that has none (never
+   * overwriting an existing IP); when no subnet exists it creates a default /24
+   * first — all as ONE undoable transaction. `ids` scopes the pass to a selection.
+   * Returns how many devices were addressed.
+   */
+  autoAddressDevices(ids?: string[]): number;
+  /**
+   * Conductor: segment a selection into its own subnet. Picks the next free
+   * private /24, creates a named subnet, and addresses the selection's
+   * addressable, unaddressed members into it — all as ONE undoable transaction.
+   * `ids` scopes the pass to a selection. Returns how many devices were addressed,
+   * or 0 when nothing in the selection needs an address (no empty subnet is made).
+   */
+  segmentSelection(ids?: string[]): number;
+  /**
+   * Conductor: connect the design to the internet. Finds the edge device (a single
+   * firewall, else a single router; `ids` scopes the pick to a selection), reuses an
+   * existing internet node or creates one above the edge, and wires them — all as ONE
+   * undoable transaction. Returns 1 when an uplink was made, or 0 when there's no
+   * unambiguous edge or the edge already reaches an ISP (idempotent).
+   */
+  connectToInternet(ids?: string[]): number;
+  /**
+   * Conductor: make a device redundant. Clones the one target device (the given id,
+   * else the single selected device) beside itself and wires the twin to the same
+   * neighbors, so the original is no longer a single point of failure — the fix for
+   * what the Flow lens reveals. The twin lands WITHOUT the original's IP (a duplicate
+   * address would be an error), ready for auto-address. ONE undoable transaction.
+   * Returns 1 when a twin was added, or 0 when the target is ambiguous (zero or
+   * several selected) or has no neighbors (a twin there adds no redundancy).
+   */
+  addRedundantTwin(id?: string): number;
+  /**
+   * Conductor: scan the whole topology for single points of failure — devices whose
+   * loss isolates something else from the network — and select them (worst first) so
+   * each can be hardened with addRedundantTwin. Uses the same blastRadius engine the
+   * Flow lens uses on click. Sets a result banner; returns how many SPOFs were found.
+   */
+  scanWeakPoints(): number;
+  /**
+   * Conductor: harden the whole design in one move. Adds a redundant twin for every
+   * INTERNAL single point of failure (external nodes like an ISP/cloud are left alone
+   * — a second provider is a deliberate choice), wiring each twin to the original's
+   * neighbors, all as ONE undoable transaction. Twins land unaddressed, ready for
+   * auto-address. Sets a result banner; returns how many twins were added.
+   */
+  hardenDesign(): number;
+  /**
+   * Conductor: assign gateways to gateway-less subnets. For each subnet with no
+   * gateway, if exactly one addressed router/firewall sits inside its CIDR, that
+   * device's IP becomes the gateway — all as ONE undoable transaction. Completes the
+   * gateway story on hand-drawn/imported subnets and clears the "subnet has no
+   * gateway" warning. Sets a result banner; returns how many gateways were assigned.
+   */
+  assignGateways(): number;
+  /**
+   * Conductor: resolve duplicate management IPs. For each address shared by several
+   * devices, one keeps it and the rest are re-addressed to free hosts in the subnet
+   * that contains the clash — all as ONE undoable transaction — clearing the
+   * duplicate-IP error. Leaves clashes with no containing subnet alone. Sets a result
+   * banner; returns how many devices were re-addressed.
+   */
+  deduplicateIps(): number;
+  /**
+   * Conductor: draw subnets to cover device IPs that sit outside every defined
+   * range (the `ip-outside-subnet` warning), one gateway-less /24 per distinct
+   * orphan /24, as ONE undoable transaction. Refuses a /24 that would overlap an
+   * existing subnet. Sets a result banner; returns how many subnets were drawn.
+   */
+  coverOrphanIps(): number;
+  /**
+   * Conductor: bulk auto-address interfaces (schema v5). Each port inherits the
+   * subnet of its device's management IP and takes the next free host, as ONE
+   * undoable transaction. Skips devices with no management IP or whose management
+   * IP is in no subnet; never overwrites a port IP. Returns ports addressed.
+   */
+  autoAddressInterfaces(): number;
+  /**
+   * Conductor: resolve devices that share a name. The lowest-id device in each
+   * clashing group keeps its name; the rest are numbered ("Core" → "Core 2", …)
+   * as ONE undoable transaction, clearing the duplicate-name warning. Sets a
+   * result banner; returns how many devices were renamed.
+   */
+  deduplicateNames(): number;
+  /**
+   * Conductor: resolve VLANs that share an 802.1Q ID. The lowest-id VLAN in each
+   * clashing group keeps its number; the rest move to the next free valid ID
+   * (1–4094) as ONE undoable transaction, clearing the duplicate-vlan error. Sets
+   * a result banner; returns how many VLANs were renumbered.
+   */
+  deduplicateVlans(): number;
+  /**
+   * Conductor: how many changes each safe fixer would make on the current model
+   * right now, keyed by its palette command id ('dedupe-ips', 'cover-orphans',
+   * …). Pure read — dry-runs the planners, mutates nothing. The palette uses it
+   * to surface the fixes that would actually do something, with live counts.
+   */
+  conductorFixCounts(): Record<string, number>;
+  /**
+   * Conductor: label every blank-named device with its type default ("Switch",
+   * "Server", …), numbered to stay distinct and clear of existing names, as ONE
+   * undoable transaction — clearing the device-no-name warning. Sets a result
+   * banner; returns how many devices were labelled.
+   */
+  nameUnnamedDevices(): number;
+  /**
+   * Conductor: prune links that point at a device that no longer exists (the
+   * `missing-endpoint` error — reachable only via import, since device deletion
+   * cascades its links). Removes them as ONE undoable transaction. Sets a result
+   * banner; returns how many links were pruned.
+   */
+  pruneDanglingLinks(): number;
+  /**
+   * Conductor: clear link interface references that point at an interface that no
+   * longer exists on its (present) endpoint device (the `dangling-interface`
+   * warning — reachable only via import, since deleting an interface cascades its
+   * refs clear). Keeps the links; drops the stale pointer (id + cached name), as
+   * ONE undoable transaction. Sets a result banner; returns how many refs cleared.
+   */
+  clearDanglingIfaces(): number;
+  /**
+   * Conductor: run every safe, deterministic remedy in dependency order (prune →
+   * clear refs → name → de-dupe names → de-dupe IPs → cover orphans → assign
+   * gateways), each its own undoable step, and report a combined banner. Only the
+   * moves that won't guess; judgment-call issues are left for the user. Returns
+   * the total number of fixes applied across all categories.
+   */
+  fixAllSafeIssues(): number;
   /** Apply imported devices+links as ONE atomic, undoable transaction (DA-T2). */
   importObjects(devices: Device[], links: Link[]): void;
   /** Apply imported VLANs/subnets as one atomic, undoable transaction. */
@@ -360,7 +732,18 @@ export interface ProjectStore {
    * the result, laid out, as one undoable transaction. Aborts without mutating if the
    * source has parse errors. Returns the (possibly warning-only) diagnostics.
    */
-  applyNexText(src: string): { ok: boolean; diagnostics: NexDiagnostic[] };
+  /**
+   * Sync the diagram to NexText: a lossless reconcile, not a rebuild (#85). Devices
+   * match by handle and keep their id, position, rack slot and interfaces; only what
+   * the text can express is patched. One undoable step. `changed` is false — and
+   * history untouched — when the text already matches. `dryRun` returns the plan
+   * (what would be updated/added/removed, and what a removal takes with it) without
+   * applying it. Canvas objects, racks and layers are never touched.
+   */
+  applyNexText(
+    src: string,
+    opts?: { dryRun?: boolean },
+  ): { ok: boolean; changed: boolean; diagnostics: NexDiagnostic[]; plan?: NexTextPlan };
   /** Layer id new imported/created objects attach to (the active layer). */
   defaultLayerId(): string;
   // Layer management (Phase 5). Layer config is document state and undoable.
@@ -378,6 +761,8 @@ export interface ProjectStore {
   viewsAll(): View[];
   /** Renderer reports its camera so views can capture it. */
   reportCamera(c: { tx: number; ty: number; scale: number }): void;
+  /** Renderer reports the flat canvas point at the viewport center (null = no canvas). */
+  reportViewCenter(p: { x: number; y: number } | null): void;
   /** Camera the canvas should restore (consumed on cameraTick). */
   cameraRequest(): { tx: number; ty: number; scale: number } | null;
   /** Save the current layer-visibility + camera as a named view. */
@@ -414,9 +799,23 @@ export interface ProjectStore {
   setMode(mode: CanvasMode): void;
   /** Switch the active render projection (flat ↔ isometric). */
   setProjection(p: Projection): void;
+  /** Enter/leave the Flow (stress-test) lens; leaving clears the failed set. */
+  setFlowMode(on: boolean): void;
+  /** Pull or restore a device in Flow mode. */
+  toggleFlowFailed(id: string): void;
+  /** Restore every pulled device (stay in Flow). */
+  clearFlowFailed(): void;
+  /** Pick the device Flow measures reachability to (null = any exit). */
+  setFlowTarget(id: string | null): void;
   endEdit(): void;
-  /** Mark the model as saved to a file (clears the unsaved-changes dot). */
-  markSaved(): void;
+  /**
+   * Mark the model as saved to a file (clears the unsaved-changes dot). Given the
+   * identity + revision a save serialized, it only clears when the document is
+   * still exactly that — a later edit or a different project stays unsaved.
+   * Returns whether it cleared.
+   */
+  markSaved(saved?: { identity: number; revision: number }): boolean;
+  setReadOnly(on: boolean): void;
   deleteSelection(): void;
   select(ids: string[], additive?: boolean): void;
   boxSelect(box: Box, additive?: boolean): void;
@@ -442,6 +841,8 @@ export interface ProjectStore {
   cutSelection(): void;
   paste(): void;
   hasClipboard(): boolean;
+  /** Devices on the canvas clipboard (copy or cut), for the system-clipboard text. */
+  clipboardDevices(): Device[];
   /** Toggle locked on selected devices (one undoable entry). */
   toggleLockSelection(): void;
   /** Move unlocked selected devices by a delta as one undoable entry. */
@@ -452,6 +853,8 @@ export interface ProjectStore {
   distributeSelection(axis: 'h' | 'v'): void;
   /** Arrange all unlocked devices into a tidy layered layout (one undoable entry). */
   autoLayout(): void;
+  /** Auto-layout with each site (device Location) kept together as one block. */
+  autoLayoutBySite(): void;
   /** Group selected devices so they select/move together. */
   groupSelection(): void;
   /** Clear the group of selected devices. */
@@ -468,6 +871,82 @@ export interface ProjectStore {
   undo(): void;
   redo(): void;
   runValidation(): void;
+  /** Every built-in invariant, for the Rules UI to list and toggle. */
+  invariantsAll(): readonly Invariant[];
+  /**
+   * Declare or retract an invariant for this design. Toggling re-evaluates
+   * immediately so the Rules surface reflects the new rule at once.
+   */
+  toggleInvariant(id: string): void;
+  /**
+   * Conductor: restore a violated invariant by running its matching safe fixer
+   * (no-SPOF → harden, addressed → auto-address, named → name-unnamed, gateway →
+   * assign-gateways). Returns how many changes the fixer made; the rule then
+   * re-evaluates and shows whatever it couldn't safely close (e.g. an external
+   * SPOF, or a subnet with no in-range router). Undoable in one step via the
+   * underlying action. An authored placement rule's id re-addresses its offenders
+   * into the rule's subnet. No-op (0) for an unknown or non-restorable id.
+   */
+  restoreInvariant(id: string): number;
+  /**
+   * Conductor: restore every declared-and-violated rule that has a remedy, in one
+   * move. Runs the fixers in dependency order (harden first so its twins exist,
+   * then name and address them, then adopt gateways), re-checking between steps so
+   * a rule a twin just broke still gets mended. Returns the total changes and sets
+   * one combined banner; each underlying fixer stays individually undoable.
+   */
+  restoreAllInvariants(): number;
+  /**
+   * Author a role-based rule and declare it for this design: a `connectivity`
+   * rule ("every <fromRole> connects to ≥<min> <toRole>") or an `isolation` rule
+   * ("no <fromRole> may reach any <toRole>"; `min` ignored). Marks dirty (travels
+   * with the file) and re-evaluates.
+   */
+  addCustomRule(kind: CustomRuleSpec['kind'], fromRole: string, toRole: string, min: number): void;
+  /** Remove an authored rule by id. */
+  removeCustomRule(id: string): void;
+  /**
+   * Enforce a declared rule (or stop): while enforced, a settled edit that would
+   * break it is taken back with a banner saying why. Undo/redo only warn. One undo
+   * step; saved with the design.
+   */
+  toggleEnforced(id: string): void;
+  /**
+   * Apply one quick fix (see ruleStakes.ruleFixes): draw the suggested link, or cut
+   * the suggested one through the same delete as the Delete key (locks, enforced
+   * rules and the edit guard all apply). One undo step; says what it did, or nothing
+   * if a lock or an enforced rule kept it from happening (that path says why).
+   */
+  applyRuleFix(fix: RuleFix): void;
+  /**
+   * Apply every quick fix there is, re-planning after each (so later fixes see
+   * earlier ones), as ONE undo step. Skips links a lock protects. Returns how many
+   * fixes it made; says what it did.
+   */
+  applyAllRuleFixes(): number;
+  /**
+   * Which of `ids` a delete would actually remove: locked devices/objects, and
+   * anything on a locked layer, are protected. deleteSelection and the Inspector's
+   * delete preview both use this, so they agree.
+   */
+  deletable(ids: readonly string[]): { deviceIds: string[]; linkIds: string[]; objectIds: string[] };
+  /**
+   * What the declared rules are checked against: devices, links, subnets and rack
+   * patch cables (port evidence for VLAN rules). Every rule reader uses this so the
+   * Rules tab, Inspector, ⌘K and exports can't disagree.
+   */
+  ruleContext(): InvariantContext;
+  /**
+   * Merge rules read from a rules file or a `.nexmap` design (see io/rulesFile) into
+   * this design's, as one undoable step; says what was added, changed and already
+   * declared, or why nothing could be read. `fileName` is only for the message.
+   */
+  importRules(text: string, fileName: string): void;
+  /**
+   * Raise or lower a count/connectivity rule's minimum in place (≥1). Saying a rule
+   * again with a new number ("at least 3 firewalls") lands here via addCustomRule.
+   */
+  setCustomRuleMin(id: string, min: number): void;
   /** On-demand redundancy: count edge-disjoint paths between two devices (opt-in, not debounced). */
   checkRedundancy(sourceId: string, targetId: string): number;
   loadDoc(doc: NexMapDocument): void;
@@ -494,6 +973,18 @@ export interface ProjectStore {
   addRack(name: string): string;
   /** Append a pre-made template's racks+devices to the row in one undoable edit. Returns new rack ids. */
   applyRackTemplate(template: RackTemplate): string[];
+  /**
+   * Mount a pasted parts list into a rack (see rack/partsList): every recognised
+   * line, by quantity, stacked bottom-up heaviest first, as ONE undo step. Names
+   * follow a declared naming standard, else number up ("Switch 3"). Says what was
+   * mounted and what didn't fit or wasn't recognised.
+   */
+  mountPartsList(rackId: string, text: string): { placed: number; noRoom: number; unknown: number };
+  /**
+   * Add a PDU on `feed` to a rack's rear rail (else its front), in whichever channel has
+   * room, as one undo step. Returns the new device id, or null when no channel has room.
+   */
+  addPdu(rackId: string, feed: 'A' | 'B'): string | null;
   updateRack(id: string, before: Partial<Rack>, after: Partial<Rack>): void;
   deleteRack(id: string): void;
   /** Deep-copy a rack with its mounted gear and intra-rack cables. Returns the new id. */
@@ -554,8 +1045,18 @@ export interface ProjectStore {
   updateRackCable(id: string, before: Partial<RackCable>, after: Partial<RackCable>): void;
   /** Estimate + fill length (ft) from rack geometry for every cable missing one. Returns count updated. */
   autoLengthRackCables(): number;
+  /**
+   * Patch schedule from the topology: cable every logical link between rack-mounted gear
+   * (free ports, P-### labels, estimated lengths). One undo. Returns cables added.
+   */
+  patchFromTopology(): number;
   /** Rebalance A/B power by flipping single-corded gear to even the load. One undo. Returns devices moved. */
   balancePower(): number;
+  /**
+   * Datasheet depths for devices that name a catalog model but record none (see
+   * planCatalogDepths), so depth-fit can judge them. One undo. Returns devices filled.
+   */
+  fillDepthsFromCatalog(): number;
   /** Stamp allowlisted fields (status/owner/assetTag/warranty/feed) onto many devices in one undo. Returns count changed. */
   bulkUpdateDevices(ids: string[], patch: Partial<Device>): number;
   /** Assign sequential asset tags to many devices in one undo. Returns count changed. */
@@ -577,7 +1078,31 @@ function snapValue(v: number, suspend: boolean): number {
   return suspend ? v : Math.round(v / GRID) * GRID;
 }
 
-export const useProjectStore = create<ProjectStore>((set, get) => {
+/**
+ * Callbacks run just before loadDoc swaps the model out, while getDocument() still
+ * returns the OUTGOING document — persistence flushes that document's pending
+ * autosave here, so a quick switch can't serialize the new project in its place.
+ */
+const beforeSwapListeners = new Set<() => void>();
+export function onBeforeDocumentSwap(listener: () => void): () => void {
+  beforeSwapListeners.add(listener);
+  return () => beforeSwapListeners.delete(listener);
+}
+
+export const useProjectStore = create<ProjectStore>((rawSet, get) => {
+  /**
+   * Every write that changes the model (`rev`) or marks the document edited
+   * (`dirty: true`) advances `docRevision`. A file save records the revision it
+   * serialized and only that exact revision can be marked saved (#18), so an
+   * edit made while the write was pending stays visibly unsaved.
+   */
+  const set = (patch: Partial<ProjectStore>): void => {
+    if (patch.docRevision === undefined && ('rev' in patch || patch.dirty === true)) {
+      rawSet({ ...patch, docRevision: (get()?.docRevision ?? 0) + 1 });
+    } else {
+      rawSet(patch);
+    }
+  };
   // New objects/devices/links attach to the active layer (falling back to the first).
   function firstLayerId(): string {
     const active = get()?.activeLayerId; // get() is undefined during store init
@@ -588,6 +1113,75 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
   /** Is this a real port on a real device? */
   function portExists(end: RackCableEnd): boolean {
     return (model.devices.get(end.deviceId)?.interfaces ?? []).some((i) => i.id === end.ifaceId);
+  }
+
+  /**
+   * Where a summoned device / template should land: the visible viewport center
+   * when the canvas has reported one, else just below everything already drawn
+   * (so headless and first-run placement still reads sensibly). Canvas coords.
+   */
+  function placementCenter(): { x: number; y: number } {
+    if (currentViewCenter) return { ...currentViewCenter };
+    const b = get().contentBounds();
+    if (b.width > 0) return { x: b.x + b.width / 2, y: b.y + b.height + 96 };
+    return { x: 0, y: 0 };
+  }
+
+  /** Nearest existing device to a canvas point by center distance, within maxDist. */
+  function nearestDeviceTo(
+    cx: number,
+    cy: number,
+    maxDist: number,
+    exclude = new Set<string>(),
+  ): Device | null {
+    let best: Device | null = null;
+    let bestD2 = maxDist * maxDist;
+    for (const d of model.devices.values()) {
+      if (exclude.has(d.id)) continue;
+      const dx = d.x + d.width / 2 - cx;
+      const dy = d.y + d.height / 2 - cy;
+      const dist2 = dx * dx + dy * dy;
+      if (dist2 < bestD2) {
+        bestD2 = dist2;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * A grid spot near `center` whose device-sized box clears existing devices.
+   * Spirals outward on the grid so summoning next to something never stacks two
+   * nodes on the same pixel. Returns the chosen CENTER point.
+   */
+  function freeSpotNear(center: { x: number; y: number }): { x: number; y: number } {
+    const { width: W, height: H } = DEFAULT_DEVICE_SIZE;
+    const PAD = 16;
+    const occupied = (cx: number, cy: number) => {
+      const hits = index.query({
+        x: cx - W / 2 - PAD,
+        y: cy - H / 2 - PAD,
+        width: W + PAD * 2,
+        height: H + PAD * 2,
+      });
+      return hits.some((id) => model.devices.has(id));
+    };
+    const sx = snapValue(center.x, false);
+    const sy = snapValue(center.y, false);
+    if (!occupied(sx, sy)) return { x: sx, y: sy };
+    const step = 80;
+    // Eight compass offsets per ring, expanding outward until a slot is clear.
+    const dirs = [
+      [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1],
+    ] as const;
+    for (let ring = 1; ring <= 16; ring++) {
+      for (const [dx, dy] of dirs) {
+        const cx = snapValue(sx + dx * step * ring, false);
+        const cy = snapValue(sy + dy * step * ring, false);
+        if (!occupied(cx, cy)) return { x: cx, y: cy };
+      }
+    }
+    return { x: sx, y: sy }; // give up gracefully; overlap is better than a hang
   }
 
   /** Generated content for a title-block / legend, from current project data. */
@@ -665,6 +1259,435 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     });
   }
 
+  /**
+   * Paste a cut back as a move (#51). Returns false — leaving the paste to the copy
+   * path — once any cut entity is back in the project (the move already landed, or
+   * the cut was undone): re-adding those ids would clash, and a second set of the
+   * same addresses is a copy's job, which drops them.
+   *
+   * The entities land as they were cut, where they were cut from. Links and cables
+   * come back when both their ends exist; into ANOTHER project only those inside
+   * the cut do, since an outside id there names a different device. A crossing
+   * link whose outside port was removed meanwhile keeps the link, not the stale
+   * port ref; a cable needs both ports. A layer or rack that's gone falls back to
+   * the first layer / the unplaced tray, as does a rack slot taken meanwhile.
+   */
+  function pasteCut(cut: NonNullable<typeof cutPayload>): boolean {
+    const back = (id: string) => model.devices.has(id) || model.objects.has(id) || model.links.has(id);
+    if (cut.movables.some((m) => back(m.id)) || cut.links.some((l) => back(l.id))) return false;
+    if (cut.movables.length === 0 && cut.links.length === 0) return false;
+    const sameProject = cut.projectId === model.project.id;
+    const layerOf = (id: string) => (model.layers.has(id) ? id : firstLayerId());
+    const cutIds = new Set(cut.movables.map((m) => m.id));
+
+    const devices: Device[] = [];
+    const objects: CanvasObject[] = [];
+    for (const m of cut.movables) {
+      if (m.kind !== 'device') {
+        objects.push({ ...m, layerId: layerOf(m.layerId) });
+        continue;
+      }
+      let d: Device = { ...m, layerId: layerOf(m.layerId) };
+      const rack = d.rackId != null ? model.racks.get(d.rackId) : undefined;
+      if (
+        d.rackId != null &&
+        (!rack || !canFit(rack, [...model.devices.values(), ...devices], slotOf(d), d.id).ok)
+      ) {
+        d = { ...d, rackId: undefined, ru: undefined, mount: undefined, side: undefined, bay: undefined };
+      }
+      devices.push(d);
+    }
+
+    const pasted = new Map(devices.map((d) => [d.id, d]));
+    const deviceOf = (id: string) => pasted.get(id) ?? model.devices.get(id);
+    const hasPort = (deviceId: string, ifaceId: string | undefined) =>
+      ifaceId != null && (deviceOf(deviceId)?.interfaces ?? []).some((i) => i.id === ifaceId);
+    const reachable = (a: string, b: string) =>
+      !!deviceOf(a) && !!deviceOf(b) && (sameProject || (cutIds.has(a) && cutIds.has(b)));
+
+    const links: Link[] = [];
+    for (const l of cut.links) {
+      if (!reachable(l.sourceId, l.targetId)) continue;
+      let next: Link = { ...l, layerId: layerOf(l.layerId) };
+      if (next.sourceIfaceId != null && !hasPort(next.sourceId, next.sourceIfaceId))
+        next = { ...next, sourceIfaceId: undefined };
+      if (next.targetIfaceId != null && !hasPort(next.targetId, next.targetIfaceId))
+        next = { ...next, targetIfaceId: undefined };
+      links.push(next);
+    }
+    const cables = cut.cables.filter(
+      (c) =>
+        !model.rackCables.has(c.id) &&
+        reachable(c.aEnd.deviceId, c.bEnd.deviceId) &&
+        hasPort(c.aEnd.deviceId, c.aEnd.ifaceId) &&
+        hasPort(c.bEnd.deviceId, c.bEnd.ifaceId),
+    );
+
+    history.dispatch(
+      transaction('Paste', [
+        ...devices.map((d) => new AddDeviceCommand(d)),
+        ...objects.map((o) => new AddObjectCommand(o)),
+        ...links.map((l) => new AddLinkCommand(l)),
+        ...cables.map((c) => new AddRackCableCommand(c)),
+      ]),
+      model,
+    );
+    for (const d of devices) index.insert(d.id, deviceBox(d));
+    for (const o of objects) index.insert(o.id, objBox(o));
+    history.commitCoalesceBoundary();
+    set({
+      rev: get().rev + 1,
+      selection: new Set([...devices, ...objects].map((m) => m.id)),
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
+      dirty: true,
+    });
+    return true;
+  }
+
+  /**
+   * Change the declared rules as one undoable step (⌘Z / ⌘⇧Z cover rules like any
+   * edit). `label` names the step: "Declare …", "Retract …", "Change …".
+   */
+  function commitRules(label: string, after: Partial<RulesState>): void {
+    const before: RulesState = {
+      invariants: get().invariantsEnabled,
+      customRules: get().customRules,
+      enforced: get().rulesEnforced,
+    };
+    const invariants = after.invariants ?? before.invariants;
+    const customRules = after.customRules ?? before.customRules;
+    // A pending edit is judged under the rules it was made under, not the new ones.
+    history.commitCoalesceBoundary();
+    judgePendingEdit();
+    // A rule that's no longer declared can't stay enforced.
+    const declared = new Set([...invariants, ...customRules.map((r) => r.id)]);
+    const enforced = new Set([...(after.enforced ?? before.enforced)].filter((id) => declared.has(id)));
+    const next: RulesState = { invariants, customRules, enforced };
+    history.commitCoalesceBoundary();
+    history.dispatch(new SetRulesCommand(label, before, next, writeRules), model);
+    history.commitCoalesceBoundary();
+    set({ rev: get().rev + 1, canUndo: history.canUndo, canRedo: history.canRedo });
+  }
+
+  /** The rules command's writer: rules change the document (schema v6+) → dirty. */
+  function writeRules(r: RulesState): void {
+    set({
+      invariantsEnabled: new Set(r.invariants),
+      customRules: [...r.customRules],
+      rulesEnforced: new Set(r.enforced),
+      dirty: true,
+    });
+  }
+
+  /** Identity of the declared rule set (rules are immutable; add/remove changes ids). */
+  function declaredKey(): string {
+    // min is part of a rule's identity here: tightening one is a rule change, not an edit.
+    return `${[...get().invariantsEnabled].sort().join(',')}|${get()
+      .customRules.map((r) => `${r.id}:${r.min}`)
+      .join(',')}`;
+  }
+
+  /**
+   * Rule guard. Once an edit settles (not mid-typing), compare the declared rules'
+   * verdict with the last settled one: rules that held and now don't get a banner
+   * naming the step ("That edit broke …. ⌘Z puts it back."). Declaring or retracting
+   * a rule, or opening another document, re-baselines silently. A guard banner whose
+   * rules all hold again (the typo got finished) clears itself.
+   */
+  function guardRules(violations: readonly InvariantViolation[]): {
+    flash?: string | null;
+    /** Take back everything since this checkpoint: it broke an enforced rule. */
+    revert?: { pushes: number; travels: number };
+    /** If it can't be taken back (history moved another way): warn instead, and re-baseline. */
+    unblocked?: { flash: string; ids: string[] };
+  } {
+    const broken = new Set(violations.map((v) => v.id));
+    if (!history.editOpen) {
+      const key = declaredKey();
+      const prev = ruleGuard;
+      ruleGuard = { key, epoch: history.epoch, seq: history.seq, broken, cp: history.checkpoint() };
+      if (prev && prev.key === key && prev.epoch === history.epoch && prev.seq !== history.seq) {
+        const broke = violations.filter((v) => !prev.broken.has(v.id));
+        // Enforced rules hold the line against forward edits; an undo/redo is time
+        // travel the user asked for, so it only warns.
+        const enforced = broke.filter((v) => get().rulesEnforced.has(v.id));
+        if (enforced.length > 0 && history.last.kind === 'do') {
+          // The new baseline (already set) only stands if the revert fails; runValidation
+          // puts `prev` back once the edit is taken back.
+          return {
+            flash: blockedMessage(enforced, history.last),
+            revert: prev.cp,
+            unblocked: { flash: brokeMessage(broke, history.last), ids: broke.map((v) => v.id) },
+          };
+        }
+        if (broke.length > 0) {
+          const text = brokeMessage(broke, history.last);
+          guardFlash = { text, ids: broke.map((v) => v.id) };
+          return { flash: text };
+        }
+      }
+    }
+    if (guardFlash && get().flash === guardFlash.text && guardFlash.ids.every((id) => !broken.has(id))) {
+      guardFlash = null;
+      return { flash: null };
+    }
+    return {};
+  }
+
+  /**
+   * A new device's name: the declared naming standard's next free name ("FW-4") when
+   * one covers it, else `fallback()`. `extra` reserves names for devices being made
+   * in the same step (Harden's twins).
+   */
+  function nameForNew(
+    device: { type: string; role?: string },
+    fallback: () => string,
+    extra: readonly string[] = [],
+  ): string {
+    const taken = [...[...model.devices.values()].map((d) => d.name), ...extra];
+    return nextStandardName(get().customRules, device, taken) ?? fallback();
+  }
+
+  /**
+   * "Held up by", cached. It's quadratic for the SPOF rule and depends only on the
+   * rules, each device's type, role and name, and which devices are linked — not on
+   * positions or addresses — so dragging or re-addressing reuses the last answer.
+   */
+  function supportsFor(ctx: InvariantContext, brokenNow: ReadonlySet<string>): Map<string, RuleSupport[]> {
+    const rules = { invariants: get().invariantsEnabled, customRules: get().customRules };
+    if (rules.invariants.size === 0 && rules.customRules.length === 0) return new Map();
+    const key = [
+      [...rules.invariants].sort().join(','),
+      rules.customRules.map((r) => `${r.id}:${r.kind}:${r.fromRole}:${r.toRole}:${r.min}`).join(','),
+      ctx.devices.map((d) => `${d.id}:${d.type}:${d.role ?? ''}:${d.name}`).join('|'),
+      ctx.links.map((l) => `${l.sourceId}>${l.targetId}`).join('|'),
+    ].join('#');
+    if (supportsCache?.key === key) return supportsCache.value;
+    const value = computeRuleSupports(ctx, rules, brokenNow);
+    supportsCache = { key, value };
+    return value;
+  }
+
+  /** The design the rules are checked against (see `ruleContext`). */
+  function ruleCtx(): InvariantContext {
+    return {
+      devices: [...model.devices.values()],
+      links: [...model.links.values()],
+      subnets: [...model.subnets.values()],
+      rackCables: [...model.rackCables.values()],
+    };
+  }
+
+  /**
+   * Judge an edit the rule guard hasn't seen yet (still inside the 300 ms
+   * validation debounce) before anything re-baselines it — otherwise an edit that
+   * broke an enforced rule could slip into the baseline unchecked.
+   */
+  function judgePendingEdit(): void {
+    if (ruleGuard && ruleGuard.epoch === history.epoch && ruleGuard.seq !== history.seq && !history.editOpen) {
+      get().runValidation();
+    }
+  }
+
+  /** Settle the guard on the current design without a banner (before a step that reports itself). */
+  function settleRuleGuard(): void {
+    judgePendingEdit();
+    const ctx = ruleCtx();
+    const declared = { invariants: get().invariantsEnabled, customRules: get().customRules };
+    ruleGuard = {
+      key: declaredKey(),
+      epoch: history.epoch,
+      seq: history.seq,
+      broken: new Set(evaluateDeclared(ctx, declared).map((v) => v.id)),
+      cp: history.checkpoint(),
+    };
+  }
+
+  /**
+   * Restore an authored placement rule: move each offending device's management IP
+   * into the rule's subnet, in one undoable step. 0 for any other id. Refuses (and
+   * says why) when the subnet ref names no subnet or several.
+   */
+  function restorePlacement(id: string): number {
+    const rule = get().customRules.find((r) => r.id === id);
+    if (rule?.kind !== 'placement') return 0;
+    const devices = [...model.devices.values()];
+    const subnets = [...model.subnets.values()];
+    const plan = planPlacement(rule, devices, subnets);
+    // A VLAN rule's layer-2 half: ports that put the role on another VLAN get retagged.
+    const retags = planPortRetag(rule, devices, [...model.links.values()], [...model.rackCables.values()]);
+    const label = customRuleLabel(rule);
+    const problem = plan.unplaced.length > 0 ? (placementTargetProblem(rule.subnet, subnets) ?? 'the subnet is full') : null;
+    if (plan.assignments.length === 0 && retags.length === 0) {
+      if (problem) set({ flash: `Couldn’t restore ${label} — ${problem}.` });
+      return 0;
+    }
+    const cmds: Command[] = plan.assignments.map((a) => {
+      const d = model.devices.get(a.deviceId)!;
+      return new UpdateDeviceCommand(a.deviceId, { managementIp: d.managementIp }, { managementIp: a.ip });
+    });
+    // Interface tags are a device's `interfaces` array: one update per device.
+    const ifaceTags = new Map<string, Map<string, number>>();
+    for (const { tag, vlan } of retags) {
+      if ('linkId' in tag.on) {
+        const l = model.links.get(tag.on.linkId)!;
+        cmds.push(new UpdateLinkCommand(l.id, { vlan: l.vlan }, { vlan: String(vlan) }));
+      } else {
+        const m = ifaceTags.get(tag.on.deviceId) ?? ifaceTags.set(tag.on.deviceId, new Map()).get(tag.on.deviceId)!;
+        m.set(tag.on.ifaceId, vlan);
+      }
+    }
+    for (const [deviceId, tags] of ifaceTags) {
+      const existing = model.devices.get(deviceId)!.interfaces ?? [];
+      const next = existing.map((i) => (tags.has(i.id) ? { ...i, vlan: tags.get(i.id)! } : i));
+      cmds.push(new UpdateDeviceCommand(deviceId, { interfaces: existing }, { interfaces: next }));
+    }
+    history.dispatch(transaction(`Restore: ${label}`, cmds), model);
+    history.commitCoalesceBoundary();
+    const n = plan.assignments.length;
+    const parts: string[] = [];
+    if (n > 0) {
+      parts.push(`Re-addressed ${n} device${n === 1 ? '' : 's'} into ${placementTargetName(rule.subnet, subnets)}`);
+    }
+    if (retags.length > 0) {
+      const where = retags.slice(0, 2).map((r) => r.tag.where).join(', ');
+      const more = retags.length > 2 ? ` and ${retags.length - 2} more` : '';
+      const verb = n > 0 ? 'retagged' : 'Retagged';
+      parts.push(`${verb} ${retags.length} port${retags.length === 1 ? '' : 's'} to VLAN ${retags[0]!.vlan} (${where}${more})`);
+    }
+    const left = plan.unplaced.length;
+    const leftNote = left > 0 ? ` — ${left} not re-addressed: ${problem}` : '';
+    set({
+      rev: get().rev + 1,
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
+      dirty: true,
+      flash: `${parts.join(' and ')}${leftNote}.`,
+    });
+    get().runValidation();
+    return n + retags.length;
+  }
+
+  /**
+   * Build twins (not yet dispatched): each a copy of `src` — type and role, never the
+   * IP (a duplicate address is a real error) — placed beside it, nudged clear of the
+   * others in this batch, and wired to `neighborIds`. Shared by the SPOF fix and the
+   * count-rule restore so both make the same kind of backup.
+   */
+  function buildTwins(steps: readonly { src: Device; neighborIds: readonly string[] }[]): {
+    cmds: Command[];
+    twins: Device[];
+  } {
+    const layer = firstLayerId();
+    const { width: W, height: H } = DEFAULT_DEVICE_SIZE;
+    const GAP = W + 40;
+    const cmds: Command[] = [];
+    const twins: Device[] = [];
+    // Twins placed this batch aren't in the model yet, so freeSpotNear (which only
+    // avoids committed devices) can't see them — track their boxes and nudge clear.
+    const reserved: { x: number; y: number }[] = [];
+    for (const { src, neighborIds } of steps) {
+      let c = freeSpotNear({ x: src.x + src.width / 2 + 128, y: src.y + src.height / 2 });
+      for (
+        let guard = 0;
+        guard < 48 && reserved.some((r) => Math.abs(r.x - c.x) < GAP && Math.abs(r.y - c.y) < H + 24);
+        guard++
+      ) {
+        c = freeSpotNear({ x: c.x + GAP, y: c.y });
+      }
+      reserved.push(c);
+      const name = nameForNew(
+        src,
+        () =>
+          uniqueName(src.name.trim() || defaultDeviceName(src.type), [
+            ...[...model.devices.values()].map((d) => d.name),
+            ...twins.map((t) => t.name),
+          ]),
+        twins.map((t) => t.name),
+      );
+      const twin = createDevice(src.type, c.x - W / 2, c.y - H / 2, layer, {
+        name,
+        ...(src.role ? { role: src.role } : {}),
+      });
+      twins.push(twin);
+      cmds.push(new AddDeviceCommand(twin));
+      for (const nId of neighborIds) cmds.push(new AddLinkCommand(createLink(twin.id, nId, layer)));
+    }
+    return { cmds, twins };
+  }
+
+  /**
+   * Restore an authored naming rule: rename each offender to the template with the
+   * next free number, in reading order (see planNaming), in one undoable step. 0 for
+   * any other id. Refuses, and says why, when the template has no single `#` to fill
+   * in (a `*`, or several `#`).
+   */
+  function restoreNaming(id: string): number {
+    const rule = get().customRules.find((r) => r.id === id);
+    if (rule?.kind !== 'naming') return 0;
+    const label = customRuleLabel(rule);
+    if (!namingCanGenerate(rule.pattern)) {
+      set({ flash: `Couldn’t restore ${label} — Conductor can only fill in one “#” (no “*”), so rename these yourself.` });
+      return 0;
+    }
+    const plan = planNaming(rule, [...model.devices.values()]);
+    if (plan.renames.length === 0) return 0;
+    const cmds: Command[] = plan.renames.map((r) => {
+      const d = model.devices.get(r.deviceId)!;
+      return new UpdateDeviceCommand(r.deviceId, { name: d.name }, { name: r.name });
+    });
+    history.dispatch(transaction(`Restore: ${label}`, cmds), model);
+    history.commitCoalesceBoundary();
+    const n = plan.renames.length;
+    const shown = plan.renames.slice(0, 3).map((r) => r.name).join(', ');
+    set({
+      rev: get().rev + 1,
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
+      dirty: true,
+      flash: `Renamed ${n} device${n === 1 ? '' : 's'} to fit “${rule.pattern}”: ${shown}${n > 3 ? ', …' : ''}.`,
+    });
+    get().runValidation();
+    return n;
+  }
+
+  /**
+   * Restore an authored count rule: copy the best-connected counted device until
+   * there are enough (see planCount), in one undoable step. 0 for any other id.
+   * Refuses, and says why, when there's nothing to copy yet.
+   */
+  function restoreCount(id: string): number {
+    const rule = get().customRules.find((r) => r.id === id);
+    if (rule?.kind !== 'count') return 0;
+    const plan = planCount(rule, [...model.devices.values()], [...model.links.values()]);
+    const label = customRuleLabel(rule);
+    const src = plan.sourceId ? model.devices.get(plan.sourceId) : undefined;
+    if (!src) {
+      if (plan.copies > 0) {
+        set({ flash: `Couldn’t restore ${label} — there’s no “${rule.fromRole.trim()}” to copy yet. Add one first.` });
+      }
+      return 0;
+    }
+    const { cmds, twins } = buildTwins(
+      Array.from({ length: plan.copies }, () => ({ src, neighborIds: plan.neighborIds })),
+    );
+    history.dispatch(transaction(`Restore: ${label}`, cmds), model);
+    for (const t of twins) index.insert(t.id, deviceBox(t));
+    history.commitCoalesceBoundary();
+    const n = twins.length;
+    set({
+      rev: get().rev + 1,
+      selection: new Set(twins.map((t) => t.id)),
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
+      dirty: true,
+      flash: `Added ${n} “${rule.fromRole.trim()}” (cop${n === 1 ? 'y' : 'ies'} of ${src.name.trim() || src.type}, wired the same; unaddressed).`,
+    });
+    get().runValidation();
+    return n;
+  }
+
   return {
     rev: 0,
     selection: new Set<string>(),
@@ -674,6 +1697,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     setShowHealth(on) {
       if (get().showHealth !== on) set({ showHealth: on });
     },
+    invariantsEnabled: new Set<string>(),
+    customRules: [],
+    rulesEnforced: new Set<string>(),
+    ruleCheckRev: 0,
+    invariantViolations: [],
+    ruleSupports: new Map(),
     health: {
       issues: [],
       score: 100,
@@ -686,17 +1715,29 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     canUndo: false,
     canRedo: false,
     dirty: false,
+    docIdentity: 0,
+    docRevision: 0,
+    readOnly: false,
     mode: 'select',
     projection: 'flat',
+    flowMode: false,
+    flowFailed: [],
+    flowTarget: null,
     projectName: model.project.name,
     activeLayerId: firstLayerId(),
     activeViewId: null,
     cameraTick: 0,
     focusTarget: null,
     focusTick: 0,
+    flash: null,
+
+    setFlash(message) {
+      set({ flash: message });
+    },
 
     addDeviceAt(type, x, y) {
-      const device = createDevice(type, x, y, firstLayerId());
+      const standard = nextStandardName(get().customRules, { type }, [...model.devices.values()].map((d) => d.name));
+      const device = createDevice(type, x, y, firstLayerId(), standard ? { name: standard } : {});
       history.dispatch(new AddDeviceCommand(device), model);
       index.insert(device.id, deviceBox(device));
       history.commitCoalesceBoundary();
@@ -807,6 +1848,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     addImage(href, width, height) {
+      // Only an embedded image (a data:image/… URI) may enter the document: a
+      // remote source would be fetched by whoever opens an export of it.
+      if (!isSafeImageHref(href)) {
+        set({ flash: 'That image could not be added — only images stored in the file itself are allowed.' });
+        return '';
+      }
       // Cap absurd dimensions; underlays render at the back via z=-1000.
       const w = Math.min(width, 4000);
       const h = Math.min(height, 4000);
@@ -1126,7 +2173,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     addDeviceAndConnect(type, x, y, sourceId) {
-      const device = createDevice(type, x, y, firstLayerId());
+      const standard = nextStandardName(get().customRules, { type }, [...model.devices.values()].map((d) => d.name));
+      const device = createDevice(type, x, y, firstLayerId(), standard ? { name: standard } : {});
       const cmds: Command[] = [new AddDeviceCommand(device)];
       if (model.devices.has(sourceId)) {
         cmds.push(new AddLinkCommand(createLink(sourceId, device.id, firstLayerId())));
@@ -1141,6 +2189,698 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         dirty: true,
       });
       return device.id;
+    },
+
+    summonDevice(type) {
+      const layer = firstLayerId();
+      const hadCamera = currentViewCenter != null;
+      // Intent first: with exactly one device selected, the summon means "add a
+      // neighbor to THIS" — place it beside the selection and wire to it. Otherwise
+      // it lands where you're looking and wires to the nearest node within reach.
+      const sel = [...get().selection].filter((id) => model.devices.has(id));
+      const anchor = sel.length === 1 ? model.devices.get(sel[0]!) : undefined;
+      const seed = anchor
+        ? { x: anchor.x + anchor.width / 2 + 128, y: anchor.y + anchor.height / 2 }
+        : placementCenter();
+      const center = freeSpotNear(seed);
+      const { width: W, height: H } = DEFAULT_DEVICE_SIZE;
+      // Auto-number duplicates so repeated summons read "Server", "Server 2", …
+      // instead of a stack of identical labels.
+      const name = nameForNew({ type }, () =>
+        uniqueName(
+          defaultDeviceName(type),
+          [...model.devices.values()].map((d) => d.name),
+        ),
+      );
+      const device = createDevice(type, center.x - W / 2, center.y - H / 2, layer, { name });
+      const cmds: Command[] = [new AddDeviceCommand(device)];
+      // SUMMON_WIRE_RADIUS keeps a nearest-node link local, not flung across the canvas.
+      const SUMMON_WIRE_RADIUS = 520;
+      const neighbor =
+        anchor ?? (hadCamera ? nearestDeviceTo(center.x, center.y, SUMMON_WIRE_RADIUS) : null);
+      if (neighbor) {
+        cmds.push(new AddLinkCommand(createLink(neighbor.id, device.id, layer)));
+      }
+      history.dispatch(transaction(`Summon ${device.name}`, cmds), model);
+      index.insert(device.id, deviceBox(device));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        selection: new Set([device.id]),
+        // Only jump the camera when we placed blind (no known viewport); when we
+        // placed at the visible center it's already on screen — don't yank the view.
+        focusTarget: hadCamera ? get().focusTarget : device.id,
+        focusTick: hadCamera ? get().focusTick : get().focusTick + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return device.id;
+    },
+
+    insertTemplate(key) {
+      const built = buildTemplateObjects(key, placementCenter(), firstLayerId());
+      if (!built) return [];
+      const { devices, links } = built;
+      const cmds: Command[] = [
+        ...devices.map((d) => new AddDeviceCommand(d)),
+        ...links.map((l) => new AddLinkCommand(l)),
+      ];
+      history.dispatch(transaction('Insert template', cmds), model);
+      for (const d of devices) index.insert(d.id, deviceBox(d));
+      history.commitCoalesceBoundary();
+      const ids = devices.map((d) => d.id);
+      set({
+        rev: get().rev + 1,
+        selection: new Set(ids),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return ids;
+    },
+
+    weaveFabric(ids) {
+      // Default to the current selection; only devices can be woven.
+      const pool = (ids ?? [...get().selection]).filter((id) => model.devices.has(id));
+      if (pool.length < 2) return 0;
+      const nodes = pool.map((id) => {
+        const d = model.devices.get(id)!;
+        return { id, x: d.x + d.width / 2, y: d.y + d.height / 2 };
+      });
+      // Skip pairs already linked (either direction) so re-weaving is idempotent.
+      const existing = new Set<string>();
+      for (const l of model.links.values()) {
+        existing.add(l.sourceId < l.targetId ? `${l.sourceId}|${l.targetId}` : `${l.targetId}|${l.sourceId}`);
+      }
+      const layer = firstLayerId();
+      const cmds: Command[] = [];
+      for (const [a, b] of fabricEdges(nodes)) {
+        if (existing.has(`${a}|${b}`)) continue;
+        cmds.push(new AddLinkCommand(createLink(a, b, layer)));
+      }
+      if (cmds.length === 0) return 0;
+      history.dispatch(transaction('Weave fabric', cmds), model);
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return cmds.length;
+    },
+
+    wireToHub(ids) {
+      const pool = (ids ?? [...get().selection]).filter((id) => model.devices.has(id));
+      if (pool.length < 2) return 0;
+      const hubId = pickHub(pool.map((id) => ({ id, type: model.devices.get(id)!.type })));
+      if (!hubId) return 0; // zero or several infra nodes — ambiguous, don't guess.
+      // Skip pairs already linked (either direction) so re-wiring is idempotent.
+      const existing = new Set<string>();
+      for (const l of model.links.values()) {
+        existing.add(l.sourceId < l.targetId ? `${l.sourceId}|${l.targetId}` : `${l.targetId}|${l.sourceId}`);
+      }
+      const layer = firstLayerId();
+      const cmds: Command[] = [];
+      for (const [a, b] of starEdges(hubId, pool)) {
+        if (existing.has(`${a}|${b}`)) continue;
+        cmds.push(new AddLinkCommand(createLink(a, b, layer)));
+      }
+      if (cmds.length === 0) return 0;
+      history.dispatch(transaction('Wire to hub', cmds), model);
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return cmds.length;
+    },
+
+    autoAddressDevices(ids) {
+      const onlyIds = ids
+        ? new Set(ids.filter((id) => model.devices.has(id)))
+        : undefined;
+      const plan = planAddresses(
+        [...model.devices.values()],
+        [...model.subnets.values()],
+        onlyIds ? { onlyIds } : {},
+      );
+      if (plan.assignments.length === 0) return 0;
+      const cmds: Command[] = [];
+      // Synthesize the default subnet first (same transaction) when none existed.
+      if (plan.createdSubnetCidr) {
+        cmds.push(
+          new AddSubnetCommand(
+            createSubnet(plan.createdSubnetCidr, {
+              name: 'Default',
+              gateway: plan.createdSubnetGateway ?? undefined,
+            }),
+          ),
+        );
+      }
+      for (const a of plan.assignments) {
+        const d = model.devices.get(a.deviceId)!;
+        cmds.push(
+          new UpdateDeviceCommand(a.deviceId, { managementIp: d.managementIp }, { managementIp: a.ip }),
+        );
+      }
+      history.dispatch(transaction('Auto-assign IPs', cmds), model);
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return plan.assignments.length;
+    },
+
+    segmentSelection(ids) {
+      const pool = (ids ?? [...get().selection]).filter((id) => model.devices.has(id));
+      const selected = pool.map((id) => model.devices.get(id)!);
+      const existingIps = [...model.devices.values()]
+        .map((d) => d.managementIp)
+        .filter((ip): ip is string => !!ip);
+      const plan = planSegment(selected, [...model.subnets.values()], existingIps);
+      if (!plan) return 0;
+      const name = uniqueName(
+        'Segment',
+        [...model.subnets.values()].map((s) => s.name).filter((n): n is string => !!n),
+      );
+      const cmds: Command[] = [
+        new AddSubnetCommand(createSubnet(plan.cidr, { name, gateway: plan.gateway ?? undefined })),
+      ];
+      for (const a of plan.assignments) {
+        const d = model.devices.get(a.deviceId)!;
+        cmds.push(
+          new UpdateDeviceCommand(a.deviceId, { managementIp: d.managementIp }, { managementIp: a.ip }),
+        );
+      }
+      history.dispatch(transaction('Segment into subnet', cmds), model);
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return plan.assignments.length;
+    },
+
+    connectToInternet(ids) {
+      const onlyIds = ids ? new Set(ids.filter((id) => model.devices.has(id))) : undefined;
+      const plan = planUplink(
+        [...model.devices.values()].map((d) => ({ id: d.id, type: d.type })),
+        [...model.links.values()].map((l) => ({ sourceId: l.sourceId, targetId: l.targetId })),
+        onlyIds ? { onlyIds } : {},
+      );
+      if (!plan) return 0;
+      const layer = firstLayerId();
+      const edge = model.devices.get(plan.edgeId)!;
+      const cmds: Command[] = [];
+      let ispId = plan.existingIspId;
+      let createdIsp: Device | null = null;
+      if (!ispId) {
+        // Internet reads "up" / upstream — place the new node above the edge device,
+        // nudged to a free grid spot so it never lands on top of something.
+        const { width: W, height: H } = DEFAULT_DEVICE_SIZE;
+        const seed = { x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 - 160 };
+        const center = freeSpotNear(seed);
+        const name = nameForNew({ type: 'isp' }, () =>
+          uniqueName(
+            defaultDeviceName('isp'),
+            [...model.devices.values()].map((dv) => dv.name),
+          ),
+        );
+        createdIsp = createDevice('isp', center.x - W / 2, center.y - H / 2, layer, { name });
+        ispId = createdIsp.id;
+        cmds.push(new AddDeviceCommand(createdIsp));
+      }
+      cmds.push(new AddLinkCommand(createLink(ispId, plan.edgeId, layer)));
+      history.dispatch(transaction('Connect to internet', cmds), model);
+      if (createdIsp) index.insert(createdIsp.id, deviceBox(createdIsp));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        selection: new Set([plan.edgeId]),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return 1;
+    },
+
+    addRedundantTwin(id) {
+      // Resolve one unambiguous target: the given id, else a lone selection.
+      let targetId: string | undefined = id;
+      if (!targetId) {
+        const sel = [...get().selection].filter((s) => model.devices.has(s));
+        if (sel.length !== 1) return 0; // zero or several — which device? don't guess.
+        targetId = sel[0]!;
+      }
+      const src = model.devices.get(targetId);
+      if (!src) return 0;
+      const plan = planTwin(
+        targetId,
+        [...model.links.values()].map((l) => ({ sourceId: l.sourceId, targetId: l.targetId })),
+      );
+      if (!plan) return 0; // no neighbors — a twin would be an island, not redundancy.
+      const layer = firstLayerId();
+      const { width: W, height: H } = DEFAULT_DEVICE_SIZE;
+      // Place the twin beside its original (the pair reads as a pair), nudged clear.
+      const seed = { x: src.x + src.width / 2 + 128, y: src.y + src.height / 2 };
+      const center = freeSpotNear(seed);
+      // An unnamed source would give a twin named "" or " 2" — base it on the type.
+      const base = src.name.trim() || defaultDeviceName(src.type);
+      const name = nameForNew(src, () => uniqueName(base, [...model.devices.values()].map((d) => d.name)));
+      // Clone type only — NOT the management IP (a duplicate address would be a real
+      // error); the twin lands unaddressed, ready for auto-address.
+      const twin = createDevice(src.type, center.x - W / 2, center.y - H / 2, layer, {
+        name,
+        ...(src.role ? { role: src.role } : {}), // a twin of a "core" is a core
+      });
+      const cmds: Command[] = [new AddDeviceCommand(twin)];
+      for (const nId of plan.neighborIds) {
+        cmds.push(new AddLinkCommand(createLink(twin.id, nId, layer)));
+      }
+      history.dispatch(transaction(`Add redundant ${src.name}`, cmds), model);
+      index.insert(twin.id, deviceBox(twin));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        selection: new Set([twin.id]),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+      return 1;
+    },
+
+    scanWeakPoints() {
+      const spofs = findSpofs([...model.devices.values()], [...model.links.values()]);
+      if (spofs.length === 0) {
+        set({ flash: 'No single points of failure — every device has a backup path.' });
+        return 0;
+      }
+      // Select the weak devices (worst first) so they're highlighted and ready to
+      // harden; the banner names the count and the worst offender.
+      const ids = spofs.map((s) => s.deviceId);
+      const worst = model.devices.get(spofs[0]!.deviceId);
+      const n = spofs.length;
+      set({
+        selection: new Set(ids),
+        flash:
+          `${n} single point${n === 1 ? '' : 's'} of failure` +
+          (worst ? ` — worst: ${worst.name} isolates ${spofs[0]!.isolates}` : '') +
+          `. Harden with "Add a redundant twin".`,
+      });
+      return n;
+    },
+
+    hardenDesign() {
+      const plan = planHardening([...model.devices.values()], [...model.links.values()]);
+      if (plan.steps.length === 0) {
+        set({
+          flash: plan.skippedExternal.length
+            ? 'Only the internet/cloud uplink is a single point of failure — add a second provider deliberately.'
+            : 'Nothing to harden — no internal single points of failure.',
+        });
+        return 0;
+      }
+      const { cmds, twins } = buildTwins(
+        plan.steps.flatMap((step) => {
+          const src = model.devices.get(step.deviceId);
+          return src ? [{ src, neighborIds: step.neighborIds }] : [];
+        }),
+      );
+      if (twins.length === 0) return 0;
+      history.dispatch(transaction('Harden the design', cmds), model);
+      for (const t of twins) index.insert(t.id, deviceBox(t));
+      history.commitCoalesceBoundary();
+      const n = twins.length;
+      const tail = plan.skippedExternal.length
+        ? ' The internet/cloud uplink is still a single point of failure — add a second provider deliberately.'
+        : '';
+      set({
+        rev: get().rev + 1,
+        selection: new Set(twins.map((t) => t.id)),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash:
+          `Hardened ${n} single point${n === 1 ? '' : 's'} of failure — added ${n} ` +
+          `twin${n === 1 ? '' : 's'} (unaddressed; run auto-address next).${tail}`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    assignGateways() {
+      const plan = planGateways([...model.subnets.values()], [...model.devices.values()]);
+      if (plan.length === 0) {
+        set({
+          flash:
+            'No gateways to assign — every subnet with a lone in-range router/firewall already has one.',
+        });
+        return 0;
+      }
+      const cmds: Command[] = plan.map((a) => {
+        const s = model.subnets.get(a.subnetId)!;
+        return new UpdateSubnetCommand(a.subnetId, { gateway: s.gateway }, { gateway: a.gateway });
+      });
+      history.dispatch(transaction('Assign gateways', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.length;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Assigned ${n} subnet gateway${n === 1 ? '' : 's'} from in-range routers/firewalls.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    deduplicateIps() {
+      const plan = planDeduplicateIps([...model.devices.values()], [...model.subnets.values()]);
+      if (plan.length === 0) {
+        set({ flash: 'No duplicate addresses to resolve.' });
+        return 0;
+      }
+      // Group by device so a device whose management IP and/or several ports move
+      // is ONE command (separate commands over the same interfaces array would
+      // clobber each other). A target with an ifaceId updates that port; without,
+      // the management IP.
+      const byDevice = new Map<string, typeof plan>();
+      for (const a of plan) {
+        const g = byDevice.get(a.deviceId);
+        if (g) g.push(a);
+        else byDevice.set(a.deviceId, [a]);
+      }
+      const cmds: Command[] = [];
+      for (const [deviceId, targets] of byDevice) {
+        const d = model.devices.get(deviceId)!;
+        const before: Partial<Device> = {};
+        const after: Partial<Device> = {};
+        const mgmt = targets.find((t) => !t.ifaceId);
+        if (mgmt) {
+          before.managementIp = d.managementIp;
+          after.managementIp = mgmt.ip;
+        }
+        const ports = targets.filter((t) => t.ifaceId);
+        if (ports.length > 0) {
+          const existing = d.interfaces ?? [];
+          const ipByIface = new Map(ports.map((t) => [t.ifaceId!, t.ip]));
+          before.interfaces = existing;
+          after.interfaces = existing.map((i) =>
+            ipByIface.has(i.id) ? { ...i, ip: ipByIface.get(i.id)! } : i,
+          );
+        }
+        cmds.push(new UpdateDeviceCommand(deviceId, before, after));
+      }
+      history.dispatch(transaction('Resolve duplicate IPs', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.length;
+      set({
+        rev: get().rev + 1,
+        selection: new Set(byDevice.keys()),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Re-addressed ${n} interface${n === 1 ? '' : 's'} that shared an address.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    coverOrphanIps() {
+      const plan = planCoveringSubnets(
+        [...model.devices.values()],
+        [...model.subnets.values()],
+      );
+      if (plan.length === 0) {
+        set({
+          flash:
+            'No orphan addresses to cover — every device IP sits in a defined subnet (or its /24 would overlap one).',
+        });
+        return 0;
+      }
+      const cmds: Command[] = plan.map((p) => new AddSubnetCommand(createSubnet(p.cidr)));
+      history.dispatch(transaction('Cover orphan addresses', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.length;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Drew ${n} subnet${n === 1 ? '' : 's'} to cover addresses that sat outside every defined range.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    autoAddressInterfaces() {
+      const plan = planInterfaceAddresses(
+        [...model.devices.values()],
+        [...model.subnets.values()],
+      );
+      if (plan.length === 0) {
+        set({
+          flash:
+            'No interfaces to address — every port already has an IP, or its device has no management subnet to draw from.',
+        });
+        return 0;
+      }
+      // Group by device so each device is one UpdateDeviceCommand.
+      const byDevice = new Map<string, Map<string, string>>();
+      for (const a of plan) {
+        const m = byDevice.get(a.deviceId) ?? new Map<string, string>();
+        m.set(a.ifaceId, a.ip);
+        byDevice.set(a.deviceId, m);
+      }
+      const cmds: Command[] = [];
+      for (const [deviceId, ipByIface] of byDevice) {
+        const d = model.devices.get(deviceId)!;
+        const existing = d.interfaces ?? [];
+        const next = existing.map((i) =>
+          ipByIface.has(i.id) ? { ...i, ip: ipByIface.get(i.id)! } : i,
+        );
+        cmds.push(new UpdateDeviceCommand(deviceId, { interfaces: existing }, { interfaces: next }));
+      }
+      history.dispatch(transaction('Auto-address interfaces', cmds), model);
+      history.commitCoalesceBoundary();
+      const ports = plan.length;
+      const deviceCount = byDevice.size;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Addressed ${ports} interface${ports === 1 ? '' : 's'} across ${deviceCount} device${deviceCount === 1 ? '' : 's'}.`,
+      });
+      get().runValidation();
+      return ports;
+    },
+
+    deduplicateNames() {
+      const plan = planDeduplicateNames([...model.devices.values()]);
+      if (plan.length === 0) {
+        set({ flash: 'No duplicate names to resolve.' });
+        return 0;
+      }
+      const cmds: Command[] = plan.map((a) => {
+        const d = model.devices.get(a.deviceId)!;
+        return new UpdateDeviceCommand(a.deviceId, { name: d.name }, { name: a.name });
+      });
+      history.dispatch(transaction('Resolve duplicate names', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.length;
+      set({
+        rev: get().rev + 1,
+        selection: new Set(plan.map((a) => a.deviceId)),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Renamed ${n} device${n === 1 ? '' : 's'} that shared a name.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    deduplicateVlans() {
+      const plan = planDeduplicateVlans([...model.vlans.values()]);
+      if (plan.length === 0) {
+        set({ flash: 'No duplicate VLAN IDs to resolve.' });
+        return 0;
+      }
+      const cmds: Command[] = plan.map((a) => {
+        const v = model.vlans.get(a.id)!;
+        return new UpdateVlanCommand(a.id, { vlanId: v.vlanId }, { vlanId: a.vlanId });
+      });
+      history.dispatch(transaction('Resolve duplicate VLAN IDs', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.length;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Renumbered ${n} VLAN${n === 1 ? '' : 's'} that shared an ID.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    nameUnnamedDevices() {
+      const plan = planNameDevices([...model.devices.values()]);
+      if (plan.length === 0) {
+        set({ flash: 'No unnamed devices — every device already has a name.' });
+        return 0;
+      }
+      const cmds: Command[] = plan.map((a) => {
+        const d = model.devices.get(a.deviceId)!;
+        return new UpdateDeviceCommand(a.deviceId, { name: d.name }, { name: a.name });
+      });
+      history.dispatch(transaction('Name unnamed devices', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.length;
+      set({
+        rev: get().rev + 1,
+        selection: new Set(plan.map((a) => a.deviceId)),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Named ${n} unnamed device${n === 1 ? '' : 's'}.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    pruneDanglingLinks() {
+      const ids = planPruneDanglingLinks(
+        [...model.devices.values()],
+        [...model.links.values()],
+      );
+      if (ids.length === 0) {
+        set({ flash: 'No dangling links to prune — every link connects two devices.' });
+        return 0;
+      }
+      history.dispatch(transaction('Prune dangling links', [new DeleteCommand([], ids)]), model);
+      history.commitCoalesceBoundary();
+      const n = ids.length;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Pruned ${n} dangling link${n === 1 ? '' : 's'} that pointed at a missing device.`,
+      });
+      get().runValidation();
+      return n;
+    },
+
+    clearDanglingIfaces() {
+      const plan = planClearDanglingIfaces(
+        [...model.devices.values()],
+        [...model.links.values()],
+      );
+      if (plan.length === 0) {
+        set({ flash: 'No dangling interface references to clear.' });
+        return 0;
+      }
+      const cmds: Command[] = plan.map((p) => {
+        const l = model.links.get(p.linkId)!;
+        const before: Partial<Link> = {};
+        const after: Partial<Link> = {};
+        if (p.clearSource) {
+          before.sourceIfaceId = l.sourceIfaceId;
+          before.sourceInterface = l.sourceInterface;
+          after.sourceIfaceId = undefined;
+          after.sourceInterface = undefined;
+        }
+        if (p.clearTarget) {
+          before.targetIfaceId = l.targetIfaceId;
+          before.targetInterface = l.targetInterface;
+          after.targetIfaceId = undefined;
+          after.targetInterface = undefined;
+        }
+        return new UpdateLinkCommand(p.linkId, before, after);
+      });
+      history.dispatch(transaction('Clear dangling interface references', cmds), model);
+      history.commitCoalesceBoundary();
+      const refs = plan.reduce((s, p) => s + (p.clearSource ? 1 : 0) + (p.clearTarget ? 1 : 0), 0);
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Cleared ${refs} dangling interface reference${refs === 1 ? '' : 's'}.`,
+      });
+      get().runValidation();
+      return refs;
+    },
+
+    conductorFixCounts() {
+      const devices = [...model.devices.values()];
+      const links = [...model.links.values()];
+      const subnets = [...model.subnets.values()];
+      const vlans = [...model.vlans.values()];
+      // Clear-ifaces fixes individual port refs, not whole links — count the refs
+      // so the suggestion matches what the action reports.
+      const refCount = planClearDanglingIfaces(devices, links).reduce(
+        (n, r) => n + (r.clearSource ? 1 : 0) + (r.clearTarget ? 1 : 0),
+        0,
+      );
+      return {
+        'prune-links': planPruneDanglingLinks(devices, links).length,
+        'clear-ifaces': refCount,
+        'name-unnamed': planNameDevices(devices).length,
+        'dedupe-names': planDeduplicateNames(devices).length,
+        'dedupe-vlans': planDeduplicateVlans(vlans).length,
+        'dedupe-ips': planDeduplicateIps(devices, subnets).length,
+        'cover-orphans': planCoveringSubnets(devices, subnets).length,
+        'assign-gateways': planGateways(subnets, devices).length,
+      };
+    },
+
+    fixAllSafeIssues() {
+      // Dependency order: remove garbage links first, then clear stale port refs
+      // on survivors; name/de-dupe names; then addressing — de-dupe IPs, draw
+      // covering subnets, and finally adopt gateways (so it sees the new subnets).
+      // Each call is its own validated, undoable step and sets its own flash; we
+      // overwrite with a combined banner at the end.
+      const results: Array<[number, string]> = [
+        [get().pruneDanglingLinks(), 'dangling link'],
+        [get().clearDanglingIfaces(), 'dangling interface ref'],
+        [get().nameUnnamedDevices(), 'unnamed device'],
+        [get().deduplicateNames(), 'duplicate name'],
+        [get().deduplicateVlans(), 'duplicate VLAN'],
+        [get().deduplicateIps(), 'duplicate IP'],
+        [get().coverOrphanIps(), 'new subnet'],
+        [get().assignGateways(), 'gateway'],
+      ];
+      const done = results.filter(([n]) => n > 0);
+      const total = done.reduce((s, [n]) => s + n, 0);
+      if (total === 0) {
+        set({ flash: 'Nothing to auto-fix — no issues with a safe, automatic remedy remain.' });
+        return 0;
+      }
+      const parts = done.map(([n, label]) => `${n} ${label}${n === 1 ? '' : 's'}`);
+      set({ flash: `Conductor fixed: ${parts.join(', ')}.` });
+      return total;
     },
 
     importObjects(devices, links) {
@@ -1161,6 +2901,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         canRedo: history.canRedo,
         dirty: true,
       });
+      get().runValidation();
     },
 
     importSemantics(subnets, vlans) {
@@ -1177,37 +2918,69 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         canRedo: history.canRedo,
         dirty: true,
       });
+      get().runValidation();
     },
 
-    applyNexText(src) {
+    applyNexText(src, opts) {
       const result = parseNexText(src);
       if (result.diagnostics.some((d) => d.severity === 'error')) {
-        return { ok: false, diagnostics: result.diagnostics };
+        return { ok: false, changed: false, diagnostics: result.diagnostics };
       }
-      const built = buildModel(result, { layerId: firstLayerId() });
+      const devices = [...model.devices.values()];
+      // Locks hold here as for any delete: the same guard decides what may be removed,
+      // and the planner reports the rest as kept rather than promising to remove it.
+      const linkIds = [...model.links.keys()];
+      const free = get().deletable([...devices.map((d) => d.id), ...linkIds]);
+      const freeDevices = new Set(free.deviceIds);
+      const freeLinks = new Set(free.linkIds);
+      const plan = planNexText(
+        result,
+        {
+          devices,
+          links: [...model.links.values()],
+          subnets: [...model.subnets.values()],
+          vlans: [...model.vlans.values()],
+          racks: [...model.racks.values()],
+          rackCables: [...model.rackCables.values()],
+          protectedDeviceIds: new Set(devices.filter((d) => !freeDevices.has(d.id)).map((d) => d.id)),
+          protectedLinkIds: new Set(linkIds.filter((id) => !freeLinks.has(id))),
+        },
+        nexTextHandles(devices),
+        { layerId: firstLayerId() },
+      );
+      // Nothing to do: no dispatch, so no history entry and the redo stack survives.
+      if (opts?.dryRun || plan.isEmpty) {
+        return { ok: true, changed: false, diagnostics: result.diagnostics, plan };
+      }
 
-      // Replace the whole diagram in one undoable transaction: clear existing
-      // devices (links cascade), objects, subnets, and vlans, then add the new ones.
+      // One undoable transaction. Removals first (a device's links and rack cables
+      // cascade with it, as with any delete), then in-place patches, then additions.
+      // Canvas objects, racks and layers are deliberately not part of it.
       const cmds: Command[] = [];
-      const deviceIds = [...model.devices.keys()];
-      const objectIds = [...model.objects.keys()];
-      if (deviceIds.length || objectIds.length) {
-        cmds.push(new DeleteCommand(deviceIds, [], objectIds));
+      if (plan.removeDeviceIds.length || plan.removeLinkIds.length) {
+        cmds.push(new DeleteCommand(plan.removeDeviceIds, plan.removeLinkIds, []));
       }
-      for (const id of model.subnets.keys()) cmds.push(new DeleteSubnetCommand(id));
-      for (const id of model.vlans.keys()) cmds.push(new DeleteVlanCommand(id));
-      for (const d of built.devices) cmds.push(new AddDeviceCommand(d));
-      for (const l of built.links) cmds.push(new AddLinkCommand(l));
-      for (const s of built.subnets) cmds.push(new AddSubnetCommand(s));
-      for (const v of built.vlans) cmds.push(new AddVlanCommand(v));
+      for (const id of plan.removeSubnetIds) cmds.push(new DeleteSubnetCommand(id));
+      for (const id of plan.removeVlanIds) cmds.push(new DeleteVlanCommand(id));
+      for (const u of plan.deviceUpdates) cmds.push(new UpdateDeviceCommand(u.id, u.before, u.after));
+      for (const u of plan.linkUpdates) cmds.push(new UpdateLinkCommand(u.id, u.before, u.after));
+      for (const u of plan.subnetUpdates) cmds.push(new UpdateSubnetCommand(u.id, u.before, u.after));
+      for (const u of plan.vlanUpdates) cmds.push(new UpdateVlanCommand(u.id, u.before, u.after));
+      for (const d of plan.addDevices) cmds.push(new AddDeviceCommand(d));
+      for (const l of plan.addLinks) cmds.push(new AddLinkCommand(l));
+      for (const sn of plan.addSubnets) cmds.push(new AddSubnetCommand(sn));
+      for (const v of plan.addVlans) cmds.push(new AddVlanCommand(v));
 
+      history.commitCoalesceBoundary();
       history.dispatch(transaction('Apply NexText', cmds), model);
       history.commitCoalesceBoundary();
       rebuildIndex();
       resetIssueIds();
+      // Devices and links can both go (links also by cascade): keep only what still exists.
+      const exists = (id: string) => model.devices.has(id) || model.links.has(id) || model.objects.has(id);
       set({
         rev: get().rev + 1,
-        selection: new Set(),
+        selection: new Set([...get().selection].filter(exists)),
         selectedPort: null,
         issues: validate({
           devices: [...model.devices.values()],
@@ -1216,12 +2989,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           subnets: [...model.subnets.values()],
           racks: [...model.racks.values()],
           locations: [...model.locations.values()],
+          rackCables: [...model.rackCables.values()],
         }),
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         dirty: true,
       });
-      return { ok: true, diagnostics: result.diagnostics };
+      return { ok: true, changed: true, diagnostics: result.diagnostics, plan };
     },
 
     defaultLayerId() {
@@ -1328,6 +3102,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       currentCamera = c;
     },
 
+    reportViewCenter(p) {
+      currentViewCenter = p;
+    },
+
     cameraRequest() {
       return pendingCamera;
     },
@@ -1380,18 +3158,46 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const ids = [...get().selection].filter((id) => movable(id));
       clipboard = ids.map((id) => ({ ...movable(id)! }));
       pasteOffset = 0;
+      cutPayload = null;
     },
 
     cutSelection() {
-      get().copySelection();
+      // A cut is a move (#51): hold exactly what the delete is about to remove —
+      // the unlocked selection plus the links and rack cables that cascade with
+      // it — so paste can put the same entities back. Nothing removable (all
+      // locked) stays a plain copy, as before.
+      const { deviceIds, linkIds, objectIds } = get().deletable([...get().selection]);
+      if (deviceIds.length === 0 && linkIds.length === 0 && objectIds.length === 0) {
+        get().copySelection();
+        return;
+      }
+      const cutDevices = new Set(deviceIds);
+      const linkSet = new Set(linkIds);
+      for (const id of deviceIds) for (const lid of model.adjacency.get(id) ?? []) linkSet.add(lid);
+      const movables = [...deviceIds, ...objectIds].map((id) => movable(id)!);
+      clipboard = movables.map((m) => ({ ...m }));
+      pasteOffset = 0;
+      cutPayload = {
+        projectId: model.project.id,
+        movables,
+        links: [...linkSet].map((id) => model.links.get(id)!),
+        cables: [...model.rackCables.values()].filter(
+          (c) => cutDevices.has(c.aEnd.deviceId) || cutDevices.has(c.bEnd.deviceId),
+        ),
+      };
       get().deleteSelection();
     },
 
     hasClipboard() {
-      return clipboard.length > 0;
+      return clipboard.length > 0 || (cutPayload?.links.length ?? 0) > 0;
+    },
+
+    clipboardDevices() {
+      return clipboard.filter((m): m is Device => m.kind === 'device');
     },
 
     paste() {
+      if (cutPayload && pasteCut(cutPayload)) return;
       if (clipboard.length === 0) return;
       pasteOffset += 24;
       const clones = remapCloneGroups(
@@ -1584,6 +3390,35 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       }
       if (cmds.length === 0) return;
       history.dispatch(transaction('Auto-layout', cmds), model);
+      rebuildIndex();
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+    },
+
+    autoLayoutBySite() {
+      const ds = [...model.devices.values()];
+      if (ds.length === 0) return;
+      const pos = autoLayoutGrouped(
+        ds.map((d) => ({ id: d.id, width: d.width, height: d.height, group: d.location })),
+        [...model.links.values()].map((l) => ({
+          sourceId: l.sourceId,
+          targetId: l.targetId,
+        })),
+      );
+      const cmds: Command[] = [];
+      for (const d of ds) {
+        if (d.locked || model.layers.get(d.layerId)?.locked) continue;
+        const p = pos.get(d.id);
+        if (!p || (p.x === d.x && p.y === d.y)) continue;
+        cmds.push(new MoveDeviceCommand(d.id, { x: d.x, y: d.y }, p));
+      }
+      if (cmds.length === 0) return;
+      history.dispatch(transaction('Auto-layout by site', cmds), model);
       rebuildIndex();
       history.commitCoalesceBoundary();
       set({
@@ -1885,40 +3720,68 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set({ projection: p });
     },
 
+    setFlowMode(on) {
+      // Flow is an interaction mode (#87): entering it drops the selection and any
+      // armed tool so no editing chrome sits over the simulation. Nothing here
+      // touches the document — leaving Flow only forgets the what-if state.
+      if (on) {
+        if (!get().flowMode) set({ flowMode: true, mode: 'select', selection: new Set() });
+      } else {
+        set({ flowMode: false, flowFailed: [], flowTarget: null });
+      }
+    },
+    toggleFlowFailed(id) {
+      const cur = get().flowFailed;
+      set({ flowFailed: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
+    },
+    clearFlowFailed() {
+      set({ flowFailed: [] });
+    },
+    setFlowTarget(id) {
+      set({ flowTarget: id });
+    },
+
     endEdit() {
       // Close the current coalescing window so the next field edit is its own undo.
       history.commitCoalesceBoundary();
       set({ canUndo: history.canUndo, canRedo: history.canRedo });
+      // The edit just settled: if the rule guard hasn't judged it yet, do it now
+      // (no rev change follows a blur, so the debounced pass won't).
+      if (ruleGuard && ruleGuard.seq !== history.seq) get().runValidation();
     },
 
-    markSaved() {
+    markSaved(saved) {
+      if (
+        saved &&
+        (saved.identity !== get().docIdentity || saved.revision !== get().docRevision)
+      ) {
+        return false;
+      }
       set({ dirty: false });
+      return true;
+    },
+
+    setReadOnly(on) {
+      if (get().readOnly !== on) set({ readOnly: on });
     },
 
     deleteSelection() {
       const ids = [...get().selection];
       if (ids.length === 0) return;
-      // Locked devices/objects, and anything on a locked layer, are protected.
-      const layerLocked = (lid: string) => model.layers.get(lid)?.locked ?? false;
-      const deviceIds = ids.filter((id) => {
-        const d = model.devices.get(id);
-        return d && !d.locked && !layerLocked(d.layerId);
-      });
-      const linkIds = ids.filter((id) => {
-        const l = model.links.get(id);
-        return l && !layerLocked(l.layerId);
-      });
-      const objectIds = ids.filter((id) => {
-        const o = model.objects.get(id);
-        return o && !o.locked && !layerLocked(o.layerId);
-      });
+      const { deviceIds, linkIds, objectIds } = get().deletable(ids);
       if (deviceIds.length === 0 && linkIds.length === 0 && objectIds.length === 0)
         return;
+      // Say at once which declared rules this delete breaks (only ones that held
+      // before), so losing the second firewall isn't silent: settle the rule guard on
+      // the design as it stands, delete, and let validation report the difference.
+      history.commitCoalesceBoundary();
+      settleRuleGuard();
       commit(new DeleteCommand(deviceIds, linkIds, objectIds), { reindex: true });
       history.commitCoalesceBoundary();
       // Deleting gear can strand the port scope on a device that no longer exists.
       // The inspector also resolves defensively, but clearing here keeps state honest.
       set({ selection: new Set(), selectedPort: null });
+      get().runValidation();
     },
 
     select(ids, additive = false) {
@@ -2039,6 +3902,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     undo() {
       if (history.undo(model)) {
+        // Rule steps change nothing on the canvas — say what came back or went.
+        if (isRulesStep(history.last.command)) set({ flash: `Undid: ${history.last.label}.` });
         rebuildIndex();
         activeViewHiddenLayers = null;
         const activeLayerId = model.layers.has(get().activeLayerId)
@@ -2058,6 +3923,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     redo() {
       if (history.redo(model)) {
+        if (isRulesStep(history.last.command)) set({ flash: `Redid: ${history.last.label}.` });
         rebuildIndex();
         activeViewHiddenLayers = null;
         const activeLayerId = model.layers.has(get().activeLayerId)
@@ -2086,10 +3952,341 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         subnets: [...model.subnets.values()],
         racks: [...model.racks.values()],
         locations: [...model.locations.values()],
+        rackCables: [...model.rackCables.values()],
       });
       // Topology health rides the same debounce — all O(V+E), main-thread (eng-review lock).
       const health = analyzeHealth(devices, links);
-      set({ issues, health });
+      // Declared rules re-evaluate on the same pass (built-in + authored custom);
+      // disabled/empty ones cost nothing.
+      const invCtx = { ...ruleCtx(), devices, links };
+      const invariantViolations = [
+        ...evaluateInvariants(invCtx, get().invariantsEnabled),
+        ...evaluateCustomRules(get().customRules, invCtx),
+      ];
+      // What each met rule depends on: one remove-and-re-check per device, so only
+      // when something is declared — and only when something it depends on changed.
+      const ruleSupports = supportsFor(invCtx, new Set(invariantViolations.map((v) => v.id)));
+      const baseline = ruleGuard;
+      const guard = guardRules(invariantViolations);
+      if (guard.revert && history.revertTo(guard.revert, model)) {
+        // Take the edit back, re-check the design as it now stands, then say why.
+        ruleGuard = baseline;
+        rebuildIndex();
+        set({
+          rev: get().rev + 1,
+          canUndo: history.canUndo,
+          canRedo: history.canRedo,
+          selection: new Set([...get().selection].filter((id) => model.devices.has(id) || model.links.has(id) || model.objects.has(id))),
+        });
+        get().runValidation();
+        set({ flash: guard.flash ?? null });
+        return;
+      }
+      if (guard.unblocked) guardFlash = { text: guard.unblocked.flash, ids: guard.unblocked.ids };
+      set({
+        issues,
+        health,
+        invariantViolations,
+        ruleSupports,
+        ruleCheckRev: get().ruleCheckRev + 1,
+        // No guard verdict → leave whatever banner is up alone.
+        ...(guard.revert
+          ? { flash: guard.unblocked?.flash ?? null }
+          : guard.flash !== undefined
+            ? { flash: guard.flash }
+            : {}),
+      });
+    },
+
+    invariantsAll() {
+      return BUILT_IN_INVARIANTS;
+    },
+
+    toggleInvariant(id) {
+      const next = new Set(get().invariantsEnabled);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      const label = BUILT_IN_INVARIANTS.find((i) => i.id === id)?.label ?? id;
+      // Declaring/retracting a rule changes the document (schema v6) → dirty, so
+      // autosave and Save persist it; and it's one undo step.
+      commitRules(`${next.has(id) ? 'Declare' : 'Retract'} ${label}`, { invariants: next });
+      get().runValidation();
+      const v = get().invariantViolations.find((x) => x.id === id);
+      set({ flash: next.has(id) ? `Declared ${label} — ${v ? violationTodo(v) : 'met'}.` : `Retracted ${label}.` });
+    },
+
+    restoreInvariant(id) {
+      // Each rule delegates to the fixer that already owns its remedy; each of
+      // those is its own undoable, validated step and sets its own flash.
+      switch (id) {
+        case 'no-single-point-of-failure':
+          return get().hardenDesign();
+        case 'every-device-addressed':
+          return get().autoAddressDevices();
+        case 'every-device-named':
+          return get().nameUnnamedDevices();
+        case 'every-subnet-has-gateway':
+          return get().assignGateways();
+        default:
+          return restorePlacement(id) || restoreCount(id) || restoreNaming(id);
+      }
+    },
+
+    restoreAllInvariants() {
+      // Dependency order: count rules and harden mint copies; then name them; then placement rules
+      // home their roles into the declared subnets (an unaddressed device lands
+      // there directly); then address whatever's left; then adopt gateways once
+      // devices are addressed. Re-reading the violations each step lets a rule a
+      // twin just broke get mended in this pass.
+      const ofKind = (kind: string) =>
+        get()
+          .customRules.filter((r) => r.kind === kind)
+          .map((r) => r.id);
+      const placements = ofKind('placement');
+      const counts = ofKind('count');
+      const namings = ofKind('naming');
+      const declared = (id: string) =>
+        get().invariantsEnabled.has(id) || placements.includes(id) || counts.includes(id) || namings.includes(id);
+      const ORDER = [
+        ...counts,
+        'no-single-point-of-failure',
+        // Naming standards before the generic "every device is named", so a fresh twin
+        // gets "FW-3", not "Firewall 2".
+        ...namings,
+        'every-device-named',
+        ...placements,
+        'every-device-addressed',
+        'every-subnet-has-gateway',
+      ];
+      let total = 0;
+      for (const id of ORDER) {
+        if (!declared(id)) continue;
+        if (get().invariantViolations.some((v) => v.id === id)) {
+          total += get().restoreInvariant(id);
+        }
+      }
+      set({
+        flash:
+          total === 0
+            ? 'Nothing to restore — every declared rule is already met.'
+            : `Restored declared rules — ${total} change${total === 1 ? '' : 's'}.`,
+      });
+      return total;
+    },
+
+    addCustomRule(kind, fromRole, toRole, min) {
+      const from = fromRole.trim();
+      const to = toRole.trim();
+      // Saying a declared rule again with a new number changes it, not stacks a twin.
+      const restated = hasMinimum(kind)
+        ? findRestated(get().customRules, { kind, fromRole: from, toRole: kind === 'count' ? '' : to })
+        : undefined;
+      if (restated) {
+        get().setCustomRuleMin(restated.id, min);
+        return;
+      }
+      // The same placement, isolation or naming rule twice is one rule.
+      const twin = hasMinimum(kind)
+        ? undefined
+        : findRestated(get().customRules, {
+            kind,
+            fromRole: from,
+            toRole: kind === 'isolation' ? to : '',
+            ...(kind === 'placement' ? { subnet: placementRef(to) } : {}),
+            ...(kind === 'naming' ? { pattern: to } : {}),
+          });
+      if (twin) {
+        set({ flash: `${customRuleLabel(twin)} is already declared.` });
+        return;
+      }
+      const rule =
+        kind === 'isolation'
+          ? createIsolationRule(from, to)
+          : kind === 'placement'
+            ? createPlacementRule(from, to) // `toRole` carries the subnet ref
+            : kind === 'naming'
+              ? createNamingRule(from, to) // `toRole` carries the name template
+            : kind === 'count'
+              ? createCountRule(from, clampRuleMin('count', min))
+              : createConnectivityRule(from, to, clampRuleMin('connectivity', min));
+      commitRules(`Declare ${customRuleLabel(rule)}`, { customRules: [...get().customRules, rule] });
+      get().runValidation();
+      const v = get().invariantViolations.find((x) => x.id === rule.id);
+      set({ flash: `Declared ${customRuleLabel(rule)} — ${v ? violationTodo(v) : 'met'}.` });
+    },
+
+    importRules(text, fileName) {
+      const read = readRulesFile(text);
+      if (!read.ok) {
+        set({ flash: `Couldn’t load rules from “${fileName}” — ${read.error}.` });
+        return;
+      }
+      const m = mergeRules(
+        { invariants: get().invariantsEnabled, customRules: get().customRules, enforced: get().rulesEnforced },
+        read,
+      );
+      const total = m.added + m.changed + m.same;
+      if (m.added + m.changed + m.newlyEnforced === 0) {
+        set({ flash: `All ${plural(total, 'rule')} in “${fileName}” are already declared.` });
+        return;
+      }
+      commitRules(`Import rules from “${fileName}”`, m.next);
+      get().runValidation();
+      const parts = [
+        m.added > 0 ? `${m.added} added` : '',
+        m.changed > 0 ? `${m.changed} changed to the file’s minimum` : '',
+        m.same > 0 ? `${m.same} already declared` : '',
+        m.newlyEnforced > 0 ? `${m.newlyEnforced} now enforced` : '',
+      ].filter(Boolean);
+      const unmet = get().invariantViolations.length;
+      set({
+        flash: `Loaded ${plural(total, 'rule')} from “${fileName}”: ${parts.join(', ')} — ${
+          unmet === 0 ? 'all met' : `${unmet} not met`
+        }.`,
+      });
+    },
+
+    setCustomRuleMin(id, min) {
+      const old = get().customRules.find((r) => r.id === id);
+      const next = clampRuleMin(old?.kind ?? 'count', min);
+      if (!old || !hasMinimum(old.kind) || !Number.isFinite(next)) return;
+      if (next === old.min) {
+        set({ flash: `${customRuleLabel(old)} is already declared.` });
+        return;
+      }
+      const rule = { ...old, min: next };
+      commitRules(`Change ${customRuleLabel(old)} to ${next}`, {
+        customRules: get().customRules.map((r) => (r.id === id ? rule : r)),
+      });
+      get().runValidation();
+      const v = get().invariantViolations.find((x) => x.id === id);
+      set({
+        flash: `${next > old.min ? 'Tightened' : 'Loosened'} to ${customRuleLabel(rule)} (was ${old.min}) — ${
+          v ? violationTodo(v) : 'met'
+        }.`,
+      });
+    },
+
+    ruleContext() {
+      return ruleCtx();
+    },
+
+    applyRuleFix(fix) {
+      if (fix.kind === 'connect') {
+        const id = get().connect(fix.deviceId, fix.targetId);
+        get().runValidation();
+        if (id && model.links.has(id)) {
+          set({ flash: `Connected ${fix.deviceName} to ${fix.targetName}. ⌘Z takes the link back.` });
+        }
+        return;
+      }
+      if (!model.links.has(fix.linkId)) return;
+      get().select([fix.linkId]);
+      get().deleteSelection();
+      get().runValidation();
+      if (!model.links.has(fix.linkId)) set({ flash: `Cut ${fix.linkLabel}. ⌘Z puts the link back.` });
+    },
+
+    applyAllRuleFixes() {
+      const rules = { invariants: get().invariantsEnabled, customRules: get().customRules };
+      let ctx = ruleCtx();
+      const cmds: Command[] = [];
+      const done: string[] = [];
+      const skip = new Set<string>();
+      // Plan on a working copy: one fix, re-plan, the next — so the second uplink is
+      // chosen knowing about the first. Bounded so a fix that doesn't stick can't spin.
+      for (let i = 0; i < 100; i++) {
+        // Close breaches before wiring: cuts first, then uplinks. Only plan as far as
+        // the next usable fix (skipped ones are why `max` grows), then re-plan.
+        const next = (kind: RuleFix['kind']) =>
+          ruleFixes(ctx, rules, { kind, max: skip.size + 1 }).find((f) => !skip.has(f.key));
+        const fix = next('cut') ?? next('connect');
+        if (!fix) break;
+        if (fix.kind === 'connect') {
+          const link = createLink(fix.deviceId, fix.targetId, firstLayerId());
+          cmds.push(new AddLinkCommand(link));
+          ctx = { ...ctx, links: [...ctx.links, link] };
+          done.push(`connected ${fix.deviceName} to ${fix.targetName}`);
+        } else {
+          if (get().deletable([fix.linkId]).linkIds.length === 0) {
+            skip.add(fix.key); // on a locked layer: leave it, say nothing changed
+            continue;
+          }
+          cmds.push(new DeleteCommand([], [fix.linkId], []));
+          ctx = { ...ctx, links: ctx.links.filter((l) => l.id !== fix.linkId) };
+          done.push(`cut ${fix.linkLabel}`);
+        }
+      }
+      if (cmds.length === 0) {
+        set({ flash: 'No quick fixes to apply — the broken rules need a choice Conductor won’t make for you.' });
+        return 0;
+      }
+      history.commitCoalesceBoundary();
+      settleRuleGuard();
+      history.dispatch(transaction(`Apply ${cmds.length} rule fix${cmds.length === 1 ? '' : 'es'}`, cmds), model);
+      history.commitCoalesceBoundary();
+      rebuildIndex();
+      set({ rev: get().rev + 1, canUndo: history.canUndo, canRedo: history.canRedo, dirty: true });
+      get().runValidation();
+      // An enforced rule may have taken it back (that banner stands); otherwise say what changed.
+      if (history.last.kind === 'do') {
+        const shown = done.slice(0, 3).join('; ');
+        const more = done.length > 3 ? `; and ${done.length - 3} more` : '';
+        const left = get().invariantViolations.length;
+        set({
+          flash: `Applied ${cmds.length} fix${cmds.length === 1 ? '' : 'es'}: ${shown}${more}. ${
+            left === 0 ? 'Every declared rule is met.' : `${left} rule${left === 1 ? '' : 's'} still not met.`
+          } ⌘Z undoes all of it.`,
+        });
+      }
+      return cmds.length;
+    },
+
+    deletable(ids) {
+      // Locked devices/objects, and anything on a locked layer, are protected.
+      const layerLocked = (lid: string) => model.layers.get(lid)?.locked ?? false;
+      return {
+        deviceIds: ids.filter((id) => {
+          const d = model.devices.get(id);
+          return !!d && !d.locked && !layerLocked(d.layerId);
+        }),
+        linkIds: ids.filter((id) => {
+          const l = model.links.get(id);
+          return !!l && !layerLocked(l.layerId);
+        }),
+        objectIds: ids.filter((id) => {
+          const o = model.objects.get(id);
+          return !!o && !o.locked && !layerLocked(o.layerId);
+        }),
+      };
+    },
+
+    toggleEnforced(id) {
+      const builtIn = BUILT_IN_INVARIANTS.find((i) => i.id === id);
+      const custom = get().customRules.find((r) => r.id === id);
+      const declared = builtIn ? get().invariantsEnabled.has(id) : !!custom;
+      if (!declared) return;
+      const label = builtIn ? builtIn.label : customRuleLabel(custom!);
+      const next = new Set(get().rulesEnforced);
+      const on = !next.has(id);
+      if (on) next.add(id);
+      else next.delete(id);
+      commitRules(`${on ? 'Enforce' : 'Stop enforcing'} ${label}`, { enforced: next });
+      get().runValidation();
+      const broken = get().invariantViolations.some((v) => v.id === id);
+      set({
+        flash: on
+          ? `Enforcing ${label}: an edit that would break it gets taken back${broken ? ' (it’s broken now; it holds the line once it’s met)' : ''}.`
+          : `No longer enforcing ${label}: edits that break it are flagged, not taken back.`,
+      });
+    },
+
+    removeCustomRule(id) {
+      const rule = get().customRules.find((r) => r.id === id);
+      if (!rule) return;
+      commitRules(`Retract ${customRuleLabel(rule)}`, { customRules: get().customRules.filter((r) => r.id !== id) });
+      set({ flash: `Retracted ${customRuleLabel(rule)}.` });
+      get().runValidation();
     },
 
     checkRedundancy(sourceId, targetId) {
@@ -2102,6 +4299,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     loadDoc(doc) {
+      // Read the rules first, defensively: they're hand-editable JSON, and a bad
+      // field must not throw after the model below has already been swapped in.
+      const strings = (x: unknown): string[] =>
+        Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [];
+      const loadedInvariants = new Set<string>(strings(doc.invariants));
+      const loadedCustomRules = (Array.isArray(doc.customRules) ? doc.customRules : [])
+        .map(sanitizeStoredRule)
+        .filter((r): r is CustomRuleSpec => r !== null);
+      const loadedEnforced = strings(doc.enforcedRules);
+      // Last moment the outgoing document is still readable (pending autosave).
+      for (const fn of [...beforeSwapListeners]) {
+        try {
+          fn();
+        } catch {
+          /* a listener's failure must not block the load */
+        }
+      }
       model = fromDocument(doc);
       baseDoc = doc;
       history.clear();
@@ -2119,10 +4333,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           subnets: [...model.subnets.values()],
           racks: [...model.racks.values()],
           locations: [...model.locations.values()],
+          rackCables: [...model.rackCables.values()],
         }),
+        // Declared rules travel with the file (built-in v6 + custom v7): adopt the
+        // design's own and evaluate them against the just-loaded model.
+        invariantsEnabled: loadedInvariants,
+        customRules: loadedCustomRules,
+        rulesEnforced: new Set(
+          loadedEnforced.filter((id) => loadedInvariants.has(id) || loadedCustomRules.some((r) => r.id === id)),
+        ),
+        invariantViolations: (() => {
+          const ctx = ruleCtx();
+          return [
+            ...evaluateInvariants(ctx, loadedInvariants),
+            ...evaluateCustomRules(loadedCustomRules, ctx),
+          ];
+        })(),
         canUndo: false,
         canRedo: false,
         dirty: false,
+        // A different document: new identity, fresh revision (nothing edited yet).
+        docIdentity: get().docIdentity + 1,
+        docRevision: 0,
         projectName: doc.project.name,
         activeLayerId: model.layers.keys().next().value ?? 'default',
         activeViewId: null,
@@ -2132,13 +4364,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     getDocument() {
-      return toDocument(model, baseDoc);
+      // Declared rules live in store state, not the diagram model — fold them into
+      // the serialized doc here so they travel with the file (built-in v6 + custom v7).
+      return {
+        ...toDocument(model, baseDoc),
+        invariants: [...get().invariantsEnabled],
+        customRules: get().customRules,
+        enforcedRules: [...get().rulesEnforced],
+      };
     },
 
     newProject(now) {
-      const doc = createEmptyDocument(now);
-      get().loadDoc(doc);
-      set({ dirty: false });
+      // loadDoc already leaves it clean, with a new identity (no file, no draft binding).
+      get().loadDoc(createEmptyDocument(now));
     },
 
     visibleDevices(viewport) {
@@ -2152,11 +4390,46 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     visibleLinks(viewport) {
-      // A link is visible if either endpoint is in (or near) the viewport.
+      // A link is visible if its drawn route crosses the viewport — not just if an
+      // endpoint does: a long cable with both ends off-screen still draws where it
+      // passes through (#34). Each link's cached route bounds reject almost every
+      // off-screen link in one numeric compare; survivors keep the old fast path
+      // (an endpoint device in view), else their route is tested leg by leg — the
+      // straight run, the orthogonal elbow, or each waypoint segment.
+      const cull = linkCullBounds(get().rev);
       const visible = new Set(index.query(viewport));
+      const minX = viewport.x;
+      const minY = viewport.y;
+      const maxX = viewport.x + viewport.width;
+      const maxY = viewport.y + viewport.height;
+      const { links, bounds, pads } = cull;
       const out: Link[] = [];
-      for (const l of model.links.values()) {
-        if (visible.has(l.sourceId) || visible.has(l.targetId)) out.push(l);
+      for (let i = 0; i < links.length; i++) {
+        const k = i * 4;
+        if (bounds[k]! > maxX || bounds[k + 1]! > maxY || bounds[k + 2]! < minX || bounds[k + 3]! < minY)
+          continue;
+        const l = links[i]!;
+        if (visible.has(l.sourceId) || visible.has(l.targetId)) {
+          out.push(l);
+          continue;
+        }
+        const a = model.devices.get(l.sourceId)!;
+        const b = model.devices.get(l.targetId)!;
+        const pad = pads[i]!;
+        const hit =
+          pad >= 0
+            ? segmentHitsRect(
+                a.x + a.width / 2,
+                a.y + a.height / 2,
+                b.x + b.width / 2,
+                b.y + b.height / 2,
+                minX - pad,
+                minY - pad,
+                maxX + pad,
+                maxY + pad,
+              )
+            : polylineIntersectsBox(routePoints(l, a, b), viewport);
+        if (hit) out.push(l);
       }
       return out;
     },
@@ -2228,7 +4501,26 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       history.commitCoalesceBoundary();
       return r.id;
     },
-    updateRack(id, before, after) {
+    updateRack(id, before, patch) {
+      // A height is a whole number of U, 1–1000, whoever asks (the Racks table,
+      // a template, a script): a taller rack could not be drawn — or reopened.
+      const after =
+        patch.ruHeight === undefined ? patch : { ...patch, ruHeight: clampRackUnits(patch.ruHeight) };
+      // A full-height rail item (PDU, vertical manager) follows its rack's new height.
+      const rack = model.racks.get(id);
+      const h = after.ruHeight;
+      const follow = rack && h != null && h !== rack.ruHeight
+        ? [...model.devices.values()].filter((d) => isFullHeightRail(d, rack))
+        : [];
+      if (follow.length > 0) {
+        commit(
+          transaction('Resize rack', [
+            new UpdateRackCommand(id, before, after),
+            ...follow.map((d) => new UpdateDeviceCommand(d.id, { ruSpan: d.ruSpan }, { ruSpan: h })),
+          ]),
+        );
+        return;
+      }
       commit(new UpdateRackCommand(id, before, after));
     },
     deleteRack(id) {
@@ -2411,12 +4703,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             interfaces,
             rackId: rack.id,
             ru: td.ru,
-            ruSpan: p.span,
+            // The model's real height: a 2U NAS isn't the 4U generic storage preset.
+            ruSpan: catalog?.span ?? presetSpan(p, rack.ruHeight),
             mount: p.mount ?? 'rack',
             side: td.side ?? 'front',
-            bay: 'full',
+            bay: td.bay ?? 'full',
+            ...(isPdu({ type: p.type, mount: p.mount }) ? { powerFeed: nextPduFeed(rack.id, newDevices) } : {}),
+            ...(tr.dualCorded && cordsIntoPdu({ type: p.type, mount: p.mount, name: td.name ?? '', rackAccessory: p.accessory }) ? { powerFeed: 'AB' as const } : {}),
+            ...(td.feed && !isPdu({ type: p.type, mount: p.mount }) ? { powerFeed: td.feed } : {}),
+            ...(p.accessory ? { rackAccessory: p.accessory } : {}),
             ...((catalog?.watts ?? p.watts) ? { watts: catalog?.watts ?? p.watts } : {}),
             ...((catalog?.weightKg ?? p.weightKg) ? { weightKg: catalog?.weightKg ?? p.weightKg } : {}),
+            ...(catalog?.depthMm ? { depthMm: catalog.depthMm } : {}),
+            ...(catalog?.outputW ? { ratedWatts: catalog.outputW } : {}),
           });
           newDevices.push(dev);
           cmds.push(new AddDeviceCommand(dev));
@@ -2429,6 +4728,116 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set({ rev: get().rev + 1, canUndo: history.canUndo, canRedo: history.canRedo, dirty: true });
       return newRackIds;
     },
+    mountPartsList(rackId, text) {
+      const rack = model.racks.get(rackId);
+      if (!rack) return { placed: 0, noRoom: 0, unknown: 0 };
+      const plan = planMount(rack, [...model.devices.values()], parsePartsList(text));
+      const cmds: Command[] = [];
+      const made: Device[] = [];
+      for (const item of plan.items) {
+        if (item.ru == null) continue;
+        const preset = item.line.preset!;
+        const catalog = item.line.catalog;
+        const base = preset.name ?? defaultDeviceName(preset.type);
+        const name = nameForNew(
+          { type: preset.type },
+          () => uniqueName(base, [...[...model.devices.values()].map((d) => d.name), ...made.map((d) => d.name)]),
+          made.map((d) => d.name),
+        );
+        const watts = catalog?.watts ?? preset.watts;
+        const weightKg = catalog?.weightKg ?? preset.weightKg;
+        const dev = createDevice(preset.type, -9999, -9999, firstLayerId(), {
+          name,
+          ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
+          interfaces: preset.ports > 0 ? Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i))) : [],
+          rackId: rack.id,
+          ru: item.ru,
+          ruSpan: item.span,
+          mount: item.mount,
+          side: item.side,
+          bay: item.bay,
+          // Each new PDU takes the feed the rack still lacks, so two become A and B.
+          ...(isPdu({ type: preset.type, mount: item.mount }) ? { powerFeed: nextPduFeed(rack.id, [...model.devices.values(), ...made]) } : {}),
+          ...(preset.accessory ? { rackAccessory: preset.accessory } : {}),
+          ...(watts ? { watts } : {}),
+          ...(weightKg ? { weightKg } : {}),
+          ...(catalog?.depthMm ? { depthMm: catalog.depthMm } : {}),
+          ...(item.line.rating
+            ? { ratedAmps: item.line.rating.amps, ratedVolts: item.line.rating.volts, ...(item.line.rating.phases === 3 ? { ratedPhases: 3 as const } : {}) }
+            : {}),
+          ...((item.line.outputW ?? catalog?.outputW) ? { ratedWatts: item.line.outputW ?? catalog?.outputW } : {}),
+        });
+        made.push(dev);
+        cmds.push(new AddDeviceCommand(dev));
+      }
+      const result = { placed: made.length, noRoom: plan.noRoom.length, unknown: plan.unknown.length };
+      const tail = [
+        result.noRoom > 0 ? `${result.noRoom} didn't fit` : '',
+        result.unknown > 0 ? `${plural(result.unknown, 'line')} not recognised` : '',
+      ].filter(Boolean);
+      if (cmds.length === 0) {
+        set({ flash: `Nothing mounted${tail.length ? ` — ${tail.join(', ')}` : ''}.` });
+        return result;
+      }
+      history.dispatch(transaction(`Mount parts list into ${rack.name}`, cmds), model);
+      for (const dv of made) index.insert(dv.id, deviceBox(dv));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        selection: new Set(made.map((d) => d.id)),
+        flash: `Mounted ${plural(result.placed, 'device')} in ${rack.name}${tail.length ? ` — ${tail.join(', ')}` : ''}. ⌘Z undoes it.`,
+      });
+      get().runValidation();
+      return result;
+    },
+
+    addPdu(rackId, feed) {
+      const rack = model.racks.get(rackId);
+      const preset = presetByKey('pdu');
+      if (!rack || !preset) return null;
+      const occ = [...model.devices.values()].filter((d) => d.rackId === rackId);
+      let spot: { ru: number; bay: 'left' | 'right'; side: 'front' | 'rear' } | null = null;
+      for (const side of ['rear', 'front'] as const) {
+        const r = nearestFreeRail(rack, occ, preset.span, 1, side);
+        if (r) {
+          spot = { ...r, side };
+          break;
+        }
+      }
+      if (!spot) {
+        set({ flash: `No free rail channel in ${rack.name} for another PDU.` });
+        return null;
+      }
+      const dev = createDevice(preset.type, -9999, -9999, firstLayerId(), {
+        name: uniqueName(`PDU ${feed}`, [...model.devices.values()].map((d) => d.name)),
+        interfaces: Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i))),
+        rackId,
+        ru: spot.ru,
+        ruSpan: preset.span,
+        mount: 'rail',
+        side: spot.side,
+        bay: spot.bay,
+        powerFeed: feed,
+        ...(preset.weightKg ? { weightKg: preset.weightKg } : {}),
+      });
+      history.dispatch(transaction(`Add PDU ${feed}`, [new AddDeviceCommand(dev)]), model);
+      index.insert(dev.id, deviceBox(dev));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        selection: new Set([dev.id]),
+        flash: `Added ${dev.name} on feed ${feed} — ${spot.side} rail, ${spot.bay} channel, U${spot.ru}.`,
+      });
+      get().runValidation();
+      return dev.id;
+    },
+
     racksAll() {
       return [...model.racks.values()];
     },
@@ -2439,9 +4848,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const rack = model.racks.get(rackId);
       if (!device || !rack) return { ok: false, reason: 'invalid' };
       const occupants = [...model.devices.values()].filter((d) => d.rackId === rackId);
-      // Depth is a property of THIS device's type, not whatever the caller passed — derive it
-      // so a full-depth chassis correctly blocks the opposite face.
-      const candidate: Slot = { ...slot, depth: isFullDepth(device.type) ? 'full' : 'shallow' };
+      // Depth is a property of THIS device (its type, and its recorded mm), not whatever
+      // the caller passed — derive both so the opposite face is judged correctly.
+      const candidate: Slot = {
+        ...slot,
+        depth: isFullDepth(device.type) ? 'full' : 'shallow',
+        depthMm: device.depthMm && device.depthMm > 0 ? device.depthMm : undefined,
+      };
       const fit = canFit(rack, occupants, candidate, deviceId);
       if (!fit.ok) return fit;
       const before: Partial<Device> = {
@@ -2566,6 +4979,52 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       return cmds.length;
     },
 
+    patchFromTopology() {
+      const plan = planPatches(
+        [...model.devices.values()],
+        [...model.links.values()],
+        [...model.rackCables.values()],
+        [...model.racks.values()],
+      );
+      const tail = [
+        plan.notRacked > 0
+          ? `${plan.notRacked} link${plan.notRacked === 1 ? ' has an end' : 's have an end'} outside a rack`
+          : '',
+        ...plan.noFreePort.map((s) => `${s.device.name} is out of free ports`),
+        ...plan.portConflicts.map(
+          (p) => `${p.device.name}:${p.port} is already cabled${p.cableLabel ? ` (${p.cableLabel})` : ''} — free it or rename the link's port`,
+        ),
+      ].filter(Boolean);
+      if (!plan.items.length) {
+        const why = plan.portConflicts.length > 0
+          ? 'Nothing patched'
+          : plan.alreadyPatched > 0 ? 'Every link between racked gear already has a cable' : 'No links between racked gear to patch';
+        set({ flash: `${why}${tail.length ? ` — ${tail.join(', ')}` : ''}.` });
+        return 0;
+      }
+      const cmds: Command[] = plan.items.map(
+        (it) =>
+          new AddRackCableCommand(
+            createRackCable(it.aEnd, it.bEnd, PATCH_COLOR, {
+              label: it.label,
+              ...(it.lengthFt != null ? { lengthFt: it.lengthFt } : {}),
+            }),
+          ),
+      );
+      history.dispatch(transaction('Patch cables from topology', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = plan.items.length;
+      const range = n === 1 ? plan.items[0]!.label : `${plan.items[0]!.label}–${plan.items[n - 1]!.label}`;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Patched ${n} link${n === 1 ? '' : 's'} as ${range}${tail.length ? ` — ${tail.join(', ')}` : ''}. ⌘Z undoes it.`,
+      });
+      return n;
+    },
+
     balancePower() {
       const proposal = proposePowerBalance([...model.devices.values()]);
       if (!proposal.flips.length) return 0;
@@ -2576,6 +5035,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       history.commitCoalesceBoundary();
       set({ rev: get().rev + 1, canUndo: history.canUndo, canRedo: history.canRedo, dirty: true });
       return cmds.length;
+    },
+
+    fillDepthsFromCatalog() {
+      const fills = planCatalogDepths([...model.devices.values()]);
+      if (!fills.length) {
+        set({ flash: 'No devices to fill — every catalog model already has its depth.' });
+        return 0;
+      }
+      const cmds: Command[] = fills.map(
+        (f) => new UpdateDeviceCommand(f.deviceId, { depthMm: undefined }, { depthMm: f.depthMm }),
+      );
+      history.dispatch(transaction('Fill depths from the catalog', cmds), model);
+      history.commitCoalesceBoundary();
+      const n = fills.length;
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        flash: `Filled datasheet depths for ${n} device${n === 1 ? '' : 's'}. ⌘Z undoes it.`,
+      });
+      return n;
     },
 
     bulkUpdateDevices(ids, patch) {

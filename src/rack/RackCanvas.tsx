@@ -61,6 +61,14 @@ function cableColorName(hex: string): string {
   return CABLE_COLOR_NAMES[hex.toLowerCase()] ?? hex;
 }
 
+/** Deterministic per-cable phase (ms) so signal packets on parallel runs travel
+ *  out of lockstep rather than pulsing as one bar of light. */
+function cableFlowPhase(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) & 0x3ff;
+  return -(h % 1250);
+}
+
 /** Cancel/inspect handle the keyboard router uses for in-flight rack gestures. */
 export interface RackGestureApi {
   cancel: () => void;
@@ -192,7 +200,9 @@ const RackFocusScene = memo(function RackFocusScene({
             {/* realistic device art (shared, hex SVG strings) */}
             <g
               dangerouslySetInnerHTML={{
-                __html: deviceFaceParts(d, panel, side, rack.hideFaceplateText).join(''),
+                // Gear mounted on the face you're viewing shows you its FRONT; the
+                // back of a chassis only appears via deviceOppositeFaceParts.
+                __html: deviceFaceParts(d, panel, 'front', rack.hideFaceplateText).join(''),
               }}
             />
             {/* transparent hit area so the whole panel drags/selects */}
@@ -244,6 +254,20 @@ const RackFocusScene = memo(function RackFocusScene({
             <path d={dPath} fill="none" stroke="#f8fafc" strokeWidth={w + 2.4} strokeLinecap="round" opacity={op * 0.86} />
             <path d={dPath} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" opacity={op} />
             <path d={dPath} fill="none" stroke="#ffffff" strokeWidth={0.9} strokeLinecap="round" opacity={op * 0.5} />
+            {/* light packet travelling A→B — the cable "carries signal"; only while there are few
+                enough that animating them costs nothing */}
+            {cables.length <= 60 && (
+              <path
+                className={styles.cableFlow}
+                d={dPath}
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth={Math.min(w, 2.8)}
+                strokeLinecap="round"
+                opacity={op * 0.95}
+                style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
+              />
+            )}
             <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: [a, b].map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
             {sel && c.label && (
               <text

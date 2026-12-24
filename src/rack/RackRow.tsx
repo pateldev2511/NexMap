@@ -65,6 +65,7 @@ import { isFullDepth, slotOf, type Slot } from './rackModel';
 import { rackBudget, occupiedUnits } from './rackBudget';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { deviceColorBy, type ColorByMode } from './rackColorBy';
+import type { FeedFailure } from './powerCords';
 import { cablePath } from './cablePath';
 import { plugPart } from './faceParts';
 import { rowPortTargets, rowDeviceBoxes, groupPortsByDevice } from './rowPorts';
@@ -97,6 +98,8 @@ export interface RackRowProps {
   searchHits: Set<string>;
   showRear: boolean;
   colorBy: ColorByMode;
+  /** The simulated feed failure a 'fail-a'/'fail-b' color mode tints by. */
+  failure?: FeedFailure | null;
   onFocusRack: (rackId: string) => void;
   onSelect: (deviceId: string | null, additive?: boolean) => void;
   onReorder: (rackId: string, dir: -1 | 1) => void;
@@ -146,7 +149,7 @@ function FarBlock({ p, type, id }: { p: { x: number; y: number; w: number; h: nu
  * only the transform wrapper — not N racks × M devices of innerHTML art.
  */
 const RowScene = memo(function RowScene({
-  cols, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy,
+  cols, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   dragRackId, dimmedId, tier, portsByDevice, onDevDown, onReorder,
   selectedCableId, hiddenCableId, onCableDown,
 }: {
@@ -175,6 +178,7 @@ const RowScene = memo(function RowScene({
   searchHits: Set<string>;
   showRear: boolean;
   colorBy: ColorByMode;
+  failure?: FeedFailure | null;
   /** Highlighted drop-target rack during a cross-rack device drag. */
   dragRackId: string | null;
   /** Device being dragged over another rack (rendered faded at its old slot). */
@@ -303,7 +307,7 @@ const RowScene = memo(function RowScene({
               opacity={dimmedId === d.id ? 0.35 : focusDim ? 0.42 : 1}
             >
               {showsFaceplates(tier) ? (
-                <g dangerouslySetInnerHTML={{ __html: deviceFaceParts(d, panel, face).join('') }} />
+                <g dangerouslySetInnerHTML={{ __html: deviceFaceParts(d, panel, 'front').join('') }} />
               ) : (
                 /* Far tier: at this zoom faceplate detail is sub-pixel, and skipping it is
                    what makes a 20-rack row cheap to draw. */
@@ -329,7 +333,7 @@ const RowScene = memo(function RowScene({
                   />
                 ))}
               {colorBy !== 'gear' && (() => {
-                const tint = deviceColorBy(d, colorBy);
+                const tint = deviceColorBy(d, colorBy, failure);
                 return tint ? <rect x={panel.x} y={panel.y} width={panel.w} height={panel.h} rx={3} fill={tint} fillOpacity={0.6} pointerEvents="none" /> : null;
               })()}
               <rect x={panel.x} y={panel.y} width={panel.w} height={panel.h} fill="transparent" />
@@ -387,7 +391,7 @@ const RowScene = memo(function RowScene({
               </g>
             )}
             {/* whole-rack budget under the front column */}
-            <text x={bayOrigin(c.frontX).x} y={FRAME_PAD + bayH + 16} fontSize={10} fontFamily="var(--font-mono)" fill={b.overWatts || b.overWeight ? '#dc2626' : 'var(--chrome-fg-muted)'}>
+            <text x={bayOrigin(c.frontX).x} y={FRAME_PAD + bayH + 16} fontSize={10} fontFamily="var(--font-mono)" fill={b.overWatts || b.overWeight || b.overDepth ? '#dc2626' : 'var(--chrome-fg-muted)'}>
               {b.usedU}/{c.rack.ruHeight}U · {b.freeU} free{b.maxWatts != null ? ` · ${b.watts}/${b.maxWatts}W` : b.watts ? ` · ${b.watts}W` : ''}{b.maxWeightKg != null ? ` · ${b.weightKg}/${b.maxWeightKg}kg` : ''}
             </text>
           </g>
@@ -426,7 +430,7 @@ const RowScene = memo(function RowScene({
 });
 
 export function RackRow({
-  racks, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy,
+  racks, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   onFocusRack, onSelect, onReorder, onMoveDeviceToRack, cabling: host, gestureApi,
   selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace,
 }: RackRowProps) {
@@ -670,7 +674,7 @@ export function RackRow({
           if (!cur) break;
           const t = hitTarget(ef.x, ef.y);
           const dev = devices.find((x) => x.id === d.deviceId);
-          const l = t && dev && moveLanding(dev, t.col.rack, devices, d.slot.side, t.u - d.grab);
+          const l = t && dev && moveLanding(dev, t.col.rack, devices, d.slot.side, t.u - d.grab, racks);
           // Back over its own slot (or off the racks): nothing would change, so show nothing.
           if (!t || !l || (l.rackId === d.fromRackId && l.slot.ru === d.slot.ru)) {
             setDragRackId(null);
@@ -1063,6 +1067,7 @@ export function RackRow({
           searchHits={searchHits}
           showRear={showRear}
           colorBy={colorBy}
+          failure={failure}
           dragRackId={dragRackId}
           dimmedId={drag && drag.target ? drag.deviceId : null}
           onDevDown={onDevDown}

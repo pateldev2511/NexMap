@@ -39,13 +39,23 @@ export function devicePortLayout(device: Device, panel: Rect): PortRect[] {
     // drawn from this same result so a click always lands where the outlet is.
     if (slotOf(device).mount === 'rail') {
       // A 0U vertical PDU: one column down the strip.
-      return portLayout(panel, ports, {
-        rows: ports.length,
-        nameZone: 2,
-        rightInset: 2,
-        gap: 2,
-        maxJack: 11,
-      });
+      // Below the breaker, LED and feed letter. A strip too short for every outlet (a library
+      // thumbnail) shows the ones that fit.
+      const top = panel.h >= 60 ? 33 : 20;
+      const column = { ...panel, y: panel.y + top, h: Math.max(6, panel.h - top - 4) };
+      const fits = ports.slice(0, Math.max(1, Math.floor(column.h / 3.5)));
+      // Spread down the whole strip, as on the real thing, not bunched in the middle.
+      const pitch = column.h / fits.length;
+      const size = Math.min(11, panel.w - 4);
+      const h = Math.min(size, Math.max(2, pitch - 1.5));
+      return fits.map((port, i) => ({
+        x: panel.x + (panel.w - size) / 2,
+        y: column.y + pitch * (i + 0.5) - h / 2,
+        w: size,
+        h,
+        ifaceId: port.id,
+        name: port.name,
+      }));
     }
     const z = upsFaceZones(panel);
     return portLayout(z.outlets, ports, { rows: 1, nameZone: 0, rightInset: 0, maxJack: 14 });

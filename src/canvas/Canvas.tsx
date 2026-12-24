@@ -1,9 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ruleOffenderIds } from '@/model/invariants';
+import { supportCounts } from '@/model/ruleStakes';
 import type { Device, DeviceType, Link, TextObject } from '@/model/types';
 import { bodyText, setBody } from '@/model/callout';
 import { DEFAULT_LEADER } from '@/model/leader';
 import { NexIcon } from '@/ui/icons/NexIcon';
-import { useProjectStore, type AlignEdge, type ProjectStore } from '@/store/projectStore';
+import { pickHub } from '@/sim/hub';
+import { useProjectStore, type AlignEdge, type Projection, type ProjectStore } from '@/store/projectStore';
+import { BLUEPRINT } from './blueprintArt';
 import { CanvasSearch } from './CanvasSearch';
 import { MiniMap } from './MiniMap';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
@@ -36,6 +40,7 @@ import { placeDevice } from './sprites';
 import { CalloutLeaderLayer } from './CalloutLeaderLayer';
 import { CalloutFormatControls } from './CalloutFormatControls';
 import { CanvasToolbar } from './CanvasToolbar';
+import { FlowSceneOverlay, FlowHud } from './FlowOverlay';
 import {
   connectorIconPoints,
   parallelIconPoints,
@@ -49,6 +54,7 @@ import {
   labelAnchor,
   connectorLabelLines,
   deriveLinkStroke,
+  signalColor,
   type StrokeHealth,
 } from './connector';
 import { ContextMenu, type MenuItem } from './ContextMenu';
@@ -66,6 +72,9 @@ import {
 } from './viewport';
 import { isoProjectPx, isoUnprojectPx, type IsoTile } from './iso';
 import type { Box } from '@/lib/spatial-index';
+import { noteCanvasCopy } from '@/io/import/canvasClipboard';
+import { exportInventoryCsv } from '@/io/export/csvExport';
+import { registerPasteCanvas } from '@/io/import/usePasteToCanvas';
 import styles from './Canvas.module.css';
 
 /**
@@ -75,6 +84,16 @@ import styles from './Canvas.module.css';
  * marquee, resize, and link rubber-banding. Wrapped because setPointerCapture
  * throws on an already-released pointer.
  */
+/**
+ * After a canvas copy/cut: put the copied devices on the system clipboard as an
+ * inventory CSV (useful pasted into a spreadsheet; it also marks the clipboard as
+ * this canvas's own, see io/import/canvasClipboard). Shapes-only copies get the
+ * plain marker.
+ */
+function markCanvasCopy(devices: Device[]): void {
+  noteCanvasCopy(devices.length > 0 ? exportInventoryCsv(devices) : undefined);
+}
+
 function capturePointer(el: Element | null, pointerId: number): void {
   try {
     el?.setPointerCapture(pointerId);
@@ -82,6 +101,10 @@ function capturePointer(el: Element | null, pointerId: number): void {
     /* pointer already gone — fine */
   }
 }
+
+// Stable empties: the Flow lens's full-graph inputs while the lens is off (#79).
+const NO_DEVICES: Device[] = [];
+const NO_LINKS: Link[] = [];
 
 interface CanvasProps {
   /** Presentation/read-only: pan+zoom only, no editing chrome. */
@@ -172,7 +195,26 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [lassoPts, setLassoPts] = useState<{ x: number; y: number }[] | null>(null);
+  // Lasso stroke (#79): the points live in a ref and are appended in place, with the
+  // SVG points string built incrementally beside them, so a long stroke costs O(1)
+  // per pointer move instead of copying the whole array. `lassoLen` (0 = no lasso)
+  // is the only state, bumped to redraw.
+  const lassoRef = useRef<{ pts: { x: number; y: number }[]; str: string } | null>(null);
+  const [lassoLen, setLassoLen] = useState(0);
+  const addLassoPoint = useCallback((x: number, y: number) => {
+    const cur = lassoRef.current;
+    if (cur) {
+      cur.pts.push({ x, y });
+      cur.str += ` ${x},${y}`;
+    } else {
+      lassoRef.current = { pts: [{ x, y }], str: `${x},${y}` };
+    }
+    setLassoLen(lassoRef.current!.pts.length);
+  }, []);
+  const clearLasso = useCallback(() => {
+    lassoRef.current = null;
+    setLassoLen(0);
+  }, []);
   const [linkCursor, setLinkCursor] = useState<{ x: number; y: number } | null>(null);
   const [linkTarget, setLinkTarget] = useState<string | null>(null);
   const [pendingSource, setPendingSource] = useState<string | null>(null);
@@ -222,7 +264,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     sceneMoving();
     isoSceneMoving();
   }, [viewport, sceneMoving, isoSceneMoving]);
-  const projectionRef = useRef<'flat' | 'iso'>('flat');
+  const projectionRef = useRef<Projection>('flat');
   const altHeld = useRef(false);
   // Set after a right-button drag-pan so the trailing contextmenu is suppressed.
   const suppressMenu = useRef(false);
@@ -254,12 +296,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     null,
   );
   const anchorDragRef = useRef<string | null>(null);
+  // The ONE way an anchor drag ends without attaching (#71): pointer cancel, lost
+  // capture, window blur, Escape, entering Flow. Clears the ref and the leader.
+  const endAnchorDrag = useCallback(() => {
+    anchorDragRef.current = null;
+    setAnchorDrag(null);
+  }, []);
 
   const rev = useProjectStore((s) => s.rev);
   const selection = useProjectStore((s) => s.selection);
   const mode = useProjectStore((s) => s.mode);
   const projection = useProjectStore((s) => s.projection);
+  const flowMode = useProjectStore((s) => s.flowMode);
+  const flowFailed = useProjectStore((s) => s.flowFailed);
   const issues = useProjectStore((s) => s.issues);
+  const invariantViolations = useProjectStore((s) => s.invariantViolations);
   const focusTick = useProjectStore((s) => s.focusTick);
   const canUndo = useProjectStore((s) => s.canUndo);
   const canRedo = useProjectStore((s) => s.canRedo);
@@ -272,6 +323,26 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     [fullHealth, showHealth],
   );
   const store = useProjectStore.getState;
+  // Flow lens reads the FULL graph (never the viewport-culled arrays) so a blast
+  // that crosses off-screen is not clipped. `rev` bumps on every model change, which
+  // is exactly when devicesAll()/linksAll() must re-run (eslint can't see through the
+  // getState() call that they depend on it).
+  // Only while the lens is on: with Flow off these copies ran on every drag frame
+  // for nothing (#79), so they stay a stable empty array.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const flowDevices = useMemo(() => (flowMode ? store().devicesAll() : NO_DEVICES), [rev, flowMode]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const flowLinks = useMemo(() => (flowMode ? store().linksAll() : NO_LINKS), [rev, flowMode]);
+  // Flow (stress-test) is an interaction MODE (#87): while it is on the canvas is
+  // as locked as a presentation — no editing chrome renders, no pointer or key
+  // edits the document. Pan, zoom, search, undo/redo and the Flow controls stay.
+  const editLocked = readOnly || flowMode;
+  // The simulation itself only runs on an editable canvas (the HUD lives there).
+  const flowActive = flowMode && !readOnly;
+  const flowFailedSet = useMemo(
+    () => (flowActive ? new Set(flowFailed) : null),
+    [flowActive, flowFailed],
+  );
 
   // Point a callout's leader at `targetId` (or clear it when null). One undo entry.
   const attachCalloutTo = useCallback(
@@ -293,6 +364,18 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   useEffect(() => {
     store().reportCamera(viewport);
   }, [viewport, store]);
+  // Report the flat canvas point under the viewport center so Conductor can summon
+  // devices / insert templates where the user is actually looking. In iso mode the
+  // screen center maps through the inverse projection back to a flat coordinate.
+  useEffect(() => {
+    if (size.w === 0) {
+      store().reportViewCenter(null);
+      return;
+    }
+    const c = screenToCanvas(viewport, size.w / 2, size.h / 2);
+    const flat = projection === 'iso' ? isoUnprojectPx(c.x, c.y, GRID_SIZE, ISO_TILE) : c;
+    store().reportViewCenter(flat);
+  }, [viewport, size, projection, store]);
   useEffect(() => {
     if (cameraTick === 0) return;
     const c = store().cameraRequest();
@@ -321,16 +404,31 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTick]);
 
+  // Devices that break a declared rule → rule badge (subnet offenders aren't drawn).
+  const ruleIds = useMemo(() => ruleOffenderIds(invariantViolations), [invariantViolations]);
+  // Devices a met rule can't lose → load-bearing mark.
+  const ruleSupports = useProjectStore((s) => s.ruleSupports);
+  const holdCounts = useMemo(() => supportCounts(ruleSupports), [ruleSupports]);
+  // …and those whose deletion an enforced rule would block.
+  const rulesEnforced = useProjectStore((s) => s.rulesEnforced);
+  const holdsEnforced = useMemo(() => {
+    const ids = new Set<string>();
+    for (const [ruleId, list] of ruleSupports) {
+      if (rulesEnforced.has(ruleId)) for (const x of list) ids.add(x.deviceId);
+    }
+    return ids;
+  }, [ruleSupports, rulesEnforced]);
+
   // Object IDs carrying an error/critical issue → canvas badge.
-  const errorIds = useMemo(
-    () =>
-      new Set(
-        issues
-          .filter((i) => i.severity === 'error' || i.severity === 'critical')
-          .flatMap((i) => i.objectIds),
-      ),
-    [issues],
-  );
+  const errorIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const i of issues) {
+      if (i.severity === 'error' || i.severity === 'critical') {
+        for (const id of i.objectIds) ids.add(id);
+      }
+    }
+    return ids;
+  }, [issues]);
 
   useLayoutEffect(() => {
     const el = rootRef.current;
@@ -349,8 +447,37 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // cancel stage (cancelActiveGesture below) BEFORE this runs.
   const handleCanvasKey = useCallback(
     (e: KeyboardEvent): boolean => {
-      if (readOnly) return false; // no keyboard editing in presentation
       const mod = e.metaKey || e.ctrlKey;
+      // Presentation is read-only (#35): only viewing keys act — zoom, fit, zoom
+      // to selection, copy, Space-pan. The canvas's editing combos are swallowed rather than passed on
+      // (⌘D would otherwise bookmark the page); everything else does nothing here.
+      // Flow (#87) is locked the same way — Delete, nudge, group, z-order, auto-layout
+      // and the tool keys do nothing — but keeps find (⌘F), and Escape leaves it.
+      // Escape arrives here only after the router's overlay stack (dialogs, menus)
+      // and gesture-cancel stage passed on it: one layer per press.
+      const flow = !readOnly && store().flowMode;
+      if (flow && !mod && e.key === 'Escape') {
+        momentum.current.block(performance.now());
+        store().setFlowMode(false);
+        return true;
+      }
+      if (readOnly || flow) {
+        const k = e.key.toLowerCase();
+        const viewing = mod
+          ? k === '0' || k === '=' || k === '+' || k === '-' || k === 'c' || (flow && k === 'f')
+          : e.code === 'Space' || e.key === 'Alt' || e.key === '2';
+        if (!viewing) {
+          if (mod && ['a', 'd', 'x', 'g', ']', '['].includes(k)) {
+            e.preventDefault();
+            return true;
+          }
+          if (mod && e.shiftKey && k === 'l') {
+            e.preventDefault();
+            return true;
+          }
+          return false;
+        }
+      }
 
       // Viewport + selection shortcuts (viewport lives here in the canvas).
       if (mod && e.key === '0') {
@@ -382,21 +509,19 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         store().runValidation();
         return true;
       }
+      // Copy / cut fill the canvas clipboard and leave the default alone, so the
+      // native copy/cut event that follows can mark the system clipboard as ours
+      // (see io/import/canvasClipboard). ⌘V is NOT handled here at all: the paste
+      // event decides internal vs. external CSV/image (usePasteToCanvas, #52).
       if (mod && (e.key === 'c' || e.key === 'C')) {
-        e.preventDefault();
         store().copySelection();
+        if (store().hasClipboard()) markCanvasCopy(store().clipboardDevices());
         return true;
       }
       if (mod && (e.key === 'x' || e.key === 'X')) {
-        e.preventDefault();
         store().cutSelection();
         store().runValidation();
-        return true;
-      }
-      if (mod && (e.key === 'v' || e.key === 'V')) {
-        e.preventDefault();
-        store().paste();
-        store().runValidation();
+        if (store().hasClipboard()) markCanvasCopy(store().clipboardDevices());
         return true;
       }
       if (mod && (e.key === 'g' || e.key === 'G')) {
@@ -476,13 +601,17 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         // press: armed visuals / pending click-connect → tool mode →
         // selection. Never all at once.
         momentum.current.block(performance.now()); // eat the trackpad tail
+        if (anchorDragRef.current) {
+          endAnchorDrag(); // not machine-owned, so the router can't cancel it (#71)
+          return true;
+        }
         if (anchorPickRef.current) {
           setAnchorPick(null);
           return true;
         }
-        if (marquee || lassoPts || pendingSourceRef.current) {
+        if (marquee || lassoLen > 0 || pendingSourceRef.current) {
           setMarquee(null);
-          setLassoPts(null);
+          clearLasso();
           setPending(null);
           return true;
         }
@@ -499,7 +628,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       return false;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, size, readOnly, projection, marquee, lassoPts],
+    [store, size, readOnly, projection, marquee, lassoLen],
   );
 
   // Cancel whatever gesture is in flight WITHOUT touching history: dispatches
@@ -508,15 +637,37 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // calls to consume Escape / Cmd+Z safely mid-gesture.
   const cancelActiveGesture = useCallback(() => {
     momentum.current.block(performance.now());
-    // ALL gestures are machine-owned: cancel through the reducer — its
-    // effects restore the store and release capture.
+    // Gestures are machine-owned: cancel through the reducer — its effects
+    // restore the store and release capture. The one hold-out is the callout
+    // anchor drag (#71), which ends here too.
     if (machine.current.phase !== 'idle') dispatchRef.current({ type: 'escape' });
-  }, []);
+    if (anchorDragRef.current) endAnchorDrag();
+  }, [endAnchorDrag]);
 
   // Register with the router. The ref indirection keeps registration stable
   // across renders (and StrictMode-idempotent) while handlers stay fresh.
   const routerApiRef = useRef({ key: handleCanvasKey, cancel: cancelActiveGesture });
   routerApiRef.current = { key: handleCanvasKey, cancel: cancelActiveGesture };
+  // This canvas is where paste lands — or, read-only, where it's refused (#35).
+  // Flow refuses it the same way (#87): a paste would add to the diagram mid-test.
+  useEffect(() => registerPasteCanvas({ readOnly: editLocked }), [editLocked]);
+
+  // Entering Flow puts away every piece of in-progress editing: an in-flight
+  // gesture, a half-made link, open menus and inline editors. (The store clears
+  // the selection and tool in setFlowMode.)
+  useEffect(() => {
+    if (!flowMode) return;
+    routerApiRef.current.cancel();
+    setPending(null);
+    setAnchorPick(null);
+    setMarquee(null);
+    clearLasso();
+    setQuickCreate(null);
+    setMenu(null);
+    setEditingTextId(null);
+    setEditingDeviceId(null);
+  }, [flowMode, setPending, setAnchorPick, clearLasso]);
+
   useEffect(
     () =>
       keyboardRouter.registerCanvas('flat', {
@@ -590,10 +741,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   useEffect(() => {
     const onBlur = () => {
       if (machine.current.phase !== 'idle') dispatchRef.current({ type: 'blur' });
+      if (anchorDragRef.current) endAnchorDrag();
     };
     window.addEventListener('blur', onBlur);
     return () => window.removeEventListener('blur', onBlur);
-  }, []);
+  }, [endAnchorDrag]);
 
   const localPoint = useCallback((e: { clientX: number; clientY: number }) => {
     const rect = rootRef.current!.getBoundingClientRect();
@@ -671,7 +823,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             h: Math.abs(ef.y - ef.startY),
           });
         } else if (ef.gesture === 'lasso') {
-          setLassoPts((prev) => (prev ? [...prev, { x: ef.x, y: ef.y }] : [{ x: ef.x, y: ef.y }]));
+          addLassoPoint(ef.x, ef.y);
         } else if (ef.gesture === 'link' || ef.gesture === 'relink') {
           trackLink(
             toFlat(ef.x, ef.y),
@@ -732,13 +884,14 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           setMarquee(null);
         } else if (ef.gesture === 'lasso') {
           const d = ef.data as { additive: boolean };
-          if (lassoPts && lassoPts.length >= 3) {
+          const pts = lassoRef.current?.pts;
+          if (pts && pts.length >= 3) {
             store().lassoSelect(
-              lassoPts.map((p) => toFlat(p.x, p.y)),
+              pts.map((p) => toFlat(p.x, p.y)),
               d.additive,
             );
           }
-          setLassoPts(null);
+          clearLasso();
         } else if (ef.gesture === 'shape') {
           const d = ef.data as { startX: number; startY: number };
           const rect = {
@@ -826,7 +979,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         } else if (ef.gesture === 'marquee' || ef.gesture === 'shape') {
           setMarquee(null);
         } else if (ef.gesture === 'lasso') {
-          setLassoPts(null);
+          clearLasso();
         } else if (ef.gesture === 'link' || ef.gesture === 'relink') {
           setLinkCursor(null);
           setLinkTarget(null);
@@ -869,6 +1022,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           const d = ef.data as { additive: boolean };
           if (!d.additive) store().clearSelection();
           setMarquee(null);
+        } else if (ef.gesture === 'pan') {
+          // Flow (#87): a press on a device that never moved pulls / restores it.
+          // (Had it moved, the same press became an ordinary pan.)
+          const d = ef.data as { flowToggle?: string } | null;
+          if (d?.flowToggle && store().flowMode) store().toggleFlowFailed(d.flowToggle);
         } else if (ef.gesture === 'shape') {
           // Tiny press → a default-sized zone at the press point.
           const c = toFlat(ef.x, ef.y);
@@ -1124,6 +1282,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // A second finger (pinch/pan) or a cable in hand: the root owns this press, and a
       // link that happens to be underneath must not swallow it.
       if (machine.current.phase !== 'idle' || pendingSourceRef.current) return;
+      if (store().flowMode) return; // Flow: links aren't selectable — the press pans
       if (store().mode === 'connect') return;
       e.stopPropagation();
       store().select([id], e.shiftKey);
@@ -1170,7 +1329,34 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // Only the left button selects/drags a cell. Middle/right bubble to the
       // root so they pan (draw.io: right-drag pans anywhere) or open the menu.
       if (e.button !== 0) return;
-      if (readOnly || spaceHeld || store().mode === 'pan') return; // let the root handler pan
+      if (readOnly || spaceHeld) return; // let the root handler pan
+      // Flow (#87): a device press never selects or drags. It arms a pan with the
+      // click threshold: released without moving it toggles the device's failed
+      // state (the machine's click effect); moved, it pans — so a touch or mouse
+      // drag that happens to start on a device doesn't fail it. A press on
+      // anything else that sits over a device (a note, a label) resolves to the
+      // device underneath; otherwise it bubbles to the root and pans.
+      if (store().flowMode) {
+        const { sx, sy } = localPoint(e);
+        let target: string | undefined = store().getDevice(id) ? id : undefined;
+        if (!target) {
+          const c = toFlat(sx, sy);
+          target = store().hitTest(c.x, c.y).find((h) => store().getDevice(h));
+        }
+        if (!target) return;
+        e.stopPropagation();
+        dispatchRef.current({
+          type: 'arm',
+          gesture: 'pan',
+          data: { button: 0, startX: sx, startY: sy, flowToggle: target },
+          pointerId: e.pointerId,
+          pointerType: e.pointerType as PointerKind,
+          x: sx,
+          y: sy,
+        });
+        return;
+      }
+      if (store().mode === 'pan') return; // let the root handler pan
       // Leader-attach pick: the next device/object press becomes the target.
       if (anchorPickRef.current) {
         const cid = anchorPickRef.current;
@@ -1227,15 +1413,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         y: sy,
       });
     },
-    [spaceHeld, store, localPoint, startLinkFrom, plugLink, setPending, readOnly, attachCalloutTo, setAnchorPick],
+    [spaceHeld, store, localPoint, toFlat, startLinkFrom, plugLink, setPending, readOnly, attachCalloutTo, setAnchorPick],
   );
 
   const onLabelDoubleClick = useCallback(
     (e: React.MouseEvent, id: string) => {
       e.stopPropagation();
-      if (!readOnly) setEditingDeviceId(id);
+      if (!editLocked) setEditingDeviceId(id);
     },
-    [readOnly],
+    [editLocked],
   );
 
   const onRootPointerDown = useCallback(
@@ -1257,8 +1443,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // tool. MIGRATED: pan runs on the machine (immediate arm — it starts at
       // press; the machine's capture effect targets the svg, which is what
       // keeps move/up firing off-element).
+      // Flow (#87): the background only pans — no marquee, lasso, text or shape.
       if (
         readOnly ||
+        store().flowMode ||
         spaceHeld ||
         e.button === 1 ||
         e.button === 2 ||
@@ -1309,7 +1497,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         return;
       }
       if (store().mode === 'lasso') {
-        setLassoPts([{ x: sx, y: sy }]);
+        lassoRef.current = null; // a fresh stroke, never appended to a stale one
+        addLassoPoint(sx, sy);
         dispatchRef.current({
           type: 'arm',
           gesture: 'lasso',
@@ -1337,14 +1526,22 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         y: sy,
       });
     },
-    [spaceHeld, store, localPoint, readOnly, toFlat, linkTargetAt, plugLink, setPending],
+    [spaceHeld, store, localPoint, readOnly, toFlat, linkTargetAt, plugLink, setPending, addLassoPoint],
   );
 
   const trackLinkRef = useRef(trackLink);
   trackLinkRef.current = trackLink;
 
-  // Keyboard selection: Tab focuses a device node, Enter/Space selects it.
-  const onActivateNode = useCallback((id: string) => store().select([id]), [store]);
+  // Keyboard selection: Tab focuses a device node, Enter/Space selects it. In Flow
+  // the same keys pull / restore the device instead (#87) — never a selection.
+  const onActivateNode = useCallback(
+    (id: string) => {
+      if (readOnly) return; // presentation: nothing to select or fail
+      if (store().flowMode) store().toggleFlowFailed(id);
+      else store().select([id]);
+    },
+    [store, readOnly],
+  );
 
   const onPointerMove = useCallback(
     (e: React.PointerEvent) => {
@@ -1394,7 +1591,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
-      if (readOnly) return;
+      if (readOnly || store().flowMode) return;
       const type = e.dataTransfer.getData('application/nexmap-device') as DeviceType;
       if (!type) return;
       const c = screenToCanvasFromEvent(e);
@@ -1408,12 +1605,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     },
     // toFlat, not viewport: see startLinkFrom (stale-projection fix).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, toFlat],
+    [store, toFlat, readOnly],
   );
 
   const onCanvasDoubleClick = useCallback(
     (e: React.MouseEvent) => {
-      if (readOnly) return;
+      if (readOnly || store().flowMode) return;
       const { sx, sy } = localPoint(e);
       const c = toFlat(sx, sy);
       const hit = store().hitTest(c.x, c.y);
@@ -1466,6 +1663,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         suppressMenu.current = false;
         return;
       }
+      if (store().flowMode) return; // Flow: no editing menu (and no select-on-right-click)
       const { sx, sy } = localPoint(e);
       const c = toFlat(sx, sy);
       const hitId = store()
@@ -1478,13 +1676,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
 
       const items: MenuItem[] = onEntity
         ? [
-            { label: 'Copy', shortcut: '⌘C', onClick: () => s.copySelection() },
+            {
+              label: 'Copy',
+              shortcut: '⌘C',
+              onClick: () => {
+                s.copySelection();
+                if (s.hasClipboard()) markCanvasCopy(s.clipboardDevices());
+              },
+            },
             {
               label: 'Cut',
               shortcut: '⌘X',
               onClick: () => {
                 s.cutSelection();
                 s.runValidation();
+                if (s.hasClipboard()) markCanvasCopy(s.clipboardDevices());
               },
             },
             {
@@ -1576,24 +1782,39 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     const y1 = Math.ceil((b.y + b.height + m) / step) * step;
     return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
   })();
-  const vis = (layerId: string) => store().isLayerVisible(layerId);
-  const devices = (size.w > 0 ? store().visibleDevices(box) : []).filter((d) =>
-    vis(d.layerId),
-  );
-  // Stacking order: lower z renders first (underneath).
-  devices.sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
-  // Cull objects (shapes/zones/text/underlays) to the viewport too — large
-  // diagrams with many annotations no longer render the off-screen ones.
-  const allObjects = (size.w > 0 ? store().visibleObjects(box) : []).filter((o) =>
-    vis(o.layerId),
-  );
-  const byZ = (a: { z?: number }, b: { z?: number }) => (a.z ?? 0) - (b.z ?? 0);
-  const images = allObjects.filter((o) => o.kind === 'image').sort(byZ); // back-most underlays
-  const shapes = allObjects.filter((o) => o.kind === 'shape').sort(byZ); // render under links
-  // Rack-scoped callouts belong to a rack elevation, not the free diagram canvas.
-  const texts = allObjects
-    .filter((o): o is TextObject => o.kind === 'text' && !o.rackScope)
-    .sort(byZ);
+  // Primitive memo keys for the cull box (a fresh object every render).
+  const { x: boxX, y: boxY, width: boxW, height: boxH } = box;
+  const hasSize = size.w > 0;
+  // The culled scene lists (#79). They read model positions, layer visibility and
+  // the spatial index, all of which change only with `rev` (every model mutation,
+  // drag frames and view/layer changes included, bumps it), plus the cull box. So
+  // they rebuild on a drag frame — a moved node can enter or leave the box — but not
+  // on the many renders that touch neither: hover, lasso strokes, readouts, menus.
+  // Their cost is the visible count (spatial-index query), not the total.
+  const { devices, images, shapes, texts } = useMemo(() => {
+    const vis = (layerId: string) => store().isLayerVisible(layerId);
+    const cullBox = { x: boxX, y: boxY, width: boxW, height: boxH };
+    const devices = (hasSize ? store().visibleDevices(cullBox) : []).filter((d) =>
+      vis(d.layerId),
+    );
+    // Stacking order: lower z renders first (underneath).
+    devices.sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+    // Cull objects (shapes/zones/text/underlays) to the viewport too — large
+    // diagrams with many annotations no longer render the off-screen ones.
+    const allObjects = (hasSize ? store().visibleObjects(cullBox) : []).filter((o) =>
+      vis(o.layerId),
+    );
+    const byZ = (a: { z?: number }, b: { z?: number }) => (a.z ?? 0) - (b.z ?? 0);
+    const images = allObjects.filter((o) => o.kind === 'image').sort(byZ); // back-most underlays
+    const shapes = allObjects.filter((o) => o.kind === 'shape').sort(byZ); // render under links
+    // Rack-scoped callouts belong to a rack elevation, not the free diagram canvas.
+    const texts = allObjects
+      .filter((o): o is TextObject => o.kind === 'text' && !o.rackScope)
+      .sort(byZ);
+    return { devices, images, shapes, texts };
+    // `rev` is the model-change signal getState() hides from eslint (see flowDevices).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rev, store, hasSize, boxX, boxY, boxW, boxH]);
   // Resolve a callout anchor id → its scene bbox (device or canvas object). Lazy:
   // a dangling id returns null and the leader is simply not drawn.
   const leaderLookup = (id: string): { x: number; y: number; width: number; height: number } | null => {
@@ -1602,18 +1823,33 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     const o = store().getObject(id);
     return o ? { x: o.x, y: o.y, width: o.width, height: o.height } : null;
   };
-  const links = (size.w > 0 ? store().visibleLinks(box) : []).filter((l) =>
-    vis(l.layerId),
+  // Links cull by their drawn route against the same flat box (straight run,
+  // orthogonal elbow or waypoint legs), so a cable crossing the view with both
+  // ends off-screen still draws (#34). In iso the box is the flat bounds of the
+  // un-projected screen rect; iso is linear, so testing in flat space is safe.
+  // Same keys as the scene lists above (#79).
+  const links = useMemo(
+    () =>
+      (hasSize
+        ? store().visibleLinks({ x: boxX, y: boxY, width: boxW, height: boxH })
+        : []
+      ).filter((l) => store().isLayerVisible(l.layerId)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rev, store, hasSize, boxX, boxY, boxW, boxH],
   );
   // Group parallel links (same device pair) so they fan out instead of overlapping.
-  const linkGroups = new Map<string, string[]>();
-  for (const l of links) {
-    const k = pairKey(l);
-    (linkGroups.get(k) ?? linkGroups.set(k, []).get(k)!).push(l.id);
-  }
+  // Depends only on the visible links' endpoint ids.
+  const linkGroups = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const l of links) {
+      const k = pairKey(l);
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(l.id);
+    }
+    return groups;
+  }, [links]);
   // Give LinkLayer an identity-stable array across viewport-only frames: reuse
   // the cached array unless the visible id-set OR the model rev changed. (W1c)
-  const linksSig = rev + '|' + links.map((l) => l.id).join(',');
+  const linksSig = useMemo(() => rev + '|' + links.map((l) => l.id).join(','), [rev, links]);
   if (linksStableRef.current.sig !== linksSig) {
     linksStableRef.current = { sig: linksSig, arr: links };
   }
@@ -1625,10 +1861,37 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   }
   const stableDevices = devicesStableRef.current.arr;
   const lod = nodeLod(viewport.scale);
+  // The drag's live snap guides: a stored array, O(1) to read, and it legitimately
+  // changes every drag frame — left as is.
   const guides = store().alignGuides();
-  const movableSelCount = [...selection].filter(
-    (id) => store().getDevice(id) || store().getObject(id),
-  ).length;
+  // Selection-derived counts (#79), one pass over the selection. They depend on the
+  // selection and on which selected ids are devices/objects/links and their types,
+  // which can change with any model edit, so `rev` stays a key (a drag frame still
+  // recomputes them — O(selection), never the whole scene); hover, lasso and readout
+  // renders reuse them.
+  const { movableSelCount, deviceSelCount, hubEligible, anyLinkSelected } = useMemo(() => {
+    const st = store();
+    let movable = 0;
+    let linkSelected = false;
+    const selDevices: { id: string; type: Device['type'] }[] = [];
+    for (const id of selection) {
+      const d = st.getDevice(id);
+      if (d) selDevices.push({ id: d.id, type: d.type });
+      if (d || st.getObject(id)) movable++;
+      if (!linkSelected && st.getLink(id)) linkSelected = true;
+    }
+    return {
+      movableSelCount: movable,
+      deviceSelCount: selDevices.length,
+      // Hub-and-spoke is only offered when the selection has exactly one infrastructure
+      // node to be the hub — otherwise the intent is ambiguous (mirrors pickHub).
+      hubEligible: selDevices.length >= 2 && pickHub(selDevices) !== null,
+      // While a link is selected its relink endpoint handles own the device edges, so
+      // the hover connect-ports yield to avoid overlapping click targets.
+      anyLinkSelected: linkSelected,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, rev, store]);
   const handleDevice = hoveredId ? store().getDevice(hoveredId) : undefined;
   // Link/relink live on the machine now; every band update sets linkCursor
   // state, so this render always sees the machine's current gesture.
@@ -1642,37 +1905,42 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           ? store().getDevice(pendingSource)
           : undefined;
 
-  // While a link is selected its relink endpoint handles own the device edges, so the
-  // hover connect-ports yield to avoid overlapping click targets (eng-review lock).
-  const anyLinkSelected = [...selection].some((id) => !!store().getLink(id));
+  // (anyLinkSelected is computed with the selection counts above — eng-review lock.)
 
 
-  // One-shot tilt flourish when the projection (flat ↔ iso) flips.
+  // One-shot tilt flourish when the projection (flat ↔ iso) flips. Blueprint is
+  // flat geometry in different ink, so flat ↔ blueprint is a restyle, not a tilt.
   const [flipping, setFlipping] = useState(false);
   const prevProjection = useRef(projection);
   useEffect(() => {
     if (prevProjection.current === projection) return;
+    const tilted = prevProjection.current === 'iso' || projection === 'iso';
     prevProjection.current = projection;
+    if (!tilted) return;
     setFlipping(true);
     const t = setTimeout(() => setFlipping(false), 300);
     return () => clearTimeout(t);
   }, [projection]);
 
   const svgClass = `${styles.svg} ${
-    machine.current.gesture === 'pan' && machine.current.phase !== 'idle'
+    // 'active', not merely armed: a Flow press on a device arms a pan that is
+    // usually just a click, and must not flash the grabbing cursor.
+    machine.current.gesture === 'pan' && machine.current.phase === 'active'
       ? styles.panning
       : spaceHeld || mode === 'pan'
         ? styles.panMode
         : mode === 'connect' || mode === 'lasso'
           ? styles.connectMode
           : ''
-  }${flipping ? ' ' + styles.flip : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
+  }${flipping ? ' ' + styles.flip : ''}${flowActive ? ' ' + styles.flowDimmed : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
   const gridStep = 16 * viewport.scale;
+  const blueprint = projection === 'blueprint';
 
   return (
     <div
       ref={rootRef}
-      className={styles.root}
+      className={`${styles.root}${blueprint ? ' ' + styles.blueprint : ''}`}
+      data-skin={blueprint ? 'blueprint' : undefined}
       data-canvas-surface
       tabIndex={-1} /* programmatic focus target: Escape/menu-close land here */
       onDragOver={(e) => {
@@ -1738,15 +2006,54 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             markerHeight="7"
             orient="auto-start-reverse"
           >
-            <path d="M0 0 L10 5 L0 10 z" fill="var(--chrome-fg-muted)" />
+            <path d="M0 0 L10 5 L0 10 z" fill={blueprint ? BLUEPRINT.ink : 'var(--chrome-fg-muted)'} />
           </marker>
+          {/* Blueprint sheet: a fine drafting grid (one line per cell) under a
+              heavier rule every five cells, both panning with the scene. */}
+          {blueprint && (
+            <>
+              <pattern
+                id="nexmap-bp-minor"
+                width={gridStep}
+                height={gridStep}
+                patternUnits="userSpaceOnUse"
+                patternTransform={`translate(${viewport.tx} ${viewport.ty})`}
+              >
+                <path
+                  d={`M${gridStep} 0H0V${gridStep}`}
+                  fill="none"
+                  stroke={BLUEPRINT.gridMinor}
+                  strokeWidth={1}
+                />
+              </pattern>
+              <pattern
+                id="nexmap-bp-major"
+                width={gridStep * 5}
+                height={gridStep * 5}
+                patternUnits="userSpaceOnUse"
+                patternTransform={`translate(${viewport.tx} ${viewport.ty})`}
+              >
+                <path
+                  d={`M${gridStep * 5} 0H0V${gridStep * 5}`}
+                  fill="none"
+                  stroke={BLUEPRINT.gridMajor}
+                  strokeWidth={1}
+                />
+              </pattern>
+            </>
+          )}
           {/* ISO stage: a soft floor vignette so the iso view reads as a lit scene. */}
           <radialGradient id="nexmap-iso-stage" cx="50%" cy="40%" r="80%">
             <stop offset="0%" stopColor="#8aa0c8" stopOpacity={0} />
             <stop offset="100%" stopColor="#1e293b" stopOpacity={0.17} />
           </radialGradient>
         </defs>
-        {projection !== 'iso' ? (
+        {blueprint ? (
+          <>
+            <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-bp-minor)" />
+            <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-bp-major)" />
+          </>
+        ) : projection !== 'iso' ? (
           <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-grid)" />
         ) : (
           <rect x={0} y={0} width="100%" height="100%" fill="url(#nexmap-iso-stage)" />
@@ -1797,7 +2104,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           {/* Relink handles for the selected connector(s) — scale-dependent, so
               they live here (a live overlay) rather than inside the memoized
               LinkLayer, which must stay viewport-invariant. */}
-          {!readOnly &&
+          {!editLocked &&
             links
               .filter((l) => selection.has(l.id))
               .map((l) => {
@@ -1843,7 +2150,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
 
           {/* Reroute handles for the single selected connector. */}
           {(() => {
-            if (readOnly || selection.size !== 1) return null;
+            if (editLocked || selection.size !== 1) return null;
             const id = [...selection][0]!;
             const link = store().getLink(id);
             if (!link) return null;
@@ -1885,7 +2192,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
 
           {/* Resize handles for the single selected canvas object. */}
           {(() => {
-            if (readOnly || selection.size !== 1) return null;
+            if (editLocked || selection.size !== 1) return null;
             const id = [...selection][0]!;
             const o = store().getObject(id);
             if (!o || o.locked) return null;
@@ -1916,7 +2223,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           {/* Leader anchor handle for a single selected callout (flat only): drag
               onto a device to attach a leader. The toolbar Attach/Detach buttons
               are the discoverable equivalent. */}
-          {!readOnly &&
+          {!editLocked &&
             projection !== 'iso' &&
             (() => {
               if (selection.size !== 1) return null;
@@ -1948,7 +2255,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                     r={r}
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      (e.target as Element).setPointerCapture(e.pointerId);
+                      capturePointer(e.currentTarget, e.pointerId);
                       anchorDragRef.current = id;
                       setAnchorDrag({ id, x: hx, y: hy });
                     }}
@@ -1960,22 +2267,33 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                     }}
                     onPointerUp={(e) => {
                       if (anchorDragRef.current !== id) return;
-                      (e.target as Element).releasePointerCapture(e.pointerId);
-                      anchorDragRef.current = null;
+                      // End the drag FIRST: releasing fires lostpointercapture,
+                      // which must find nothing left to cancel.
+                      endAnchorDrag();
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {
+                        /* not captured here — fine */
+                      }
                       const { sx, sy } = localPoint(e);
                       const f = toFlat(sx, sy);
                       const hit = store()
                         .hitTest(f.x, f.y)
                         .find((h) => h !== id && (store().getDevice(h) || store().getObject(h)));
                       if (hit) attachCalloutTo(id, hit);
-                      setAnchorDrag(null);
                     }}
+                    // Interrupted (OS gesture, Cmd+Tab, element churn): drop the
+                    // leader without attaching. After a normal up these are no-ops.
+                    onPointerCancel={endAnchorDrag}
+                    onLostPointerCapture={endAnchorDrag}
                   />
                 </g>
               );
             })()}
 
-          {/* Rubber-band while connecting. */}
+          {/* Rubber-band while connecting: a glowing, gently-bowed cable with
+              marching packets and a pulsing reticle at the cursor. Snaps onto a
+              valid target (linkTarget) so release feels magnetic. */}
           {linkSource &&
             linkCursor &&
             (() => {
@@ -2014,6 +2332,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               targetId={linkTarget}
               sourceId={pendingSource}
               errorIds={errorIds}
+              ruleIds={ruleIds}
+              holdCounts={holdCounts}
+              holdsEnforced={holdsEnforced}
+              flowFailed={flowFailedSet ?? undefined}
+              blueprint={blueprint}
               onPointerDown={onDevicePointerDown}
               onActivate={onActivateNode}
               onLabelDoubleClick={onLabelDoubleClick}
@@ -2042,6 +2365,18 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                 />
               );
             })()}
+
+          {/* Flow lens: click-to-fail blast radius. Reads the full graph, renders on
+              top of the (dimmed) scene, and projects for free inside this group. */}
+          {flowActive && (
+            <FlowSceneOverlay
+              devices={flowDevices}
+              links={flowLinks}
+              failed={flowFailed}
+              scale={viewport.scale}
+              onDevicePointerDown={onDevicePointerDown}
+            />
+          )}
 
           {/* Callout leaders render in BOTH projections: they're scene-space lines,
               so the enclosing ISO_MATRIX group projects them for free in iso (W5). */}
@@ -2083,7 +2418,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           )}
 
           {/* Directional connect ports on the hovered device (flat mode; iso has its own). */}
-          {!readOnly &&
+          {!editLocked &&
             projection !== 'iso' &&
             mode === 'select' &&
             handleDevice &&
@@ -2115,6 +2450,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               targetId={linkTarget}
               sourceId={pendingSource}
               errorIds={errorIds}
+              ruleIds={ruleIds}
+              holdCounts={holdCounts}
+              holdsEnforced={holdsEnforced}
+              flowFailed={flowFailedSet ?? undefined}
               onPointerDown={onDevicePointerDown}
               onActivate={onActivateNode}
               onLabelDoubleClick={onLabelDoubleClick}
@@ -2132,7 +2471,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                 />
               ) : null,
             )}
-            {!readOnly &&
+            {!editLocked &&
               mode === 'select' &&
               handleDevice &&
               !anyLinkSelected &&
@@ -2158,18 +2497,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             height={marquee.h}
           />
         )}
-        {lassoPts && lassoPts.length > 1 && (
-          <polygon
-            className={styles.marquee}
-            points={lassoPts.map((p) => `${p.x},${p.y}`).join(' ')}
-          />
+        {lassoLen > 1 && lassoRef.current && (
+          <polygon className={styles.marquee} points={lassoRef.current.str} />
         )}
       </svg>
 
       {/* Floating selection toolbar (M3): the PRIMARY quick-action path.
           Hidden while a gesture is active — contextual chrome that follows a
           drag is noise at the exact moment the user needs the canvas. */}
-      {!readOnly &&
+      {!editLocked &&
         selection.size > 0 &&
         machine.current.phase !== 'active' &&
         machine.current.phase !== 'pinch' &&
@@ -2187,9 +2523,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               bbox={{ x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y }}
               vw={size.w}
               vh={size.h}
+              hubEligible={hubEligible}
               cardAbove={selection.size === 1 && !!store().getDevice(first)}
               selCount={selection.size}
               movableCount={movableSelCount}
+              deviceCount={deviceSelCount}
               canUngroup={[...selection].some((id) => store().groupMembers(id).length > 1)}
               calloutId={calloutId}
               anchoring={!!calloutId && anchorPickId === calloutId}
@@ -2204,7 +2542,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       {!readOnly && (
         <CanvasToolbar
           mode={mode}
-          onMode={(m) => store().setMode(m)}
+          onMode={(m) => {
+            // Picking a tool is asking to edit: that leaves the stress-test first.
+            if (store().flowMode) store().setFlowMode(false);
+            store().setMode(m);
+          }}
           canUndo={canUndo}
           canRedo={canRedo}
           onUndo={() => {
@@ -2220,7 +2562,24 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           onToggleProjection={() =>
             store().setProjection(projection === 'iso' ? 'flat' : 'iso')
           }
-          onAutoLayout={() => store().autoLayout()}
+          onToggleBlueprint={() =>
+            store().setProjection(projection === 'blueprint' ? 'flat' : 'blueprint')
+          }
+          onAutoLayout={() => {
+            if (!store().flowMode) store().autoLayout(); // Flow never rearranges the diagram
+          }}
+          flowMode={flowMode}
+          onToggleFlow={() => store().setFlowMode(!flowMode)}
+        />
+      )}
+
+      {flowActive && (
+        <FlowHud
+          devices={flowDevices}
+          links={flowLinks}
+          failed={flowFailed}
+          onExit={() => store().setFlowMode(false)}
+          onReset={() => store().clearFlowFailed()}
         />
       )}
 
@@ -2257,7 +2616,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
 
       {/* Quick-create picker (M4b/M4c): create — and connect, when opened by
           a link drop — in one motion. */}
-      {!readOnly && quickCreate && (
+      {!editLocked && quickCreate && (
         <QuickCreateMenu
           left={quickCreate.sx}
           top={quickCreate.sy}
@@ -2284,7 +2643,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
 
       <MiniMap
         viewRect={
-          projection === 'flat' && size.w > 0
+          projection !== 'iso' && size.w > 0
             ? {
                 x: -viewport.tx / viewport.scale,
                 y: -viewport.ty / viewport.scale,
@@ -2312,7 +2671,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         </div>
       )}
 
-      {editingTextId &&
+      {!editLocked &&
+        editingTextId &&
         (() => {
           const o = store().getObject(editingTextId);
           if (!o || o.kind !== 'text') return null;
@@ -2350,7 +2710,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           );
         })()}
 
-      {editingDeviceId &&
+      {!editLocked &&
+        editingDeviceId &&
         (() => {
           const d = store().getDevice(editingDeviceId);
           if (!d) return null;
@@ -2383,7 +2744,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           );
         })()}
 
-      {menu && (
+      {!editLocked && menu && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
@@ -2436,6 +2797,8 @@ function FlatSelectionToolbar({
   cardAbove,
   selCount,
   movableCount,
+  deviceCount,
+  hubEligible,
   canUngroup,
   calloutId,
   anchoring,
@@ -2448,6 +2811,8 @@ function FlatSelectionToolbar({
   cardAbove: boolean;
   selCount: number;
   movableCount: number;
+  deviceCount: number;
+  hubEligible: boolean;
   canUngroup: boolean;
   calloutId: string | null;
   anchoring: boolean;
@@ -2506,6 +2871,18 @@ function FlatSelectionToolbar({
           <ToolbarSep />
           {icon('Group', 'group', () => store().groupSelection(), selCount < 2)}
           {icon('Ungroup', 'ungroup', () => store().ungroupSelection(), !canUngroup)}
+          {icon(
+            'Weave into a fabric (auto-connect)',
+            'fabric',
+            () => store().weaveFabric(),
+            deviceCount < 2,
+          )}
+          {icon(
+            'Wire to hub (star) — select spokes + one switch/router',
+            'hub',
+            () => store().wireToHub(),
+            !hubEligible,
+          )}
         </>
       )}
       <ToolbarSep />
@@ -2520,6 +2897,14 @@ function FlatSelectionToolbar({
   );
 }
 
+/** Deterministic per-link phase offset (ms) for the signal-flow animation, so a
+ *  field of links shimmers out of lockstep instead of pulsing as one block. */
+function flowPhase(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) & 0x3ff;
+  return -(h % 1150); // negative delay → already mid-cycle on first paint
+}
+
 /**
  * Every visible device. Memoized as a whole on top of the per-node memo: with hundreds of
  * devices, merely creating and comparing N elements per frame is what made panning heavy.
@@ -2532,6 +2917,11 @@ const DeviceLayer = memo(function DeviceLayer({
   targetId,
   sourceId,
   errorIds,
+  ruleIds,
+  holdCounts,
+  holdsEnforced,
+  flowFailed,
+  blueprint = false,
   ...handlers
 }: {
   devices: Device[];
@@ -2541,6 +2931,12 @@ const DeviceLayer = memo(function DeviceLayer({
   targetId: string | null;
   sourceId: string | null;
   errorIds: ReadonlySet<string>;
+  ruleIds: ReadonlySet<string>;
+  holdCounts: ReadonlyMap<string, number>;
+  holdsEnforced: ReadonlySet<string>;
+  /** Set only in Flow: the pulled devices. */
+  flowFailed?: ReadonlySet<string>;
+  blueprint?: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onActivate: (id: string) => void;
   onLabelDoubleClick: (e: React.MouseEvent, id: string) => void;
@@ -2557,12 +2953,16 @@ const DeviceLayer = memo(function DeviceLayer({
           dimmed: selection.size > 0 && !selection.has(dev.id),
           validTarget: targetId === dev.id || sourceId === dev.id,
           hasIssue: errorIds.has(dev.id),
+          breaksRule: ruleIds.has(dev.id),
+          holdsUp: holdCounts.get(dev.id),
+          holdsEnforced: holdsEnforced.has(dev.id),
+          flowFailed: flowFailed?.has(dev.id),
           ...handlers,
         };
         return iso ? (
           <IsoDeviceNode key={dev.id} {...node} gridSize={GRID_SIZE} tile={ISO_TILE} />
         ) : (
-          <DeviceNode key={dev.id} {...node} />
+          <DeviceNode key={dev.id} {...node} blueprint={blueprint} />
         );
       })}
     </>
@@ -2626,7 +3026,7 @@ const LinkLayer = memo(function LinkLayer({
   getDevice: (id: string) => Device | undefined;
   selection: ReadonlySet<string>;
   health: StrokeHealth | null;
-  projection: 'flat' | 'iso';
+  projection: Projection;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
 }) {
   if (import.meta.env.MODE === 'test') {
@@ -2683,8 +3083,20 @@ const LinkLayer = memo(function LinkLayer({
               markerEnd={arrow === 'end' || arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
               markerStart={arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
             />
-            {/* Traffic, only along what's selected: it says "this is what connects here". */}
-            {(sel || incident) && <path className={styles.linkFlow} d={d} />}
+            {/* Signal flow: bright packets marching source→target over the cable.
+                A second channel that makes a static topology read as live traffic
+                (frozen to a dotted accent under reduced-motion by the global kill
+                switch). Per-link phase offset keeps the field from pulsing in
+                lockstep. */}
+            <path
+              className={`${styles.linkFlow} ${sel ? styles.selected : ''}`}
+              d={d}
+              style={{
+                stroke: signalColor(stroke, sel),
+                strokeWidth: Math.min(Math.max((sel ? stroke.width + 1 : stroke.width) + 0.5, 2), 3.4),
+                animationDelay: `${flowPhase(l.id)}ms`,
+              }}
+            />
             {lblAt && (
               <text
                 className={styles.linkLabel}

@@ -13,7 +13,7 @@ const ALL: Record<DeviceType, true> = {
   isp: true, cloud: true, vm: true, container: true, rack: true, 'patch-panel': true, ups: true,
   camera: true, vpc: true, 'cloud-subnet': true, 'internet-gateway': true, 'nat-gateway': true,
   'route-table': true, 'security-group': true, 'vpn-gateway': true, k8s: true, 'managed-db': true,
-  'object-storage': true, generic: true,
+  'object-storage': true, laptop: true, 'ip-phone': true, mobile: true, modem: true, nas: true, generic: true,
 };
 const TYPES = Object.keys(ALL) as DeviceType[];
 

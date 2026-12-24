@@ -15,6 +15,7 @@ export function DeviceSprite({
 }) {
   return (
     <image
+      data-sprite={type}
       className={className}
       href={spriteUrl(type, view)}
       x={at.x}
