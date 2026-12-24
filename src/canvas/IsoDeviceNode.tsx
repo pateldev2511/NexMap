@@ -2,18 +2,21 @@ import { memo } from 'react';
 import type { Device } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { defaultDeviceName } from '@/model/schema';
-import { deviceVisual, LOD_GLYPH_ONLY, LOD_LABEL_HIDE } from './deviceVisuals';
-import { IsoIcon } from './IsoIcon';
+import { deviceVisual, LODS, type NodeLod } from './deviceVisuals';
+import { DeviceSprite } from './DeviceSprite';
+import { placeDevice } from './sprites';
 import { isoProjectPx, type IsoTile } from './iso';
 import { NodeInfoCard } from './NodeInfoCard';
-import { clampIconScale, DEFAULT_LABEL_HEIGHT } from './nodeCard';
+import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
 import { HoldsBadge, RuleBadge } from './RuleBadge';
 import styles from './Canvas.module.css';
 
 interface IsoDeviceNodeProps {
   device: Device;
   selected: boolean;
-  scale: number;
+  /** Demoted because something else is selected (focus dimming). */
+  dimmed?: boolean;
+  lod: NodeLod;
   gridSize: number;
   tile: IsoTile;
   validTarget?: boolean;
@@ -42,7 +45,8 @@ interface IsoDeviceNodeProps {
 function IsoDeviceNodeImpl({
   device,
   selected,
-  scale,
+  dimmed,
+  lod,
   gridSize,
   tile,
   validTarget,
@@ -62,8 +66,7 @@ function IsoDeviceNodeImpl({
   }${device.locked ? ', locked' : ''}${breaksRule ? ', breaks a declared rule' : ''}${
     holdsUp > 0 ? (holdsEnforced ? ', holds up an enforced rule' : ', holds up a declared rule') : ''
   }`;
-  const showLabel = scale >= LOD_LABEL_HIDE;
-  const detailed = scale >= LOD_GLYPH_ONLY;
+  const { label: showLabel, art: detailed } = LODS[lod];
   const { x, y, width, height } = device;
 
   const p = (px: number, py: number) => isoProjectPx(px, py, gridSize, tile);
@@ -76,15 +79,14 @@ function IsoDeviceNodeImpl({
   const top = `${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`;
 
   const accent = visual.accent;
-  const iconSize =
-    Math.max(24, Math.min(width * 0.55, height * 0.76)) * clampIconScale(device.iconScale);
-  const iconCy = c.y - 2;
+  const art = placeDevice(device, 'iso', c.x, c.y);
+  const { x: ax, y: ay, w: aw, h: ah } = art.box;
 
   return (
     <g
       className={`${styles.isoNode} ${selected ? styles.selected : ''} ${
         validTarget ? styles.validTarget : ''
-      }`}
+      } ${dimmed ? styles.dimmed : ''}`}
       onPointerDown={(e) => onPointerDown(e, device.id)}
       tabIndex={0}
       role="button"
@@ -99,6 +101,7 @@ function IsoDeviceNodeImpl({
       data-id={device.id}
     >
       <polygon className={styles.isoHitArea} points={top} />
+      <rect className={styles.isoHitArea} x={ax} y={ay} width={aw} height={ah} rx={8} />
       {validTarget && (
         <polygon
           className={styles.isoTargetHalo}
@@ -109,21 +112,15 @@ function IsoDeviceNodeImpl({
       <ellipse
         className={styles.deviceIconHalo}
         cx={c.x}
-        cy={iconCy + iconSize * 0.14}
-        rx={iconSize * 0.68}
-        ry={iconSize * 0.52}
+        cy={c.y}
+        rx={aw * 0.62}
+        ry={aw * 0.31}
       />
       {detailed && (
-        <IsoIcon
-          type={device.type}
-          accent={accent}
-          cx={c.x}
-          cy={iconCy}
-          size={iconSize}
-        />
+        <DeviceSprite className={styles.sprite} type={device.type} view="iso" at={art} />
       )}
       {!detailed && (
-        <text className={styles.glyph} x={c.x} y={iconCy} fill={accent}>
+        <text className={styles.glyph} x={c.x} y={c.y} fill={accent}>
           {visual.glyph}
         </text>
       )}
@@ -132,7 +129,7 @@ function IsoDeviceNodeImpl({
           name={device.name}
           descriptionHtml={device.descriptionHtml}
           cx={c.x}
-          anchorY={iconCy - iconSize / 2}
+          anchorY={ay}
           labelHeight={device.labelHeight ?? DEFAULT_LABEL_HEIGHT}
           selected={selected}
           onDoubleClickName={(e) => onLabelDoubleClick?.(e, device.id)}
@@ -143,14 +140,14 @@ function IsoDeviceNodeImpl({
           name="lock"
           className={styles.lockMark}
           size={13}
-          x={c.x + iconSize * 0.33}
-          y={iconCy + iconSize * 0.2}
+          x={ax + aw - 7}
+          y={ay + ah - 7}
         />
       )}
       {hasIssue && detailed && (
         <g
           className={styles.issueBadge}
-          transform={`translate(${c.x + iconSize * 0.46} ${iconCy - iconSize * 0.45})`}
+          transform={`translate(${ax + aw} ${ay})`}
         >
           <circle r={7} />
           <path d="M0 -3.8v4.3" />
@@ -158,10 +155,10 @@ function IsoDeviceNodeImpl({
         </g>
       )}
       {breaksRule && detailed && (
-        <RuleBadge x={c.x - iconSize * 0.46} y={iconCy - iconSize * 0.45} />
+        <RuleBadge x={ax} y={ay} />
       )}
       {holdsUp > 0 && detailed && (
-        <HoldsBadge x={c.x - iconSize * 0.46} y={iconCy + iconSize * 0.3} count={holdsUp} enforced={holdsEnforced} />
+        <HoldsBadge x={ax} y={ay + ah - 6} count={holdsUp} enforced={holdsEnforced} />
       )}
     </g>
   );

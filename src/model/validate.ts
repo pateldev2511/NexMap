@@ -16,8 +16,24 @@ import {
   parseIpv4,
   stripPrefix,
 } from '@/lib/ipcidr';
+import { couplingProblems } from './coupling';
+import {
+  PORTS_PER_PANEL_ROW,
+  patchPanelOverCapacity,
+  patchPanelRows,
+} from './panelDensity';
+import { cycleIds, duplicateSiblingTokens, oddNesting, orphanRefs } from './location';
 import { intToIpv4, usableHostRange } from '@/lib/ipam';
-import type { Device, Link, Rack, RackCable, Subnet, ValidationIssue, Vlan } from './types';
+import type {
+  Device,
+  Link,
+  Location,
+  Rack,
+  RackCable,
+  Subnet,
+  ValidationIssue,
+  Vlan,
+} from './types';
 import { expectsLogicalLinks } from './topologyRole';
 import { depthProblems, slotOf, slotsCollide } from '@/rack/rackModel';
 
@@ -38,8 +54,191 @@ export interface ValidationInput {
   vlans?: Vlan[];
   subnets?: Subnet[];
   racks?: Rack[];
+  locations?: Location[];
   /** Physical patch cables: tells "cabled in the rack, not drawn" from "not connected". */
   rackCables?: RackCable[];
+}
+
+/**
+ * Rule: a patch panel carrying more keystones than its height can physically hold —
+ * 48 ports in 1U needs ~744mm across a ~450mm panel. Reported, never auto-corrected:
+ * existing projects contain exactly this, and resizing someone's rack gear without
+ * being asked would move everything mounted below it.
+ */
+function checkPatchPanelCapacity(devices: Device[]): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  for (const d of devices) {
+    if (d.type !== 'patch-panel') continue;
+    const ports = d.interfaces?.length ?? 0;
+    const span = d.ruSpan ?? 1;
+    if (!patchPanelOverCapacity(ports, span)) continue;
+    issues.push({
+      id: issueId(),
+      severity: 'warn',
+      code: 'patch-panel-over-capacity',
+      message: `${d.name} has ${ports} ports in ${span}U. A 19" panel fits ${PORTS_PER_PANEL_ROW} keystones per row, so this needs ${patchPanelRows(ports)}U — give it more height or split it.`,
+      objectIds: [d.id],
+    });
+  }
+  return issues;
+}
+
+/**
+ * Rule (E1–E4): patch-panel pass-throughs must be symmetric. A `throughTo` that
+ * points at itself, at nothing, at another device, or at a port that does not point
+ * back is an ERROR — the pairing is claimed but not real, so a trace stops there
+ * rather than crossing a coupling that only half exists.
+ *
+ * Not auto-repaired: choosing which half of a broken pair to believe would silently
+ * rewire the user's documentation.
+ *
+ * NOTE: physical cable LOOPS are deliberately not checked here — `rackHealth.ts`
+ * already reports `rack-loop` (with the STP explanation) and a second issue for the
+ * same cabling would be duplicate noise. The trace engine still reports
+ * `end: 'loop'` so a walk can never spin.
+ */
+function checkPortCoupling(devices: Device[]): ValidationIssue[] {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const nameOf = (deviceId: string, ifaceId: string) => {
+    const d = byId.get(deviceId);
+    const i = d?.interfaces?.find((x) => x.id === ifaceId);
+    return `${d?.name ?? deviceId} ${i?.name ?? ifaceId}`.trim();
+  };
+
+  return couplingProblems(devices).map((p) => {
+    const port = nameOf(p.deviceId, p.ifaceId);
+    const detail =
+      p.kind === 'self'
+        ? `${port} is wired through to itself.`
+        : p.kind === 'missing'
+          ? `${port} is wired through to a port that no longer exists.`
+          : p.kind === 'cross-device'
+            ? `${port} is wired through to a port on another device; a pass-through pair must be on the same panel.`
+            : `${port} claims a pass-through that is not wired back, so the pair is one-sided.`;
+    return {
+      id: issueId(),
+      severity: 'error' as const,
+      code: `port-coupling-${p.kind}`,
+      message: detail,
+      objectIds: [p.deviceId],
+    };
+  });
+}
+
+/**
+ * Rule (E12): a `parentId` cycle is an ERROR. It is never auto-broken — picking a
+ * link to sever would silently move part of the user's tree somewhere they never
+ * asked for. Traversal degrades safely meanwhile (see model/location.ts).
+ */
+function checkLocationCycles(locations: Location[]): ValidationIssue[] {
+  const onCycle = cycleIds(locations);
+  if (onCycle.size === 0) return [];
+  const names = locations
+    .filter((l) => onCycle.has(l.id))
+    .map((l) => l.name)
+    .join(', ');
+  return [
+    {
+      id: issueId(),
+      severity: 'error',
+      code: 'location-cycle',
+      message: `Location hierarchy contains a loop (${names}). Re-parent one of them to break it.`,
+      objectIds: [...onCycle],
+    },
+  ];
+}
+
+/**
+ * Rule (E13): a `parentId` pointing at a location that no longer exists. Warn, and
+ * the navigator shows the node as a root so its subtree can't hide.
+ */
+function checkLocationOrphans(locations: Location[]): ValidationIssue[] {
+  return orphanRefs(locations).map((l) => ({
+    id: issueId(),
+    severity: 'warn' as const,
+    code: 'location-orphan-ref',
+    message: `${l.name} points at a parent location that no longer exists; showing it at the top level.`,
+    objectIds: [l.id],
+  }));
+}
+
+/**
+ * Rule (E15): two siblings sharing a path token make the fully-qualified path
+ * ambiguous — two different racks could address to the same string. Warn only:
+ * duplicate names are legal, just unhelpful.
+ */
+function checkLocationDuplicateCodes(locations: Location[]): ValidationIssue[] {
+  return duplicateSiblingTokens(locations).map((d) => ({
+    id: issueId(),
+    severity: 'warn' as const,
+    code: 'location-duplicate-sibling-code',
+    message: `More than one location here resolves to "${d.token}", so qualified paths are ambiguous.`,
+    objectIds: d.ids,
+  }));
+}
+
+/**
+ * Rule (E16): odd containment order, e.g. a floor inside a room. WARN ONLY and
+ * deliberately so — real estate is messy and blocking it would fight the user.
+ */
+function checkLocationNesting(locations: Location[]): ValidationIssue[] {
+  const byId = new Map(locations.map((l) => [l.id, l]));
+  return oddNesting(locations).map(({ childId, parentId }) => {
+    const child = byId.get(childId)!;
+    const parent = byId.get(parentId)!;
+    return {
+      id: issueId(),
+      severity: 'info' as const,
+      code: 'location-odd-nesting',
+      message: `${child.name} (${child.kind}) sits inside ${parent.name} (${parent.kind}), which is an unusual order.`,
+      objectIds: [childId, parentId],
+    };
+  });
+}
+
+/**
+ * Rule: a rack or device pointing at a location id that does not exist. Distinct
+ * from `location-orphan-ref` (which is location→location); this one is
+ * placement→location and leaves the item effectively unplaced.
+ */
+function checkLocationRefs(
+  devices: Device[],
+  racks: Rack[],
+  locations: Location[],
+): ValidationIssue[] {
+  if (locations.length === 0) {
+    // Nothing to point at — but a stale ref left over from a deleted tree still counts.
+    const stale = [
+      ...racks.filter((r) => r.locationId != null),
+      ...devices.filter((d) => d.locationId != null),
+    ];
+    if (stale.length === 0) return [];
+  }
+  const ids = new Set(locations.map((l) => l.id));
+  const issues: ValidationIssue[] = [];
+  for (const r of racks) {
+    if (r.locationId != null && !ids.has(r.locationId)) {
+      issues.push({
+        id: issueId(),
+        severity: 'warn',
+        code: 'location-missing-ref',
+        message: `Rack ${r.name} references a location that no longer exists.`,
+        objectIds: [r.id],
+      });
+    }
+  }
+  for (const d of devices) {
+    if (d.locationId != null && !ids.has(d.locationId)) {
+      issues.push({
+        id: issueId(),
+        severity: 'warn',
+        code: 'location-missing-ref',
+        message: `${d.name} references a location that no longer exists.`,
+        objectIds: [d.id],
+      });
+    }
+  }
+  return issues;
 }
 
 /** Rule: a device must have a non-empty name. */
@@ -637,9 +836,17 @@ export function validate({
   vlans = [],
   subnets = [],
   racks = [],
+  locations = [],
   rackCables = [],
 }: ValidationInput): ValidationIssue[] {
   return [
+    ...checkLocationCycles(locations),
+    ...checkLocationOrphans(locations),
+    ...checkLocationDuplicateCodes(locations),
+    ...checkLocationNesting(locations),
+    ...checkLocationRefs(devices, racks, locations),
+    ...checkPortCoupling(devices),
+    ...checkPatchPanelCapacity(devices),
     ...checkDuplicateIps(devices),
     ...checkInvalidIpCidr(devices),
     ...checkMissingEndpoints(devices, links),

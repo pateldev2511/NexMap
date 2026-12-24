@@ -48,6 +48,13 @@ const PAGE_PX = 100;
 export const ZOOM_DELTA_CAP = 120;
 /** Zoom factor per normalized px; pow(1.0015, 120) ≈ 1.197. */
 export const ZOOM_PER_PX = 1.0015;
+/**
+ * Pinch (and ctrl+wheel) zooms ~7× faster per px than a plain wheel would. A trackpad pinch
+ * arrives as a stream of tiny deltas (1–10 px), so at the wheel rate doubling the size took
+ * four or five pinches. Capped per event at one mouse notch, so ctrl+wheel feels unchanged.
+ */
+export const PINCH_ZOOM_PER_PX = 1.01;
+const ZOOM_STEP_CAP = Math.pow(ZOOM_PER_PX, ZOOM_DELTA_CAP);
 
 function toPx(delta: number, deltaMode: number): number {
   if (deltaMode === 1) return delta * LINE_PX;
@@ -89,7 +96,10 @@ export type WheelIntent =
  *   plain wheel       → the wheelAction pref decides ('pan' is the default)
  */
 export function resolveWheel(n: NormalizedWheel, pref: WheelAction): WheelIntent {
-  if (n.ctrl) return { kind: 'zoom', factor: Math.pow(ZOOM_PER_PX, -n.zoomDelta) };
+  if (n.ctrl) {
+    const factor = Math.pow(PINCH_ZOOM_PER_PX, -n.zoomDelta);
+    return { kind: 'zoom', factor: Math.max(1 / ZOOM_STEP_CAP, Math.min(ZOOM_STEP_CAP, factor)) };
+  }
   if (n.shift) {
     // Browsers with native shift-wheel support already swap into deltaX.
     const dx = n.dx !== 0 ? n.dx : n.dy;

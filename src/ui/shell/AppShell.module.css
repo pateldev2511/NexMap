@@ -169,6 +169,9 @@
    so each button keeps its short accessible name ("New", "Save") instead of
    falling back to its tooltip ("New project (Alt+N)"). Out of flow, so the flex
    gap ignores them. */
+.topbarActions[data-compact='true'] > .topbarBtn:not(select) {
+  padding-inline: 8px;
+}
 .topbarActions[data-compact='true'] > .topbarBtn span {
   position: absolute;
   width: 1px;
@@ -186,6 +189,7 @@
   /* Never shrink below content — shrinking made labels overlap and click targets
      collide. Buttons keep their size; labels collapse to icons when space is tight. */
   flex: 0 0 auto;
+  position: relative;
   background: transparent;
   border: 1px solid transparent;
   color: var(--chrome-fg);

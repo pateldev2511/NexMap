@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEVICE_TYPES, createDevice } from '@/model/schema';
-import { buildSvg } from '@/io/export/buildSvg';
+import { DEVICE_TYPES } from '@/model/schema';
 import { artBounds, artElements, pathBounds, type ArtBox } from './iconBounds';
 import { deviceIcon } from './deviceVisuals';
-import { deviceFlatArt, FLAT_ART_DEFS } from './deviceFlatArt';
 import { BLUEPRINT, deviceBlueprintArt } from './blueprintArt';
 import {
-  FLAT_DETAIL_STROKE,
   ICON_CORNER,
   ICON_LIVE,
   ICON_LIVE_SLACK,
@@ -18,7 +15,6 @@ import {
 
 const SKINS = {
   line: (t: (typeof DEVICE_TYPES)[number]) => artBounds(deviceIcon(t), ICON_STROKE.line),
-  flat: (t: (typeof DEVICE_TYPES)[number]) => artBounds(deviceFlatArt(t)),
   blueprint: (t: (typeof DEVICE_TYPES)[number]) =>
     artBounds(deviceBlueprintArt(t), ICON_STROKE.blueprint),
 };
@@ -72,7 +68,7 @@ describe('icon-system spec', () => {
     });
   }
 
-  for (const skin of ['flat', 'line'] as const) {
+  for (const skin of ['line'] as const) {
     it(`${skin}: every icon traces its type's silhouette`, () => {
       const tol = SILHOUETTE_TOLERANCE[skin];
       const out: string[] = [];
@@ -127,19 +123,6 @@ describe('icon-system spec', () => {
       }
     }
   });
-
-  it('flat detail lines stay within the detail pen range', () => {
-    const out: string[] = [];
-    for (const t of DEVICE_TYPES) {
-      for (const e of artElements(deviceFlatArt(t))) {
-        const sw = e.attrs['stroke-width'];
-        if (sw === undefined) continue;
-        const w = Number.parseFloat(sw);
-        if (w < FLAT_DETAIL_STROKE.min || w > FLAT_DETAIL_STROKE.max) out.push(`${t} ${w}`);
-      }
-    }
-    expect(out).toEqual([]);
-  });
 });
 
 describe('blueprint skin', () => {
@@ -157,31 +140,5 @@ describe('blueprint skin', () => {
   it('marks the silhouette box with corner registration ticks', () => {
     // UPS box starts at (5, 3); the 0.5 pen sits half inside it.
     expect(deviceBlueprintArt('ups')).toContain('M5.25 4.85V3.25H6.85');
-  });
-});
-
-describe('flat art — shared gradient defs', () => {
-  const ids = (markup: string) => new Set([...markup.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
-  const refs = (markup: string) => new Set([...markup.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]!));
-
-  it('every gradient an icon paints with is defined in FLAT_ART_DEFS, exactly once', () => {
-    const defined = [...FLAT_ART_DEFS.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!);
-    expect(new Set(defined).size).toBe(defined.length); // no duplicate ids
-    const missing = DEVICE_TYPES.flatMap((t) => [...refs(deviceFlatArt(t))].filter((r) => !defined.includes(r)));
-    expect(missing).toEqual([]);
-  });
-
-  it('icon markup carries no defs of its own (they are shared per document)', () => {
-    for (const t of DEVICE_TYPES) expect(deviceFlatArt(t)).not.toContain('<defs');
-  });
-
-  it('an export defines just the gradients of the types it draws', () => {
-    const a = createDevice('router', 0, 0, 'L');
-    const b = createDevice('ups', 200, 0, 'L');
-    const svg = buildSvg([a, b], [], { background: '#fff', includeLabels: false });
-    const got = ids(svg);
-    for (const r of refs(deviceFlatArt('router'))) expect(got.has(r)).toBe(true);
-    for (const r of refs(deviceFlatArt('ups'))) expect(got.has(r)).toBe(true);
-    expect([...got].some((id) => id.startsWith('nxa-switch-'))).toBe(false);
   });
 });

@@ -68,12 +68,12 @@ export function CanvasToolbar({
         className={`${styles.tool} ${iso ? styles.active : ''}`}
         data-demote={iso ? undefined : 'chrome-item'}
         onClick={onToggleProjection}
-        title={iso ? 'Switch to flat view' : 'Switch to isometric view'}
+        title={iso ? 'Back to 2D' : 'See it in 3D'}
         aria-pressed={iso}
         aria-label="Toggle isometric view"
       >
         <NexIcon name="iso" className={styles.toolIcon} />
-        <span className={styles.key}>{iso ? 'ISO' : '2D'}</span>
+        <span className={styles.key}>3D</span>
       </button>
       {/* Icon-only: the toolbar already spans most of a 1280px canvas with both
           panels open, so the third view style mustn't widen it by a full tool. */}

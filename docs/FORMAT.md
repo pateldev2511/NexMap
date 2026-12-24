@@ -6,7 +6,7 @@ references, no binary blobs except inline data URIs, and nothing that requires a
 server to interpret. You own these files; NexMap only ever reads and writes them
 locally.
 
-> Status: pre-1.0. The current shape is **schema v7** (`SCHEMA_VERSION` in
+> Status: pre-1.0. The current shape is **schema v8** (`SCHEMA_VERSION` in
 > [`src/model/schema.ts`](../src/model/schema.ts)). The format may still evolve,
 > but the compatibility rules in this document are stable and enforced by tests
 > (`src/model/migrate.ts`, `src/model/migrate.test.ts`, and
@@ -16,7 +16,7 @@ locally.
 
 ```jsonc
 {
-  "schemaVersion": 7,            // integer; gates migration and the too-new guard
+  "schemaVersion": 8,            // integer; gates migration and the too-new guard
   "appVersion": "0.6.2",         // the NexMap release that created the file; informational
   "project":  { "id", "name", "createdAt", "updatedAt", "description", "units" },
   "layers":   [ { "id", "name", "visible", "locked", "order" } ],
@@ -28,6 +28,7 @@ locally.
   "racks":    [ Rack, ... ],
   "rackCables": [ RackCable, ... ], // physical patch cables, separate from links (v3)
   "views":    [ View, ... ],
+  "locations": [ Location, ... ], // site → building → floor → room → row tree (v8)
   "invariants":  [ "rule-id", ... ],  // built-in rules the design declares (v6)
   "customRules": [ CustomRuleSpec, ... ], // authored role-based rules (v7)
   "enforcedRules": [ "rule-id", ... ], // optional: declared rules that are enforced
@@ -51,13 +52,13 @@ The authoritative TypeScript types live in
   mounted devices' ports; the patch planner relates the two.
 - **Text objects carry ordered `blocks`** (v4), not flat `text`/`heading` fields.
 
-## A complete v7 file
+## A complete v8 file
 
 This file is loaded by a test on every run, so it stays valid:
 
 ```json
 {
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "appVersion": "0.6.2",
   "project": {
     "id": "proj-example",
@@ -115,6 +116,7 @@ This file is loaded by a test on every run, so it stays valid:
   "views": [],
   "invariants": [],
   "customRules": [],
+  "locations": [],
   "interfaces": [],
   "assets": [],
   "customFields": []
@@ -131,6 +133,7 @@ This file is loaded by a test on every run, so it stays valid:
 | v4 → v5 | per-port addresses: `Interface.ip` | additive |
 | v5 → v6 | declared rules: `invariants` | additive |
 | v6 → v7 | authored role-based rules: `customRules` | additive |
+| v7 → v8 | location hierarchy: `locations`, `Rack.locationId`, `Device.locationId`; patch-panel pass-throughs: `Interface.side`, `Interface.throughTo` | additive |
 
 Examples elsewhere in the docs or tests that show an older `schemaVersion` are
 historical; NexMap still opens them by migrating forward.

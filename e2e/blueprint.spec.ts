@@ -30,11 +30,11 @@ test('the blueprint toggle redraws the diagram as a drafting sheet, and back', a
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-skin="blueprint"]')).toBeVisible();
   await expect(page.locator('[data-canvas-surface] [data-blueprint-icon]')).toHaveCount(count);
-  await expect(page.locator('[data-canvas-surface] [data-flat-icon]')).toHaveCount(0);
+  await expect(page.locator('[data-canvas-surface] [data-sprite]')).toHaveCount(0);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-skin]')).toHaveCount(0);
-  await expect(page.locator('[data-canvas-surface] [data-flat-icon]')).toHaveCount(count);
+  await expect(page.locator('[data-canvas-surface] [data-sprite]')).toHaveCount(count);
   await expect(devices).toHaveCount(count);
 });

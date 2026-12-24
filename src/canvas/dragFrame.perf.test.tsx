@@ -62,11 +62,21 @@ function spies() {
   };
 }
 
+/** Opening a design frames all of it; these tests need most of it to stay out of view. */
+function startWithOneDevice() {
+  s().newProject(NOW);
+  s().addDeviceAt('router', 0, 0);
+}
+
 /** isLayerVisible calls made by FRAMES drag frames of one selected device. */
 function dragFrameVisCalls(offscreen: number): { vis: number; queries: number } {
-  const moving = seed(offscreen);
-  s().select([moving]);
+  startWithOneDevice();
   const view = render(<Canvas />);
+  let moving = '';
+  act(() => {
+    moving = seed(offscreen);
+    s().select([moving]);
+  });
   const sp = spies();
   act(() => s().beginDrag());
   sp.vis.mockClear();
@@ -97,14 +107,15 @@ describe('drag-frame derived work (#79)', () => {
 });
 
 describe('renders that do not change the model reuse the scene lists (#79)', () => {
-  beforeEach(() => {
-    seed(200);
-    s().setMode('lasso');
-  });
+  beforeEach(startWithOneDevice);
   afterEach(() => vi.restoreAllMocks());
 
   it('a long lasso stroke runs no cull queries and still selects what it encloses', () => {
     const { container } = render(<Canvas />);
+    act(() => {
+      seed(200);
+      s().setMode('lasso');
+    });
     const svg = container.querySelector('[data-canvas-surface] > svg') as SVGSVGElement;
     expect(svg).not.toBeNull();
     const sp = spies();

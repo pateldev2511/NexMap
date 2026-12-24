@@ -126,9 +126,12 @@ export interface PortRect extends Rect {
  */
 export const PATCH_PORT_OPTS = {
   rows: 1,
-  // Room for the silkscreen between the ear and the first keystone bank.
-  nameZone: 64,
-  rightInset: 16,
+  // A real panel has a brand margin at the left edge; 28px was too narrow for the
+  // printed label, so the name ran under ports 1-2. Widening it costs ~2px of jack
+  // pitch on a 24-port panel and buys an honest margin. Shared by the photo skin AND
+  // devicePortLayout, so drawn ports and hit markers move together.
+  nameZone: 104,
+  rightInset: 12,
   gap: 2,
   groupEvery: 6,
   groupGap: 7,
@@ -154,14 +157,20 @@ export function portLayout(
   const n = ports.length;
   if (n === 0) return [];
   const gap = opts.gap ?? 3;
-  const nameZone = opts.nameZone ?? 98; // left strip reserved for the brand label
+  // Left strip reserved for the brand label. A half-width bay gives up label before ports.
+  const nameZone = Math.min(opts.nameZone ?? 98, panel.w * 0.18);
   const rightInset = opts.rightInset ?? 10;
   const maxJack = opts.maxJack ?? 20;
   const groupEvery = opts.groupEvery ?? 0;
   const groupGap = opts.groupGap ?? 0;
 
   const areaX = panel.x + nameZone;
-  const areaW = Math.max(20, panel.w - nameZone - rightInset);
+  // The 20px floor must never exceed the panel itself: a 0U PDU strip is only 16px
+  // wide, and an unclamped floor pushed its outlets 1.5px outside the chassis.
+  const areaW = Math.max(
+    Math.min(20, Math.max(4, panel.w - 2)),
+    panel.w - nameZone - rightInset,
+  );
   const areaY = panel.y + 4;
   const areaH = Math.max(8, panel.h - 8);
 
@@ -172,7 +181,7 @@ export function portLayout(
   const totalGroupGap = numGroupGaps * groupGap;
   // Size jacks to fill the available width (capped), then constrain by row height.
   const jackW = Math.max(
-    7,
+    Math.min(7, Math.max(3, (areaW - (cols - 1) * gap - totalGroupGap) / cols)),
     Math.min(maxJack, (areaW - (cols - 1) * gap - totalGroupGap) / cols),
   );
   const jackH = Math.max(6, Math.min(jackW, (areaH - (rows - 1) * gap) / rows));

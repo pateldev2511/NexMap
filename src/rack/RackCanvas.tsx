@@ -23,8 +23,10 @@ export interface RejectInfo {
 import { slotOf } from './rackModel';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { cablePath } from './cablePath';
+import { plugPart } from './faceParts';
 import { normalizeRect, devicesInMarquee, type Box } from './marquee';
-import { portAt, portCenter, type PortTarget } from './portHit';
+import type { PortTarget } from './portHit';
+import { useCabling, type CableGrip, type CablingHost } from './useCabling';
 import {
   reduce,
   IDLE,
@@ -36,6 +38,7 @@ import {
 } from '@/input/machine';
 import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
+import { useGestureLayer } from '@/input/useGestureLayer';
 import { getWheelAction, getConnectMode } from '@/lib/prefs';
 import { consumeRackWheelHint, RACK_WHEEL_HINT_EVENT } from './wheelHint';
 import { markGestureComplete } from '@/input/quiet';
@@ -121,9 +124,12 @@ const RackFocusScene = memo(function RackFocusScene({
   selectedIds,
   selectedCableId,
   layout,
+  hiddenCableId,
   onDevDown,
-  onSelectCable,
+  onCableDown,
 }: {
+  /** The cable currently in the user's hand; the live overlay draws it instead. */
+  hiddenCableId: string | null;
   rack: Rack;
   cables: RackCable[];
   side: 'front' | 'rear';
@@ -132,7 +138,7 @@ const RackFocusScene = memo(function RackFocusScene({
   selectedCableId: string | null;
   layout: RackLayout;
   onDevDown: (e: React.PointerEvent, d: Device) => void;
-  onSelectCable: (id: string | null) => void;
+  onCableDown: (e: React.PointerEvent, id: string) => void;
 }) {
   if (import.meta.env.MODE === 'test') {
     (globalThis as { __rackSceneRenders?: number }).__rackSceneRenders =
@@ -181,10 +187,11 @@ const RackFocusScene = memo(function RackFocusScene({
       ))}
       {layout.panels.map(({ d, panel, jacks }) => {
         const isSel = d.id === selectedId || (selectedIds?.has(d.id) ?? false);
+        const anySel = selectedId != null || (selectedIds?.size ?? 0) > 0;
         return (
           <g
             key={d.id}
-            className={styles.devhit}
+            className={`${styles.devhit} ${anySel && !isSel ? styles.devDimmed : ''}`}
             onPointerDown={(e) => onDevDown(e, d)}
             role="button"
             tabIndex={0}
@@ -228,7 +235,7 @@ const RackFocusScene = memo(function RackFocusScene({
       {cables.map((c, i) => {
         const a = layout.portCenters.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`);
         const b = layout.portCenters.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`);
-        if (!a || !b) return null;
+        if (!a || !b || c.id === hiddenCableId) return null;
         const sel = c.id === selectedCableId;
         const anySel = selectedCableId != null;
         const { d: dPath, control } = cablePath(a, b, i, false);
@@ -239,28 +246,29 @@ const RackFocusScene = memo(function RackFocusScene({
             key={c.id}
             data-cable-id={c.id}
             style={{ cursor: 'pointer' }}
-            onClick={(e) => { e.stopPropagation(); onSelectCable(sel ? null : c.id); }}
+            onPointerDown={(e) => onCableDown(e, c.id)}
           >
+            <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
             {/* layered cable: soft shadow, pale jacket highlight, colored core, plug ends */}
-            <path d={dPath} fill="none" stroke="#020617" strokeWidth={w + 5} strokeLinecap="round" opacity={op * 0.24} filter="url(#rkCableShadow)" />
+            <path d={dPath} fill="none" stroke="#020617" strokeWidth={w + 5} strokeLinecap="round" opacity={op * 0.28} transform="translate(0.6 2.2)" />
             <path d={dPath} fill="none" stroke="#f8fafc" strokeWidth={w + 2.4} strokeLinecap="round" opacity={op * 0.86} />
             <path d={dPath} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" opacity={op} />
             <path d={dPath} fill="none" stroke="#ffffff" strokeWidth={0.9} strokeLinecap="round" opacity={op * 0.5} />
-            {/* light packet travelling A→B — the cable "carries signal" */}
-            <path
-              className={styles.cableFlow}
-              d={dPath}
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth={Math.min(w, 2.8)}
-              strokeLinecap="round"
-              opacity={op * 0.95}
-              style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
-            />
-            <circle cx={a.x} cy={a.y} r={sel ? 4.8 : 3.9} fill="#0f172a" opacity={op} stroke="#f8fafc" strokeWidth={1.1} />
-            <circle cx={b.x} cy={b.y} r={sel ? 4.8 : 3.9} fill="#0f172a" opacity={op} stroke="#f8fafc" strokeWidth={1.1} />
-            <circle cx={a.x} cy={a.y} r={sel ? 2.6 : 2.1} fill={c.color} opacity={op} />
-            <circle cx={b.x} cy={b.y} r={sel ? 2.6 : 2.1} fill={c.color} opacity={op} />
+            {/* light packet travelling A→B — the cable "carries signal"; only while there are few
+                enough that animating them costs nothing */}
+            {cables.length <= 24 && (
+              <path
+                className={styles.cableFlow}
+                d={dPath}
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth={Math.min(w, 2.8)}
+                strokeLinecap="round"
+                opacity={op * 0.95}
+                style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
+              />
+            )}
+            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: [a, b].map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
             {sel && c.label && (
               <text
                 x={control.x} y={control.y - 5} textAnchor="middle"
@@ -297,7 +305,7 @@ export function RackCanvas({
   onDropPreset,
   onSelect,
   onMarquee,
-  onConnectPorts,
+  cabling: host,
   onSelectCable,
   onMoveTo,
   onQuickPlace,
@@ -328,8 +336,8 @@ export function RackCanvas({
   onSelect: (id: string | null, additive?: boolean) => void;
   /** Rubber-band selection result: device ids inside the box (additive when shift/cmd held). */
   onMarquee?: (ids: string[], additive: boolean) => void;
-  /** Drag-to-cable: a cable was dragged from one port to another. */
-  onConnectPorts?: (a: { deviceId: string; ifaceId: string }, b: { deviceId: string; ifaceId: string }) => void;
+  /** Hands-on cabling; absent → jacks are inert. */
+  cabling?: CablingHost;
   onSelectCable: (id: string | null) => void;
   onMoveTo: (id: string, u: number) => void;
   /** Double-click an empty bay → place the armed or last-used preset (M4c). */
@@ -353,11 +361,6 @@ export function RackCanvas({
   const [hoverU, setHoverU] = useState<number | null>(null);
   const [dragU, setDragU] = useState<number | null>(null); // external drag-from-library
   const [marqueeBox, setMarqueeBox] = useState<Box | null>(null);
-  const [cablePt, setCablePt] = useState<{ x: number; y: number } | null>(null);
-  // Click-to-cable (M4e): first tap on a jack arms it as the source; the
-  // next tap on another jack connects — the low-dexterity path (FossFLOW's
-  // proven default), gated on the same connect-mode pref as the flat canvas.
-  const [pendingPort, setPendingPort] = useState<PortTarget | null>(null);
   // ── Input-machine adapter: ALL rack gestures (device move, marquee,
   // port-cable, pan) run on the pure machine in src/input/machine.ts. The
   // machine works in CLIENT px, so click-vs-drag is 4 CSS px at every zoom
@@ -377,7 +380,15 @@ export function RackCanvas({
   // changes. Wheel zooms toward the cursor; MIDDLE-mouse drags pan (left button is owned
   // by marquee / device-drag / port-cable, so panning must not steal it).
   const containerRef = useRef<HTMLDivElement>(null);
-  const [vp, setVp] = useState<Viewport>(IDENTITY);
+  const [vp, setVpState] = useState<Viewport>(IDENTITY);
+  const moving = useGestureLayer(svgRef);
+  const setVp = useCallback(
+    (next: Viewport | ((v: Viewport) => Viewport)) => {
+      moving();
+      setVpState(next);
+    },
+    [moving],
+  );
   const vpRef = useRef(vp);
   vpRef.current = vp;
   const rectOf = () => containerRef.current?.getBoundingClientRect();
@@ -399,7 +410,7 @@ export function RackCanvas({
   }, [rack.id, rack.ruHeight]);
   // An armed click-to-cable source doesn't survive face/rack switches — its
   // jack may no longer be visible.
-  useEffect(() => setPendingPort(null), [side, rack.id]);
+  useEffect(() => cablingRef.current.letGo(), [side, rack.id]);
   // Re-fit on container resize unless the user has taken over the viewport.
   // (Also tracks the container size for floating-toolbar placement.)
   const [csize, setCsize] = useState({ w: 800, h: 600 });
@@ -423,8 +434,8 @@ export function RackCanvas({
       cancel: () => dispatchRef.current({ type: 'escape' }),
       active: () => machine.current.phase !== 'idle',
       clearArmed: () => {
-        if (!pendingPort) return false;
-        setPendingPort(null);
+        if (!cabling.armedRef.current) return false;
+        cabling.letGo();
         return true;
       },
     };
@@ -509,6 +520,10 @@ export function RackCanvas({
       );
       return;
     }
+    if (cabling.armed) {
+      const p = clientToSvg(e.clientX, e.clientY);
+      cabling.track(cabling.armed, p.x, p.y);
+    }
     // Idle + armed preset: the placement preview follows the pointer.
     if (armed) setHoverU(yToU(e.clientY));
   };
@@ -556,6 +571,9 @@ export function RackCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rack, devices, side]);
   const { deviceRects, ports } = layout;
+  const cabling = useCabling({ ports, boxes: deviceRects, devices, cables, scaleRef: vpRef, host });
+  const cablingRef = useRef(cabling);
+  cablingRef.current = cabling;
 
   /** Map a client point to SVG user-space coordinates (uniform scale via the viewBox). */
   const clientToSvg = (clientX: number, clientY: number): { x: number; y: number } => {
@@ -579,7 +597,7 @@ export function RackCanvas({
   // ── Per-gesture effect table (the machine owns lifecycle; this owns rack
   // semantics). Gestures: 'pan' | 'move' (device) | 'cable' | 'bay'
   // (marquee / armed placement / empty-click).
-  type CableData = { source: PortTarget; devId: string; additive: boolean };
+  type CableData = { grip: CableGrip; devId: string | null; additive: boolean; second: boolean };
   type BayData = { armed: boolean; additive: boolean; sx: number; sy: number };
   const runMachineEffect = (ef: MachineEffect): void => {
     switch (ef.kind) {
@@ -601,6 +619,8 @@ export function RackCanvas({
           const startRu = (ef.data as { startRu: number }).startRu;
           hoverURef.current = startRu;
           setHoverU(startRu);
+        } else if (ef.gesture === 'cable') {
+          cabling.pick((ef.data as CableData).grip);
         }
         break;
       case 'update':
@@ -613,7 +633,8 @@ export function RackCanvas({
           hoverURef.current = u;
           setHoverU(u);
         } else if (ef.gesture === 'cable') {
-          setCablePt(clientToSvg(ef.x, ef.y));
+          const p = clientToSvg(ef.x, ef.y);
+          cabling.track((ef.data as CableData).grip, p.x, p.y);
         } else if (ef.gesture === 'bay') {
           const d = ef.data as BayData;
           if (d.armed) {
@@ -632,20 +653,8 @@ export function RackCanvas({
           setHoverU(null);
           if (u != null) onMoveTo((ef.data as { id: string }).id, u);
         } else if (ef.gesture === 'cable') {
-          const d = ef.data as CableData;
           const p = clientToSvg(ef.x, ef.y);
-          const target = portAt(ports, p.x, p.y);
-          if (
-            onConnectPorts &&
-            target &&
-            !(target.deviceId === d.source.deviceId && target.ifaceId === d.source.ifaceId)
-          ) {
-            onConnectPorts(
-              { deviceId: d.source.deviceId, ifaceId: d.source.ifaceId },
-              { deviceId: target.deviceId, ifaceId: target.ifaceId },
-            );
-          }
-          setCablePt(null);
+          cabling.finish((ef.data as CableData).grip, p.x, p.y);
         } else if (ef.gesture === 'bay') {
           const d = ef.data as BayData;
           if (d.armed) {
@@ -661,7 +670,7 @@ export function RackCanvas({
           hoverURef.current = null;
           setHoverU(null);
         } else if (ef.gesture === 'cable') {
-          setCablePt(null);
+          cabling.letGo();
         } else if (ef.gesture === 'bay') {
           setMarqueeBox(null);
         }
@@ -669,31 +678,29 @@ export function RackCanvas({
       case 'click':
         if (ef.gesture === 'cable') {
           const d = ef.data as CableData;
-          setCablePt(null);
-          // Click-to-cable (M4e), same pref as the flat canvas: tap one jack
-          // to arm it, tap another to connect. 'drag' mode keeps taps as
-          // plain device selection.
-          if (getConnectMode() !== 'drag' && onConnectPorts) {
-            if (
-              pendingPort &&
-              !(
-                pendingPort.deviceId === d.source.deviceId &&
-                pendingPort.ifaceId === d.source.ifaceId
-              )
-            ) {
-              onConnectPorts(
-                { deviceId: pendingPort.deviceId, ifaceId: pendingPort.ifaceId },
-                { deviceId: d.source.deviceId, ifaceId: d.source.ifaceId },
-              );
-              setPendingPort(null);
-              break;
-            }
-            setPendingPort(d.source);
+          const p = clientToSvg(ef.x, ef.y);
+          if (d.second) {
+            cabling.finish(d.grip, p.x, p.y);
+            break;
           }
-          onSelect(d.devId, d.additive);
+          if (d.grip.replug) {
+            onSelectCable(d.grip.replug.cableId); // tap a taken jack = "which cable is this?"
+            break;
+          }
+          // Click-to-cable (M4e), same pref as the flat canvas: tap one jack to
+          // arm it, tap another to connect. 'drag' mode keeps taps as plain
+          // device selection (the Cable tool always arms).
+          if (host?.tool || getConnectMode() !== 'drag') {
+            cabling.pick(d.grip);
+            cabling.arm(d.grip);
+          }
+          if (d.devId) onSelect(d.devId, d.additive);
         } else if (ef.gesture === 'bay') {
           const d = ef.data as BayData;
-          setPendingPort(null); // empty click disarms click-to-cable
+          if (cabling.armedRef.current) {
+            cabling.letGo(); // a tap on open space puts the cable down
+            break;
+          }
           if (d.armed) onPlaceAt(yToU(ef.y));
           else onSelectCable(null); // click empty space → clear the cable highlight
         }
@@ -759,31 +766,47 @@ export function RackCanvas({
     });
   };
 
+  /**
+   * Try to resolve a press as cabling. Priority is cable > device-move: jacks are the
+   * smaller target, and an armed cable owns the next press wherever it lands.
+   */
+  const pressCable = (
+    e: React.PointerEvent,
+    devId: string | null,
+    additive = false,
+  ): boolean => {
+    const p = clientToSvg(e.clientX, e.clientY);
+    const waiting = cabling.armedRef.current;
+    const grip = waiting ?? cabling.gripAt(p.x, p.y, true);
+    if (!grip) return false;
+    e.stopPropagation();
+    dispatchRef.current({
+      type: 'arm',
+      gesture: 'cable',
+      data: { grip, devId, additive, second: waiting != null } satisfies CableData,
+      swallowTrailingClick: true,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType as PointerKind,
+      x: e.clientX,
+      y: e.clientY,
+    });
+    return true;
+  };
+
+  const onCableDown = (e: React.PointerEvent, id: string) => {
+    if (machine.current.phase !== 'idle' || e.button !== 0 || armed || spaceHeld) return;
+    if (pressCable(e, null)) return; // the plug end sits on a jack
+    e.stopPropagation();
+    onSelectCable(id === selectedCableId ? null : id);
+  };
+
   const onDevDown = (e: React.PointerEvent, d: Device) => {
     if (machine.current.phase !== 'idle') return; // container routes second pointers
     if (armed || spaceHeld) return; // placing/panning — the bay/container owns the press
     if (e.button !== 0) return; // middle/right bubble to the container pan
     e.stopPropagation();
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-    // Arbiter priority: a press on a port (jack) ARMS a cable drag, beating
-    // device-move; below the 4 CSS px threshold it resolves as a tap-select.
-    if (onConnectPorts) {
-      const p = clientToSvg(e.clientX, e.clientY);
-      const hit = portAt(ports, p.x, p.y);
-      if (hit) {
-        dispatchRef.current({
-          type: 'arm',
-          gesture: 'cable',
-          data: { source: hit, devId: d.id, additive } satisfies CableData,
-          swallowTrailingClick: true,
-          pointerId: e.pointerId,
-          pointerType: e.pointerType as PointerKind,
-          x: e.clientX,
-          y: e.clientY,
-        });
-        return;
-      }
-    }
+    if (pressCable(e, d.id, additive)) return;
     onSelect(d.id, additive);
     if (additive) return; // additive = building a multi-selection; no move
     dispatchRef.current({
@@ -813,14 +836,14 @@ export function RackCanvas({
 
   // Stable identities for the memoized scene (dispatchRef pattern): a scene
   // re-render must mean the MODEL changed, never that a closure was re-minted.
-  const sceneApiRef = useRef({ onDevDown, onSelectCable });
-  sceneApiRef.current = { onDevDown, onSelectCable };
+  const sceneApiRef = useRef({ onDevDown, onCableDown });
+  sceneApiRef.current = { onDevDown, onCableDown };
   const onDevDownStable = useCallback(
     (e: React.PointerEvent, d: Device) => sceneApiRef.current.onDevDown(e, d),
     [],
   );
-  const onSelectCableStable = useCallback(
-    (id: string | null) => sceneApiRef.current.onSelectCable(id),
+  const onCableDownStable = useCallback(
+    (e: React.PointerEvent, id: string) => sceneApiRef.current.onCableDown(e, id),
     [],
   );
 
@@ -875,7 +898,7 @@ export function RackCanvas({
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      style={{ transformOrigin: '0 0', transform: `translate(${vp.tx}px, ${vp.ty}px) scale(${vp.scale})` }}
+      style={{ transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
       onPointerDown={onCanvasDown}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('text/rack-preset')) return;
@@ -901,7 +924,8 @@ export function RackCanvas({
         selectedCableId={selectedCableId}
         layout={layout}
         onDevDown={onDevDownStable}
-        onSelectCable={onSelectCableStable}
+        onCableDown={onCableDownStable}
+        hiddenCableId={cabling.heldCableId}
       />
 
       {/* Rack-scoped callouts + leaders — outside the memoized scene so editing
@@ -977,45 +1001,7 @@ export function RackCanvas({
           pointerEvents="none"
         />
       )}
-      {/* Click-to-cable armed source: every jack shows its dot; the armed
-          port carries an accent ring; the next tap connects (M4e). */}
-      {pendingPort && machine.current.phase === 'idle' && (
-        <g pointerEvents="none">
-          {ports.map((pt, i) => {
-            const c = portCenter(pt);
-            return (
-              <circle key={`arm-${i}`} cx={c.x} cy={c.y} r={3} fill="var(--accent)" opacity={0.55} />
-            );
-          })}
-          <circle
-            cx={portCenter(pendingPort).x}
-            cy={portCenter(pendingPort).y}
-            r={6.5}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth={2}
-          />
-        </g>
-      )}
-      {cablePt &&
-        machine.current.gesture === 'cable' &&
-        machine.current.phase === 'active' && (
-          <g pointerEvents="none">
-            {ports.map((pt, i) => {
-              const c = portCenter(pt);
-              return <circle key={`pt-${i}`} cx={c.x} cy={c.y} r={3} fill="var(--accent)" opacity={0.55} />;
-            })}
-            <line
-              x1={portCenter((machine.current.data as { source: PortTarget }).source).x}
-              y1={portCenter((machine.current.data as { source: PortTarget }).source).y}
-              x2={cablePt.x}
-              y2={cablePt.y}
-              stroke="var(--accent)"
-              strokeWidth={2}
-              strokeDasharray="5 3"
-            />
-          </g>
-        )}
+      {cabling.overlay(vp.scale, true)}
     </svg>
       <div className={styles.zoomControls} data-canvas-chrome data-demote="chrome">
         <button onClick={() => zoomStep(1 / 1.2)} aria-label="Zoom out" title="Zoom out">−</button>
@@ -1146,7 +1132,7 @@ function RackDeviceToolbar({
 }
 
 /** Inline cable editing: swatches, label, length (ft), delete. */
-function RackCableControls({
+export function RackCableControls({
   anchor,
   vw,
   vh,

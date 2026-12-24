@@ -26,8 +26,19 @@
   cursor: crosshair;
 }
 
-/* .rubber and .connectHandle are defined in the connector/signal section below
-   (upgraded with glow + marching packets for the live connect preview). */
+.handleHit {
+  cursor: crosshair;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(:root[data-fx='on']) .connectHandle {
+    transition: r 120ms ease;
+  }
+
+  :global(:root[data-fx='on']) .handleHit:hover .connectHandle {
+    r: 8.5px;
+  }
+}
 
 /* Leader anchor handle on a selected callout — drag it onto a device. */
 .anchorHandle {
@@ -85,24 +96,21 @@
   opacity: 1;
 }
 
-.node:hover .deviceIconHalo,
-.isoNode:hover .deviceIconHalo {
-  opacity: 0.65;
-}
-
 .node.lassoMode {
   cursor: crosshair;
 }
 
-/* Flat 2D icon (FlatIcon) + its rounded-rect selection halo framing the tile.
-   A soft elevation shadow lifts the chip off the canvas, and a faint device-
-   family glow (--dev-accent, set per node) makes every device read as powered —
-   the same "alive" language as the flowing links. Static, so it rasterises once;
-   hover/selection intensify the separate tile halo below. */
-.deviceFlat {
+/* Device artwork, and the selection halo framing it. The glow follows the silhouette, so
+   it is reserved for the one device under the pointer (SVG filters are not free). */
+.sprite {
   pointer-events: none;
-  filter: drop-shadow(0 1.5px 2px rgba(2, 6, 23, 0.32))
-    drop-shadow(0 0 5px color-mix(in srgb, var(--dev-accent, var(--accent)) 30%, transparent));
+}
+
+.node:hover .sprite,
+.isoNode:hover .sprite,
+.node.validTarget .sprite,
+.isoNode.validTarget .sprite {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 85%, transparent));
 }
 
 .deviceTileHalo {
@@ -149,72 +157,11 @@
   animation: nxTargetBreathe 1s ease-in-out infinite;
 }
 
-.node.selected .deviceIconHalo,
-.isoNode.selected .deviceIconHalo {
-  filter: drop-shadow(0 0 5px var(--accent-ring, rgba(76, 141, 255, 0.5)));
-}
-
-.deviceIcon3d {
-  pointer-events: none;
-}
-
-.deviceIconGround {
-  fill: #020617;
-  opacity: 0.16;
-}
-
-.deviceIconGlow,
-.deviceIconDepth,
-.deviceIconShade,
-.deviceIconBody,
-.deviceIconHighlight {
-  pointer-events: none;
-}
-
-.deviceIconGlow {
-  opacity: 0.86;
-}
-
-.deviceIconDepth {
-  opacity: 0.76;
-}
-
-.deviceIconShade {
-  opacity: 0.92;
-}
-
-.deviceIconBody {
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.24));
-}
-
-.deviceIconHighlight {
-  opacity: 0.82;
-}
-
 /* Callout leader line — scene-space, non-interactive; the box handles clicks. */
 .calloutLeader {
   fill: none;
   stroke-linecap: round;
   pointer-events: none;
-}
-
-/* Isometric 3D device model (deviceIso engine). Volumetric shading + the baked
-   ground shadow already give depth, so iso just adds the faint device-family
-   "powered" glow (--dev-accent) for parity with the flat chips. */
-.deviceIso {
-  pointer-events: none;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--dev-accent, var(--accent)) 24%, transparent));
-}
-
-.deviceIsoShadow {
-  fill: #020617;
-  opacity: 0.2;
-}
-
-/* Wider, fainter halo under the contact shadow for a soft grounded look. */
-.deviceIsoShadowSoft {
-  fill: #020617;
-  opacity: 0.1;
 }
 
 .node .glyph {
@@ -258,6 +205,33 @@
   stroke-linecap: round;
   opacity: 0.7;
   pointer-events: none;
+}
+
+/* One-line name card, drawn as SVG. Matches .infoCardInner. */
+.plainShadow {
+  fill: #020617;
+  opacity: 0.09;
+  pointer-events: none;
+}
+
+.plainCard {
+  cursor: text;
+}
+
+.plainCard rect {
+  fill: var(--chrome-bg);
+  stroke: var(--chrome-border);
+}
+
+.plainCard .plainSelected {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.plainCard text {
+  fill: var(--chrome-fg);
+  font: 700 12px var(--font-ui);
+  text-anchor: middle;
 }
 
 .infoCardBox {
@@ -465,6 +439,8 @@
 .link {
   stroke: var(--chrome-fg-muted);
   stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   fill: none;
 }
 
@@ -510,178 +486,21 @@
   opacity: 1;
 }
 
-/* ── Living status LEDs ────────────────────────────────────────────────────
-   Device icons (flat + iso) carry real activity lights that now breathe like
-   powered hardware instead of sitting as dead decals. The icon markup is
-   injected, so the core LED circles are tagged with a plain (:global) class and
-   desynced per-LED via an inline negative animation-delay — a bank blinks out of
-   phase. Only opacity animates (compositor-cheap); the global reduced-motion
-   kill switch freezes every LED fully lit. `nxLedWarn` (amber/red) blinks faster
-   and deeper — the same health urgency the link flow uses. */
-@keyframes nxLedPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-@keyframes nxLedWarn {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.24;
-  }
-}
-
-.deviceFlat :global(.nxLed),
-.deviceIso :global(.nxLed) {
-  animation: nxLedPulse 2s ease-in-out infinite;
-}
-
-.deviceFlat :global(.nxLedWarn),
-.deviceIso :global(.nxLedWarn) {
-  animation: nxLedWarn 1.05s ease-in-out infinite;
-}
-
-/* ── Live displays ─────────────────────────────────────────────────────────
-   Monitors, VM windows and printer panels read as powered-on: a faint tint
-   breathes over the screen, and (flat only, where screens are axis-aligned) a
-   thin highlight sweeps top→bottom like a refresh scanline. The scanline's
-   travel is the screen height, passed per-instance as `--scanH` (unitless art
-   units → px). Both carry an inline base opacity so static exports stay tasteful
-   without a stylesheet; the global reduced-motion kill switch freezes them. */
-@keyframes nxScreenGlow {
-  0%,
-  100% {
-    opacity: 0.1;
-  }
-  50% {
-    opacity: 0.26;
-  }
-}
-
-@keyframes nxScanSweep {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  14% {
-    opacity: 0.55;
-  }
-  86% {
-    opacity: 0.55;
-  }
-  100% {
-    transform: translateY(calc(var(--scanH, 6) * 1px));
-    opacity: 0;
-  }
-}
-
-.deviceFlat :global(.nxScreen),
-.deviceIso :global(.nxScreen) {
-  pointer-events: none;
-  animation: nxScreenGlow 2.6s ease-in-out infinite;
-}
-
-.deviceFlat :global(.nxScan) {
-  pointer-events: none;
-  animation: nxScanSweep 3.4s linear infinite;
-}
-
 /* ── Living-motion dial (Settings → Living motion) ─────────────────────────
    A taste control on top of the accessibility kill switch. `off` freezes the
-   whole living layer (flow packets, LEDs, screens, target breathe) while leaving
+   whole living layer (flow packets, target breathe) while leaving
    ordinary UI transitions alone; `subtle` keeps the gentle breathing but drops
-   the traveling packets and the scanline sweep. `full` (default / no attribute)
+   the traveling packets. `full` (default / no attribute)
    leaves everything as authored. Reduced motion still overrides all of this. */
 :root[data-motion='off'] .linkFlow,
-:root[data-motion='off'] .rubberFlow,
-:root[data-motion='off'] .rubberReticle,
-:root[data-motion='off'] :global(.nxLed),
-:root[data-motion='off'] :global(.nxScreen),
-:root[data-motion='off'] :global(.nxScan),
 :root[data-motion='off'] .node.validTarget .deviceTileHalo,
 :root[data-motion='off'] .node.validTarget .deviceIconHalo,
 :root[data-motion='off'] .isoNode.validTarget .deviceIconHalo {
   animation: none;
 }
 
-:root[data-motion='subtle'] .linkFlow,
-:root[data-motion='subtle'] :global(.nxScan) {
+:root[data-motion='subtle'] .linkFlow {
   animation: none;
-}
-
-/* ── Live connect preview ────────────────────────────────────────────────
-   Dragging a new link paints a glowing, gently-bowed cable with marching
-   packets and a pulsing reticle at the cursor — the "awesome, smooth" connect
-   experience. All three share the accent so the gesture feels energised. */
-@keyframes nxRubberFlow {
-  to {
-    stroke-dashoffset: -28;
-  }
-}
-
-@keyframes nxReticlePulse {
-  0% {
-    opacity: 0.9;
-    transform: scale(0.6);
-  }
-  70% {
-    opacity: 0;
-    transform: scale(1.9);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.9);
-  }
-}
-
-.rubberGlow {
-  fill: none;
-  pointer-events: none;
-  stroke: var(--accent);
-  stroke-width: 7;
-  stroke-linecap: round;
-  opacity: 0.18;
-  filter: blur(2px);
-}
-
-.rubber {
-  stroke: var(--accent);
-  stroke-width: 2.25;
-  stroke-linecap: round;
-  fill: none;
-  pointer-events: none;
-}
-
-.rubberFlow {
-  fill: none;
-  pointer-events: none;
-  stroke: #fff;
-  stroke-width: 2.25;
-  stroke-linecap: round;
-  stroke-dasharray: 1 13;
-  animation: nxRubberFlow 0.9s linear infinite;
-}
-
-.rubberReticle {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: nxReticlePulse 1.3s var(--ease-out, ease-out) infinite;
-}
-
-.rubberDot {
-  fill: var(--accent);
-  stroke: var(--chrome-bg, #fff);
-  stroke-width: 1.5;
 }
 
 .connectHandle {
@@ -846,9 +665,9 @@
   gap: 2px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  padding: 2px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  border-radius: 11px;
+  padding: 3px;
+  box-shadow: var(--float);
 }
 
 .zoomBar button {
@@ -880,6 +699,27 @@
   text-align: center;
 }
 
+/* ── Focus dimming (W4b) ────────────────────────────────────────────────────
+   Selecting something demotes everything else so a dense diagram reads at a
+   glance. Deliberately NOT a heavy fade: dimmed gear is context a user still has
+   to be able to read, and the project's a11y stance says visual layout may be
+   mouse-primary but must not drop below legibility. Tune via --focus-dim.
+   The transition (not the dimming) is dropped under reduced-motion. */
+.dimmed {
+  opacity: var(--focus-dim, 0.42);
+  transition: opacity 120ms ease-out;
+}
+
+/* Fading hundreds of nodes at once repaints them all, ten times over. Just switch. */
+.crowded .dimmed {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dimmed {
+    transition: none;
+  }
+}
 /* ── Flow lens: "stress-test your design" (blast radius) ───────────────────
    A read-only overlay (FlowOverlay.tsx) on top of a dimmed scene. Click a device
    to pull it; the red wave propagates hop-by-hop (per-element animation-delay) to
@@ -1206,4 +1046,9 @@
 /* Callouts are lettered in the sheet's ink, whatever colour they carry on paper. */
 .blueprint .textObj {
   fill: #e6f0fb;
+}
+
+/* The one Effects switch stills the canvas as well. */
+:global(:root[data-fx='off']) .linkFlow {
+  display: none;
 }

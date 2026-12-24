@@ -34,7 +34,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
       ['Tab', 'Focus next device'],
       ['Enter / Space', 'Select focused device'],
       ['V', 'Select tool'],
-      ['C', 'Connect tool'],
+      ['C', 'Connect tool (network) / Cable tool (rack)'],
       ['Ctrl/Cmd + F', 'Find device'],
       ['Ctrl/Cmd + Shift + L', 'Auto-layout (tidy)'],
       ['Scroll / two-finger', 'Pan'],

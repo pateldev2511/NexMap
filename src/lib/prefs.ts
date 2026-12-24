@@ -133,7 +133,7 @@ export function setWheelAction(action: WheelAction): void {
   writePref(WHEEL_KEY, action);
 }
 
-export type PanelId = 'left' | 'right' | 'bottom';
+export type PanelId = 'left' | 'right' | 'bottom' | 'rackLibrary' | 'rackDetails';
 
 /** Panel open/closed state survives reloads (M3c: collapse is a choice). */
 export function getPanelOpen(panel: PanelId, fallback: boolean): boolean {

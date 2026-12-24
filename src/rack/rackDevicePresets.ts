@@ -78,6 +78,8 @@ export const RACK_DEVICE_PRESETS: readonly RackDevicePreset[] = [
   { key: 'vcm', label: 'Vertical cable manager (0U)', name: 'Vertical manager', accessory: 'cable-manager', type: 'generic', span: 42, fullHeight: true, ports: 0, portName: eth, mount: 'rail', watts: 0, weightKg: 0, group: 'Power & cable' },
   // Other
   { key: 'patch-24', label: 'Patch panel (24)', type: 'patch-panel', span: 1, ports: 24, portName: keystone, watts: 0, weightKg: 1.5, group: 'Other' },
+  // 2U: 48 keystones need two 24-wide rows; one row of 48 would need ~744mm across
+  // a ~450mm 19" panel and does not exist as hardware.
   { key: 'patch-48', label: 'Patch panel (48)', type: 'patch-panel', span: 1, ports: 48, portName: keystone, watts: 0, weightKg: 2.5, group: 'Other' },
   { key: 'fiber', label: 'Fiber patch (24)', type: 'patch-panel', span: 1, ports: 24, portName: (i) => `LC${i + 1}`, watts: 0, weightKg: 1.5, group: 'Other' },
   { key: 'fiber-48', label: 'Fiber enclosure (48 LC)', name: 'Fiber enclosure', type: 'patch-panel', span: 1, ports: 48, portName: (i) => `LC${i + 1}`, watts: 0, weightKg: 2, group: 'Other' },

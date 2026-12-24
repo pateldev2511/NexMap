@@ -1,0 +1,231 @@
+/** Cables and connectors: where a run goes, how it is drawn, and how it is clicked. */
+import * as THREE from 'three';
+import { U_PX } from './rackLayout';
+import { CHANNEL_X, DEPTH, FACE_Z } from './rack3dCabinet';
+import { Batch, jitter, mergeChunks, noPick, paint } from './rack3dKit';
+
+export interface CableEnd {
+  pos: THREE.Vector3;
+  normal: THREE.Vector3;
+  rackX: number;
+  top: number;
+  power: boolean;
+  /** Jack size, so the plug fits the hole it is in. */
+  w: number;
+  h: number;
+}
+
+/** Plug + boot, along the port's normal. The tube starts inside the boot. */
+const PLUG_LEN = 27;
+
+/**
+ * A believable run. Short hops droop; anything longer is dressed into the side channel the
+ * way an installer would, which also keeps the faceplates in between readable.
+ */
+export function route(a: CableEnd, q: THREE.Vector3, b: CableEnd | null, lane: number, seed: number): THREE.Curve<THREE.Vector3> {
+  const p = a.pos;
+  const nb = b?.normal ?? a.normal;
+  const p1 = p.clone().addScaledVector(a.normal, PLUG_LEN + 5);
+  const q1 = q.clone().addScaledVector(nb, PLUG_LEN + 5);
+  const dist = p.distanceTo(q);
+  const [r1, r2, r3] = [jitter(seed, 1), jitter(seed, 2), jitter(seed, 3)];
+  // Three points in line through the boot, or the spline would start to turn inside it.
+  const pts = [p.clone().addScaledVector(a.normal, 10), p.clone().addScaledVector(a.normal, 22), p1];
+  const same = a.normal.dot(nb) > 0;
+  if (b && same && a.rackX === b.rackX && Math.abs(p.y - q.y) > U_PX * 4) {
+    const z = a.normal.z;
+    const mid = (p.x + q.x) / 2 - a.rackX;
+    const s = (Math.abs(mid) > 1 ? mid : p.x - a.rackX) >= 0 ? 1 : -1;
+    const down = Math.sign(q.y - p.y);
+    const lx = a.rackX + s * (CHANNEL_X - 5 + r1 * 10);
+    const lz = z * (FACE_Z - 4 + r2 * 26);
+    const leave = (from: THREE.Vector3, dir: number, k: number) => {
+      const y = from.y - 9 - k * 9;
+      const out = z * (FACE_Z + 38 + r3 * 16);
+      const reach = Math.abs(a.rackX + s * (CHANNEL_X - 26) - from.x);
+      return [
+        new THREE.Vector3(from.x + s * Math.min(26, reach * 0.4), y, out),
+        new THREE.Vector3(a.rackX + s * (CHANNEL_X - 30), y - 2 + r1 * 4, out - z * 4),
+        new THREE.Vector3(lx, y + dir * 24, lz),
+      ];
+    };
+    pts.push(...leave(p, down, r1), ...leave(q, -down, r2).reverse());
+  } else if (same) {
+    const mid = p1.clone().add(q1).multiplyScalar(0.5);
+    mid.addScaledVector(a.normal, 12 + lane * 5 + r1 * 8 + Math.min(80, dist * 0.1));
+    mid.y -= 8 + r2 * 7 + Math.min(70, dist * 0.12);
+    mid.x += (r3 - 0.5) * 9;
+    pts.push(mid);
+  } else if (b && a.rackX === b.rackX) {
+    // Front ↔ rear: down the side channel, through the cabinet.
+    const x = a.rackX + ((p.x + q.x) / 2 >= a.rackX ? 1 : -1) * (CHANNEL_X - 4 + r1 * 8);
+    pts.push(
+      new THREE.Vector3(x, p.y - 8, a.normal.z * (FACE_Z + 26)),
+      new THREE.Vector3(x, (p.y + q.y) / 2, 0),
+      new THREE.Vector3(x, q.y - 8, nb.z * (FACE_Z + 26)),
+    );
+  } else {
+    const top = Math.max(a.top, b?.top ?? 0) + 74 + lane * 8;
+    pts.push(
+      new THREE.Vector3(p.x, top, a.normal.z * (DEPTH / 2 + 24)),
+      new THREE.Vector3(q.x, top, nb.z * (DEPTH / 2 + 24)),
+    );
+  }
+  pts.push(q1, q.clone().addScaledVector(nb, 22), q.clone().addScaledVector(nb, 10));
+  return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+}
+
+export interface Run {
+  id: string;
+  curve: THREE.Curve<THREE.Vector3>;
+  color: string;
+  radius: number;
+}
+
+/**
+ * Many cables, one mesh. Clicks test the distance from the ray to each centre line instead
+ * of a million triangles, and stop short of the boots: a press there belongs to the PORT, so
+ * a plug can be grabbed and moved.
+ */
+export function cableMesh(runs: readonly Run[], material: THREE.Material, pickable: boolean): THREE.Mesh {
+  const heavy = runs.length > 150;
+  const SEG = heavy ? 44 : 72;
+  const RAD = heavy ? 6 : 9;
+  const stride = (SEG + 1) * (RAD + 1);
+  const pos = new Float32Array(runs.length * stride * 3);
+  const nor = new Float32Array(runs.length * stride * 3);
+  const col = new Float32Array(runs.length * stride * 3);
+  const idx = new Uint32Array(runs.length * SEG * RAD * 6);
+  const lines: { pts: THREE.Vector3[]; ball: THREE.Sphere; r: number; id: string }[] = [];
+  let k = 0;
+  runs.forEach((run, n) => {
+    const t = new THREE.TubeGeometry(run.curve, SEG, run.radius, RAD);
+    const base = n * stride;
+    pos.set(t.getAttribute('position').array as Float32Array, base * 3);
+    nor.set(t.getAttribute('normal').array as Float32Array, base * 3);
+    const c = paint(run.color);
+    for (let i = 0; i < stride; i++) c.toArray(col, (base + i) * 3);
+    const ix = t.index!;
+    for (let i = 0; i < ix.count; i++) idx[k++] = ix.getX(i) + base;
+    t.dispose();
+    if (!pickable) return;
+    const all = run.curve.getSpacedPoints(64);
+    const skip = Math.min(20, Math.ceil((PLUG_LEN - 6) / (run.curve.getLength() / 64)));
+    const pts = all.slice(skip, all.length - skip);
+    lines.push({ pts, ball: new THREE.Sphere().setFromPoints(pts), r: run.radius, id: run.id });
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const mesh = new THREE.Mesh(g, material);
+  mesh.receiveShadow = true;
+  const local = new THREE.Ray();
+  const inv = new THREE.Matrix4();
+  const on = new THREE.Vector3();
+  mesh.raycast = (rc, hits) => {
+    if (!lines.length) return;
+    local.copy(rc.ray).applyMatrix4(inv.copy(mesh.matrixWorld).invert());
+    for (const l of lines) {
+      if (local.distanceSqToPoint(l.ball.center) > (l.ball.radius + l.r) ** 2) continue;
+      let best = Infinity;
+      for (let i = 0; i < l.pts.length - 1; i++) {
+        if (local.distanceSqToSegment(l.pts[i]!, l.pts[i + 1]!, on) > l.r * l.r) continue;
+        best = Math.min(best, on.distanceToSquared(local.origin));
+      }
+      if (best === Infinity) continue;
+      const point = local.at(Math.sqrt(best) - l.r, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+      hits.push({ distance: point.distanceTo(rc.ray.origin), point, object: mesh, instanceId: lines.indexOf(l) });
+    }
+  };
+  mesh.userData = { kind: 'cable', ids: lines.map((l) => l.id) };
+  return mesh;
+}
+
+// ── Connectors ──────────────────────────────────────────────────────────────
+
+/** Skin over stacked rounded-rectangle sections: [z, half-width, half-height, squareness]. */
+function loft(b: Batch, sections: readonly (readonly [number, number, number, number])[], color: string, N = 12) {
+  const at = ([z, w, h, sq]: readonly [number, number, number, number], i: number) => {
+    const t = ((i + 0.5) / N) * Math.PI * 2;
+    const f = (v: number) => Math.sign(v) * Math.abs(v) ** sq;
+    return [f(Math.cos(t)) * w, f(Math.sin(t)) * h, z] as const;
+  };
+  for (let s = 0; s < sections.length - 1; s++)
+    for (let i = 0; i < N; i++) {
+      const [p, q, r, u] = [at(sections[s]!, i), at(sections[s]!, i + 1), at(sections[s + 1]!, i + 1), at(sections[s + 1]!, i)];
+      const e1 = [q[0] - p[0], q[1] - p[1], 0] as const;
+      const e2 = [u[0] - p[0], u[1] - p[1], u[2] - p[2]] as const;
+      const n = [e1[1] * e2[2], -e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      const l = Math.hypot(...(n as [number, number, number])) || 1;
+      b.poly([p, q, r, u], [n[0]! / l, n[1]! / l, n[2]! / l], color);
+    }
+}
+
+export interface PlugKit {
+  /** All connectors of a set of cables, as three draw calls. */
+  make: (ends: readonly { at: Pick<CableEnd, 'pos' | 'normal' | 'power' | 'w' | 'h'>; color: string }[], opacity?: number) => THREE.Object3D[];
+  dispose: () => void;
+}
+
+export function createPlugKit(): PlugKit {
+  // RJ45, cut for a 12 px jack: clear body with its latch, then a ribbed moulded boot.
+  const body = new Batch();
+  body.box(0, -0.4, 0, 9.2, 6.4, 13, '#dfe8ee', 0.5);
+  body.poly([[-1.5, -3.8, 6.5], [1.5, -3.8, 6.5], [1.5, -6, -1], [-1.5, -6, -1]], [0, -0.96, 0.28], '#eef4f8');
+  body.poly([[-1.5, -4.4, 6.5], [1.5, -4.4, 6.5], [1.5, -6.6, -1], [-1.5, -6.6, -1]], [0, 0.96, -0.28], '#eef4f8');
+  for (let i = 0; i < 8; i++) body.box(-3.1 + i * 0.886, 2.2, 1.6, 0.5, 1.3, 9.6, '#c99a35');
+  const boot = new Batch();
+  loft(boot, [
+    [5.6, 0, 0, 0.5], [5.6, 5.1, 3.9, 0.4], [13, 5, 3.8, 0.45], [14, 4.2, 3.7, 0.6],
+    [16, 4.4, 4, 0.7], [16.8, 3.7, 3.6, 0.8], [19, 4.1, 3.9, 0.85], [19.8, 3.4, 3.4, 0.9],
+    [22, 3.8, 3.7, 1], [22.8, 3.2, 3.2, 1], [26.5, 3.3, 3.3, 1], [27, 2.8, 2.8, 1], [27.2, 0, 0, 1],
+  ], '#ffffff');
+  // Snagless hood arching over the latch.
+  boot.box(0, -4.7, 7.2, 3.6, 2, 6.4, '#ffffff', 0.7);
+  // C14: a square-shouldered moulding.
+  const mains = new Batch();
+  loft(mains, [
+    [0.8, 0, 0, 0.4], [0.8, 6.2, 5.2, 0.35], [10, 6.2, 5.2, 0.35], [13, 5, 4.6, 0.5], [18, 4.2, 4.2, 0.8],
+    [18.8, 3.8, 3.8, 1], [21, 4.1, 4.1, 1], [21.8, 3.6, 3.6, 1], [27, 3.7, 3.7, 1], [27.4, 3.2, 3.2, 1], [27.6, 0, 0, 1],
+  ], '#ffffff');
+  const [bodyG, bootG, mainsG] = [body, boot, mains].map((b) => mergeChunks([b.done()])) as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, transparent: true, opacity: 0.72, envMapIntensity: 1.6 });
+  const rubber = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+  const faint = rubber.clone();
+  faint.transparent = true;
+  faint.opacity = 0.3;
+
+  const m = new THREE.Matrix4();
+  const make: PlugKit['make'] = (ends, opacity = 1) => {
+    const out: THREE.Object3D[] = [];
+    const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: typeof ends, tint: boolean) => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(g, mat, list.length);
+      list.forEach(({ at, color }, i) => {
+        // Slightly under the opening in both axes; never comically stretched.
+        const s = THREE.MathUtils.clamp(Math.min(at.w / 12.4, at.h / 10.4), 0.62, 1.5);
+        m.makeRotationY(at.normal.z < 0 ? Math.PI : 0).scale(new THREE.Vector3(s, s, 1)).setPosition(at.pos);
+        mesh.setMatrixAt(i, m);
+        if (tint) mesh.setColorAt(i, paint(color));
+      });
+      noPick(mesh);
+      mesh.castShadow = opacity === 1;
+      mesh.userData.sharedGeometry = true;
+      out.push(mesh);
+    };
+    const data = ends.filter((e) => !e.at.power);
+    if (opacity === 1) inst(bodyG, clear, data, false);
+    inst(bootG, opacity === 1 ? rubber : faint, data, true);
+    inst(mainsG, opacity === 1 ? rubber : faint, ends.filter((e) => e.at.power), true);
+    return out;
+  };
+  return {
+    make,
+    dispose() {
+      for (const g of [bodyG, bootG, mainsG]) g.dispose();
+      for (const x of [clear, rubber, faint]) x.dispose();
+    },
+  };
+}

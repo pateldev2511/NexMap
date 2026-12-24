@@ -29,6 +29,8 @@ import type { CustomRuleSpec } from '@/model/types';
 import { keyboardRouter } from './input/router';
 import { useQuietChrome } from './ui/useQuietChrome';
 import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
+import { applyFx, setFx, useFx } from './fx/fx';
+import { preloadSprites } from './canvas/sprites';
 import {
   applyReduceMotion,
   getReduceMotion,
@@ -201,6 +203,7 @@ function EditableTitle() {
 
 export function App() {
   const [theme, toggleTheme] = useTheme();
+  const effects = useFx();
   const [view, setView] = useState<'editor' | 'perf'>('editor');
   const [firstRunDone, setFirstRunDone] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -252,6 +255,9 @@ export function App() {
   // Apply the saved motion preferences on launch.
   useEffect(() => {
     applyReduceMotion(getReduceMotion());
+    applyFx();
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
+    idle(() => preloadSprites());
     applyMotionLevel(getMotionLevel());
   }, []);
 
@@ -508,6 +514,15 @@ export function App() {
       >
         <NexIcon name={mode === 'rack' ? 'rack' : 'connect'} />
         <span>{mode === 'rack' ? 'Rack designer' : 'Network designer'}</span>
+      </button>
+      <button
+        className={shell.topbarBtn}
+        onClick={() => setFx(!effects)}
+        aria-pressed={effects}
+        aria-label="Sounds and effects"
+        title={effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on'}
+      >
+        <NexIcon name={effects ? 'effects-on' : 'effects-off'} />
       </button>
       <button
         className={shell.topbarBtn}
@@ -863,6 +878,7 @@ export function App() {
                   run: switchDesigner,
                 },
                 { id: 'theme', label: 'Toggle theme', group: 'View', run: toggleTheme },
+                { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
               ];

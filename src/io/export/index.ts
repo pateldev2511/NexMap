@@ -4,6 +4,7 @@
  */
 import type { CanvasObject, Device, Link, NexMapDocument, Rack, Subnet, Vlan } from '@/model/types';
 import { buildDiagramSvg, type DiagramRenderOptions } from './diagram';
+import { loadSpriteData } from '@/canvas/sprites';
 import { buildStandaloneHtml } from './html';
 import { rasterize, downloadBlob, scaleWarning } from './raster';
 import { buildPdf, pdfWarning, type PageSize } from './pdf';
@@ -70,6 +71,7 @@ function renderOptions(opts: ExportOptions): DiagramRenderOptions {
     projection: opts.projection,
     health: opts.health,
     modern: opts.modern,
+    sprites: opts.sprites,
   };
 }
 
@@ -104,9 +106,10 @@ export function sceneNetworkDoc(scene: ExportScene) {
 
 export async function runExport(
   scene: ExportScene,
-  opts: ExportOptions,
+  options: ExportOptions,
 ): Promise<ExportOutcome> {
   const { devices, links } = scene;
+  let opts = options;
 
   if (opts.format === 'csv-inventory') {
     const csv = exportInventoryCsv(devices);
@@ -136,6 +139,13 @@ export async function runExport(
     downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), fn);
     return { fileName: fn };
   }
+  // The renderers are pure, so the artwork is loaded up front. The package and the
+  // documentation draw the whole design, not the scope.
+  if (!opts.sprites && opts.projection !== 'blueprint') {
+    const drawn = formatHasScope(opts.format) ? devices : scene.doc.devices;
+    opts = { ...opts, sprites: await loadSpriteData(drawn, opts.projection === 'iso' ? 'iso' : 'hero') };
+  }
+
   if (opts.format === 'doc-html') {
     // The same diagram the SVG export writes, for the whole design.
     const diagramSvg = exportDiagramSvg({ ...scene, devices: scene.doc.devices, links: scene.doc.links, objects: scene.doc.objects }, opts);

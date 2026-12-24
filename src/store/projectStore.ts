@@ -19,7 +19,10 @@ import type {
   Interface,
   Link,
   Layer,
+  Location,
+  LocationKind,
   NexMapDocument,
+  PortRef,
   Rack,
   RackCable,
   RackCableEnd,
@@ -38,6 +41,14 @@ import { checkConnect, pruneCablesForInterfaces } from '@/rack/rackCables';
 import { presetByKey, presetSpan } from '@/rack/rackDevicePresets';
 import { catalogById, planCatalogDepths } from '@/rack/rackCatalog';
 import { estimateCableLengthFt } from '@/rack/cableLength';
+import {
+  isTransitive,
+  planPassThroughPairs,
+  traceFrom,
+  type TraceResult,
+} from '@/rack/cableTrace';
+import { reconcile, type Reconciliation } from '@/rack/reconcile';
+import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
 import { cordsIntoPdu, isPdu, nextPduFeed, proposePowerBalance } from '@/rack/rackPower';
 import { pickBulkPatch } from '@/rack/rackBulk';
 import { rackFieldsFromPreset, rackPresetById, DEFAULT_RACK_PRESET } from '@/rack/rackTypes';
@@ -51,6 +62,7 @@ import {
   createLink,
   createImageObject,
   createLayer,
+  createLocation,
   createRack,
   createRackCable,
   createShapeObject,
@@ -77,6 +89,15 @@ import {
   type NexTextPlan,
 } from '@/lib/nextext';
 import { analyzeHealth, edgeDisjointPaths, type HealthReport } from '@/lib/health';
+import {
+  deleteBlockers,
+  isBlocked,
+  locationPath as locationPathOf,
+  planSiteConversion,
+  portPath,
+  wouldCycle,
+  type DeleteBlockers,
+} from '@/model/location';
 import { fabricEdges } from '@/sim/fabric';
 import { pickHub, starEdges } from '@/sim/hub';
 import {
@@ -130,6 +151,7 @@ import {
   AddDeviceCommand,
   AddLayerCommand,
   AddLinkCommand,
+  AddLocationCommand,
   AddObjectCommand,
   AddRackCableCommand,
   AddRackCommand,
@@ -137,6 +159,7 @@ import {
   AddVlanCommand,
   DeleteCommand,
   DeleteLayerCommand,
+  DeleteLocationCommand,
   DeleteRackCableCommand,
   DeleteRackCommand,
   DeleteSubnetCommand,
@@ -147,6 +170,7 @@ import {
   UpdateDeviceCommand,
   UpdateLayerCommand,
   UpdateLinkCommand,
+  UpdateLocationCommand,
   SetRulesCommand,
   type RulesState,
   UpdateObjectCommand,
@@ -422,9 +446,20 @@ export interface ProjectStore {
   /** Bumps on every model change — subscribe to trigger renders. */
   rev: number;
   selection: Set<string>;
+  /**
+   * The port scope (schema v5). Independent of `selection`, which holds canvas
+   * objects: a port is not a canvas object, it lives INSIDE a device. Set by
+   * clicking a port row or a trace hop; cleared by any canvas selection change so
+   * the inspector can never show a port belonging to gear you just navigated away
+   * from.
+   */
+  selectedPort: PortRef | null;
   issues: ValidationIssue[];
   /** Topology-health report, recomputed on the same debounce as validation. */
   health: HealthReport;
+  /** Colour links by topology risk. On only while the Health panel is open. */
+  showHealth: boolean;
+  setShowHealth(on: boolean): void;
   /** Invariant ids the current design has declared (opted into). */
   invariantsEnabled: Set<string>;
   /** Authored role-based rules (schema v7). */
@@ -751,6 +786,15 @@ export interface ProjectStore {
   updateInterface(deviceId: string, ifaceId: string, partial: Partial<Interface>): void;
   /** Remove an interface and clear any link endpoint that referenced it (one transaction). */
   deleteInterface(deviceId: string, ifaceId: string): void;
+  /**
+   * Wire a patch panel's front ports through to its rear ports (schema v5) in ONE
+   * undoable edit — a lazy user must never hand-pair 24 ports. Mirrors front-only
+   * panels into new rear ports, or couples existing faces positionally.
+   *
+   * Returns null when the device is missing or is not a pass-through type, and
+   * `{created: 0, coupled: 0}` when everything is already paired (idempotent).
+   */
+  pairPassThrough(deviceId: string): { created: number; coupled: number } | null;
   renameProject(before: string, after: string): void;
   setMode(mode: CanvasMode): void;
   /** Switch the active render projection (flat ↔ isometric). */
@@ -779,6 +823,18 @@ export interface ProjectStore {
   lassoSelect(points: Point[], additive?: boolean): void;
   selectAll(): void;
   clearSelection(): void;
+  /** Focus a port. Returns false when the device or interface does not resolve. */
+  selectPort(deviceId: string, ifaceId: string): boolean;
+  clearSelectedPort(): void;
+  /** Walk the physical path out of a port. Pure read — no history entry. */
+  tracePort(deviceId: string, ifaceId: string): TraceResult;
+  /** Fully-qualified address of a port, e.g. "HQ/28/RK001/SW01/Gi0/1". */
+  portLabel(deviceId: string, ifaceId: string): string;
+  /**
+   * Compare the DESIGNED topology against the PATCHED cabling (schema v5). Pure
+   * read, derived on demand — nothing about the delta is persisted.
+   */
+  reconcileCabling(): Reconciliation;
   /** Duplicate selected devices (offset, new IDs) as one undoable entry. */
   duplicateSelection(): void;
   copySelection(): void;
@@ -905,6 +961,8 @@ export interface ProjectStore {
   getLink(id: string): Link | undefined;
   devicesAll(): Device[];
   linksAll(): Link[];
+  /** How many links the design has, without copying them. */
+  linkCount(): number;
   // VLAN / subnet semantics (Phase 4).
   addVlan(vlanId: number, name: string): string;
   updateVlan(id: string, before: Partial<Vlan>, after: Partial<Vlan>): void;
@@ -934,11 +992,44 @@ export interface ProjectStore {
   /** Deep-copy a rack with its mounted gear and intra-rack cables. Returns the new id. */
   cloneRack(rackId: string): string | null;
   racksAll(): Rack[];
+  // Locations (schema v5) — the spatial hierarchy.
+  addLocation(name: string, kind: LocationKind, parentId?: string): string;
+  updateLocation(id: string, before: Partial<Location>, after: Partial<Location>): void;
+  /**
+   * Move a node under a new parent (pass `undefined` to promote to a root).
+   * REFUSES and returns false if it would create a cycle — the model never holds
+   * a cycle we would then have to report.
+   */
+  reparentLocation(id: string, parentId: string | undefined): boolean;
+  /**
+   * Delete an EMPTY location. Returns the blockers when it still holds child
+   * locations, racks or devices (E14/SD-13): blocked, never cascaded, so a subtree
+   * cannot be lost to one click. `null` = deleted.
+   */
+  deleteLocation(id: string): DeleteBlockers | null;
+  /** Point a rack at a location (`undefined` unplaces it). One undoable edit. */
+  setRackLocation(rackId: string, locationId: string | undefined): void;
+  /** Point a device at a location (`undefined` unplaces it). One undoable edit. */
+  setDeviceLocation(deviceId: string, locationId: string | undefined): void;
+  /**
+   * Convert legacy free-text `Rack.site` values into real site locations
+   * (SD-10/OQ-1) as ONE undoable transaction. Never clobbers a rack that already
+   * has a `locationId`, and never clears `site`. Returns how many of each it made.
+   */
+  convertSitesToLocations(): { created: number; assigned: number };
+  locationsAll(): Location[];
   // Rack designer (schema v3) — placement + physical cabling.
   /** Validate + write a device's rack slot atomically. Returns the fit result. */
   placeInRack(deviceId: string, rackId: string, slot: Slot): FitResult;
   /** Clear a device's rack placement (move to the unplaced tray). */
   unmountFromRack(deviceId: string): void;
+  /** Create a device already mounted in a rack, as ONE undo. Null if the slot can't take it. */
+  mountNewDevice(
+    type: DeviceType,
+    fields: Partial<Device>,
+    rackId: string,
+    slot: Slot,
+  ): string | null;
   /** Add a physical cable; returns its id, or null if the connection is invalid. */
   connectRackCable(
     aEnd: RackCableEnd,
@@ -947,6 +1038,12 @@ export interface ProjectStore {
     label?: string,
     lengthFt?: number,
   ): string | null;
+  /** Run several cables as ONE undo entry, skipping any that are invalid. Returns count made. */
+  connectRackCables(
+    runs: { aEnd: RackCableEnd; bEnd: RackCableEnd; color: string; lengthFt?: number }[],
+  ): number;
+  /** Move one plug of a cable to another free port (one undo). False if the port can't take it. */
+  moveRackCableEnd(id: string, end: 'a' | 'b', to: RackCableEnd, lengthFt?: number): boolean;
   updateRackCable(id: string, before: Partial<RackCable>, after: Partial<RackCable>): void;
   /** Estimate + fill length (ft) from rack geometry for every cable missing one. Returns count updated. */
   autoLengthRackCables(): number;
@@ -1013,6 +1110,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     const active = get()?.activeLayerId; // get() is undefined during store init
     if (active && model.layers.has(active)) return active;
     return model.layers.keys().next().value ?? 'default';
+  }
+
+  /** Is this a real port on a real device? */
+  function portExists(end: RackCableEnd): boolean {
+    return (model.devices.get(end.deviceId)?.interfaces ?? []).some((i) => i.id === end.ifaceId);
   }
 
   /**
@@ -1092,10 +1194,16 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const deviceCount = rackId
         ? [...model.devices.values()].filter((d) => d.rackId === rackId).length
         : model.devices.size;
+      // The rack's own placement, derived — never stored, so a rename upstream is
+      // reflected the next time the block is regenerated.
+      const locationPath = rack
+        ? locationPathOf([...model.locations.values()], rack.locationId)
+        : '';
       return titleBlockBlocks({
         projectName: model.project.name,
         rackName: rack?.name,
         date,
+        ...(locationPath ? { location: locationPath } : {}),
         deviceCount,
       });
     }
@@ -1585,7 +1693,12 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
   return {
     rev: 0,
     selection: new Set<string>(),
+    selectedPort: null,
     issues: [],
+    showHealth: false,
+    setShowHealth(on) {
+      if (get().showHealth !== on) set({ showHealth: on });
+    },
     invariantsEnabled: new Set<string>(),
     customRules: [],
     rulesEnforced: new Set<string>(),
@@ -2870,12 +2983,14 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       set({
         rev: get().rev + 1,
         selection: new Set([...get().selection].filter(exists)),
+        selectedPort: null,
         issues: validate({
           devices: [...model.devices.values()],
           links: [...model.links.values()],
           vlans: [...model.vlans.values()],
           subnets: [...model.subnets.values()],
           racks: [...model.racks.values()],
+          locations: [...model.locations.values()],
           rackCables: [...model.rackCables.values()],
         }),
         canUndo: history.canUndo,
@@ -3492,6 +3607,62 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       );
     },
 
+    pairPassThrough(deviceId) {
+      const d = model.devices.get(deviceId);
+      if (!d) return null;
+      // Refuse non-panels: the trace engine only passes through patch panels, so
+      // coupling a switch would create wiring that is silently never followed.
+      if (!isTransitive(d.type)) return null;
+
+      const existing = d.interfaces ?? [];
+      const plan = planPassThroughPairs(d);
+      if (plan.createRear.length === 0 && plan.couple.length === 0) {
+        return { created: 0, coupled: 0 };
+      }
+
+      // Copy first: the `before` snapshot must keep pointing at the untouched array.
+      const next = existing.map((i) => ({ ...i }));
+      const byId = new Map(next.map((i) => [i.id, i]));
+
+      for (const { frontIfaceId, rearIfaceId } of plan.couple) {
+        const front = byId.get(frontIfaceId);
+        const rear = byId.get(rearIfaceId);
+        if (!front || !rear) continue;
+        front.side = 'front';
+        front.throughTo = rear.id;
+        rear.side = 'rear';
+        rear.throughTo = front.id;
+      }
+
+      for (const { frontIfaceId, name } of plan.createRear) {
+        const front = byId.get(frontIfaceId);
+        if (!front) continue;
+        // `kind` carries the media (RJ45 / LC), which is physically identical on both
+        // faces of a pass-through. Speed and VLAN are usage properties, not wiring,
+        // so the rear port starts clean.
+        const rear = createInterface(name, {
+          side: 'rear',
+          throughTo: front.id,
+          ...(front.kind ? { kind: front.kind } : {}),
+        });
+        front.side = 'front';
+        front.throughTo = rear.id;
+        next.push(rear);
+      }
+
+      // Boundary BEFORE the commit, not just after. This action emits an
+      // UpdateDeviceCommand keyed on `interfaces` — exactly what `addInterface`
+      // emits — so without a leading boundary it MERGES BACKWARDS into a preceding
+      // run of port additions and one undo wipes the ports too.
+      history.commitCoalesceBoundary();
+      commit(
+        new UpdateDeviceCommand(deviceId, { interfaces: existing }, { interfaces: next }),
+      );
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return { created: plan.createRear.length, coupled: plan.couple.length };
+    },
+
     deleteInterface(deviceId, ifaceId) {
       const d = model.devices.get(deviceId);
       if (!d) return;
@@ -3609,20 +3780,22 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       settleRuleGuard();
       commit(new DeleteCommand(deviceIds, linkIds, objectIds), { reindex: true });
       history.commitCoalesceBoundary();
-      set({ selection: new Set() });
+      // Deleting gear can strand the port scope on a device that no longer exists.
+      // The inspector also resolves defensively, but clearing here keeps state honest.
+      set({ selection: new Set(), selectedPort: null });
       get().runValidation();
     },
 
     select(ids, additive = false) {
       const next = additive ? new Set(get().selection) : new Set<string>();
       for (const id of ids) next.add(id);
-      set({ selection: next });
+      set({ selection: next, selectedPort: null });
     },
 
     boxSelect(box, additive = false) {
       const next = additive ? new Set(get().selection) : new Set<string>();
       for (const id of index.query(box)) next.add(id);
-      set({ selection: next });
+      set({ selection: next, selectedPort: null });
     },
 
     lassoSelect(points, additive = false) {
@@ -3634,7 +3807,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       for (const o of model.objects.values()) {
         if (inside(o.x + o.width / 2, o.y + o.height / 2)) next.add(o.id);
       }
-      set({ selection: next });
+      set({ selection: next, selectedPort: null });
     },
 
     selectAll() {
@@ -3648,7 +3821,44 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     clearSelection() {
-      set({ selection: new Set() });
+      set({ selection: new Set(), selectedPort: null });
+    },
+
+    selectPort(deviceId, ifaceId) {
+      const d = model.devices.get(deviceId);
+      if (!d) return false;
+      if (!(d.interfaces ?? []).some((i) => i.id === ifaceId)) return false;
+      set({ selectedPort: { deviceId, ifaceId } });
+      return true;
+    },
+
+    clearSelectedPort() {
+      if (get().selectedPort) set({ selectedPort: null });
+    },
+
+    tracePort(deviceId, ifaceId) {
+      return traceFrom([...model.devices.values()], [...model.rackCables.values()], {
+        deviceId,
+        ifaceId,
+      });
+    },
+
+    reconcileCabling() {
+      return reconcile(
+        [...model.devices.values()],
+        [...model.links.values()],
+        [...model.rackCables.values()],
+      );
+    },
+
+    portLabel(deviceId, ifaceId) {
+      return portPath(
+        [...model.locations.values()],
+        [...model.racks.values()],
+        [...model.devices.values()],
+        deviceId,
+        ifaceId,
+      );
     },
 
     duplicateSelection() {
@@ -3743,6 +3953,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         vlans: [...model.vlans.values()],
         subnets: [...model.subnets.values()],
         racks: [...model.racks.values()],
+        locations: [...model.locations.values()],
         rackCables: [...model.rackCables.values()],
       });
       // Topology health rides the same debounce — all O(V+E), main-thread (eng-review lock).
@@ -4123,6 +4334,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           vlans: [...model.vlans.values()],
           subnets: [...model.subnets.values()],
           racks: [...model.racks.values()],
+          locations: [...model.locations.values()],
           rackCables: [...model.rackCables.values()],
         }),
         // Declared rules travel with the file (built-in v6 + custom v7): adopt the
@@ -4247,6 +4459,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return [...model.devices.values()];
     },
 
+    linkCount: () => model.links.size,
     linksAll() {
       return [...model.links.values()];
     },
@@ -4330,6 +4543,98 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       }
       history.commitCoalesceBoundary();
     },
+    addLocation(name, kind, parentId) {
+      const l = createLocation(name, kind, parentId ? { parentId } : {});
+      commit(new AddLocationCommand(l));
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return l.id;
+    },
+    updateLocation(id, before, after) {
+      commit(new UpdateLocationCommand(id, before, after));
+      get().runValidation();
+    },
+    reparentLocation(id, parentId) {
+      if (!model.locations.has(id)) return false;
+      // Guard BEFORE writing: a command's contract is reversibility, not legality.
+      if (parentId != null && !model.locations.has(parentId)) return false;
+      const locs = [...model.locations.values()];
+      if (wouldCycle(locs, id, parentId)) return false;
+      const current = model.locations.get(id)!;
+      if ((current.parentId ?? undefined) === (parentId ?? undefined)) return true;
+      commit(
+        new UpdateLocationCommand(
+          id,
+          { parentId: current.parentId },
+          { parentId: parentId },
+        ),
+      );
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return true;
+    },
+    deleteLocation(id) {
+      if (!model.locations.has(id)) return null;
+      const blockers = deleteBlockers(
+        [...model.locations.values()],
+        [...model.racks.values()],
+        [...model.devices.values()],
+        id,
+      );
+      if (isBlocked(blockers)) return blockers;
+      commit(new DeleteLocationCommand(id));
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return null;
+    },
+    setRackLocation(rackId, locationId) {
+      const r = model.racks.get(rackId);
+      if (!r) return;
+      if (locationId != null && !model.locations.has(locationId)) return;
+      commit(
+        new UpdateRackCommand(rackId, { locationId: r.locationId }, { locationId }),
+      );
+      history.commitCoalesceBoundary();
+      get().runValidation();
+    },
+    setDeviceLocation(deviceId, locationId) {
+      const d = model.devices.get(deviceId);
+      if (!d) return;
+      if (locationId != null && !model.locations.has(locationId)) return;
+      commit(
+        new UpdateDeviceCommand(deviceId, { locationId: d.locationId }, { locationId }),
+      );
+      history.commitCoalesceBoundary();
+      get().runValidation();
+    },
+    convertSitesToLocations() {
+      const plan = planSiteConversion([...model.racks.values()]);
+      if (plan.names.length === 0) return { created: 0, assigned: 0 };
+
+      // Mint the sites first so their ids are known, then point the racks at them —
+      // all inside ONE transaction, so undo restores the exact prior state.
+      const created = plan.names.map((name) => createLocation(name, 'site'));
+      const cmds: Command[] = created.map((l) => new AddLocationCommand(l));
+      for (const [rackId, nameIdx] of plan.assign) {
+        const rack = model.racks.get(rackId);
+        if (!rack) continue;
+        cmds.push(
+          new UpdateRackCommand(
+            rackId,
+            { locationId: rack.locationId },
+            { locationId: created[nameIdx]!.id },
+          ),
+        );
+      }
+      commit(transaction('Convert sites to locations', cmds));
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return { created: created.length, assigned: plan.assign.size };
+    },
+    locationsAll() {
+      return [...model.locations.values()];
+    },
+
     cloneRack(rackId) {
       const src = model.racks.get(rackId);
       if (!src) return null;
@@ -4391,7 +4696,9 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           if (!p) continue;
           const catalog = td.catalogId ? catalogById(td.catalogId) : undefined;
           const interfaces = p.ports > 0
-            ? Array.from({ length: p.ports }, (_, i) => createInterface(p.portName(i)))
+            ? Array.from({ length: p.ports }, (_, i) =>
+                createInterface(p.portName(i), isPowerDevice(p.type) ? { kind: DEFAULT_OUTLET_MEDIA } : {}),
+              )
             : [];
           const dev = createDevice(p.type, -9999, -9999, firstLayerId(), {
             ...(td.name ? { name: td.name } : {}),
@@ -4573,6 +4880,24 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       history.commitCoalesceBoundary();
       return { ok: true };
     },
+    mountNewDevice(type, fields, rackId, slot) {
+      const rack = model.racks.get(rackId);
+      if (!rack) return null;
+      const occupants = [...model.devices.values()].filter((d) => d.rackId === rackId);
+      const depth = isFullDepth(type) ? 'full' : 'shallow';
+      if (!canFit(rack, occupants, { ...slot, depth }).ok) return null;
+      const { ru, ruSpan, mount, side, bay } = slot;
+      // Parked far off the network canvas: rack gear isn't part of that drawing.
+      const device: Device = {
+        ...createDevice(type, -9999, -9999, firstLayerId()),
+        ...fields,
+        rackId, ru, ruSpan, mount, side, bay,
+      };
+      commit(new AddDeviceCommand(device));
+      index.insert(device.id, deviceBox(device));
+      history.commitCoalesceBoundary();
+      return device.id;
+    },
     unmountFromRack(deviceId) {
       const d = model.devices.get(deviceId);
       if (!d || d.rackId == null) return;
@@ -4587,11 +4912,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
     connectRackCable(aEnd, bEnd, color, label, lengthFt) {
       const existing = [...model.rackCables.values()];
-      const hasEnd = (end: RackCableEnd) => {
-        const d = model.devices.get(end.deviceId);
-        return (d?.interfaces ?? []).some((iface) => iface.id === end.ifaceId);
-      };
-      if (!hasEnd(aEnd) || !hasEnd(bEnd)) return null;
+      if (!portExists(aEnd) || !portExists(bEnd)) return null;
       if (!checkConnect(existing, aEnd, bEnd).ok) return null;
       const cable = createRackCable(aEnd, bEnd, color, {
         ...(label ? { label } : {}),
@@ -4600,6 +4921,44 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       commit(new AddRackCableCommand(cable));
       history.commitCoalesceBoundary();
       return cable.id;
+    },
+    connectRackCables(runs) {
+      const planned = [...model.rackCables.values()];
+      const cmds: Command[] = [];
+      for (const r of runs) {
+        if (!portExists(r.aEnd) || !portExists(r.bEnd)) continue;
+        if (!checkConnect(planned, r.aEnd, r.bEnd).ok) continue;
+        const cable = createRackCable(
+          r.aEnd,
+          r.bEnd,
+          r.color,
+          r.lengthFt ? { lengthFt: r.lengthFt } : {},
+        );
+        planned.push(cable); // later runs must respect earlier ones in the same batch
+        cmds.push(new AddRackCableCommand(cable));
+      }
+      if (!cmds.length) return 0;
+      commit(transaction('Connect ports', cmds));
+      history.commitCoalesceBoundary();
+      return cmds.length;
+    },
+    moveRackCableEnd(id, end, to, lengthFt) {
+      const cable = model.rackCables.get(id);
+      if (!cable || !portExists(to)) return false;
+      const others = [...model.rackCables.values()].filter((c) => c.id !== id);
+      const fixed = end === 'a' ? cable.bEnd : cable.aEnd;
+      if (!checkConnect(others, fixed, to).ok) return false;
+      const key = end === 'a' ? 'aEnd' : 'bEnd';
+      history.commitCoalesceBoundary(); // two re-plugs in a row are two undos
+      commit(
+        new UpdateRackCableCommand(
+          id,
+          { [key]: cable[key], lengthFt: cable.lengthFt },
+          { [key]: to, lengthFt: lengthFt ?? cable.lengthFt },
+        ),
+      );
+      history.commitCoalesceBoundary();
+      return true;
     },
     updateRackCable(id, before, after) {
       commit(new UpdateRackCableCommand(id, before, after));

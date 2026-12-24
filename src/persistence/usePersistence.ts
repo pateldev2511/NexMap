@@ -108,6 +108,10 @@ interface FileBinding {
   fileName: string;
 }
 
+const STORAGE_BLOCKED =
+  "This browser is blocking site storage, so settings won't be remembered and " +
+  'autosave may be off. Save a .nexmap file to keep your work.';
+
 /**
  * Orchestrates all persistence (eng review M4): debounced IndexedDB autosave gated
  * on the Web Locks writer role, crash recovery on launch, and `.nexmap` save/open
@@ -133,10 +137,11 @@ export function usePersistence(): Persistence {
   /** Inform the user when an opened file was upgraded to a newer schema (forward-only). */
   function noticeIfMigrated(migratedFrom: number | undefined) {
     if (migratedFrom == null) return;
-    setNotice(
+    const upgraded =
       `Upgraded this file from schema v${migratedFrom} to v${SCHEMA_VERSION}. ` +
-        `Older NexMap builds won't open it once you save — keep a copy of the original if you need it.`,
-    );
+        `Older NexMap builds won't open it once you save — keep a copy of the original if you need it.`;
+    // Losing work matters more than a format note: never replace the storage warning.
+    setNotice(prefsPersistent() ? upgraded : `${STORAGE_BLOCKED} ${upgraded}`);
   }
 
   /**
@@ -309,12 +314,7 @@ export function usePersistence(): Persistence {
         setRecoverable(read.value);
       }
     })();
-    if (!prefsPersistent()) {
-      setNotice(
-        "This browser is blocking site storage, so settings won't be remembered and " +
-          'autosave may be off. Save a .nexmap file to keep your work.',
-      );
-    }
+    if (!prefsPersistent()) setNotice(STORAGE_BLOCKED);
     return () => {
       cancelled = true;
     };
