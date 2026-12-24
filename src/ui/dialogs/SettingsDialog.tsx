@@ -16,6 +16,7 @@ import {
 import { setFx, useFx } from '@/fx/fx';
 import type { WheelAction } from '@/input/wheel';
 import { canWriteBack, canOpenPicker } from '@/persistence/fsaccess';
+import { clearSnapshots } from '@/persistence/snapshots';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -62,17 +63,19 @@ export function SettingsDialog({
   async function clearData() {
     if (
       !confirm(
-        'Delete ALL local NexMap data (autosaves + preferences)? This cannot be undone. Export your project first if you want to keep it.',
+        'Delete ALL local NexMap data (autosaves, version history and preferences)? This cannot be undone. Export your project first if you want to keep it.',
       )
     )
       return;
     try {
       clearPrefs();
-      if (idbAvailable)
+      if (idbAvailable) {
+        await clearSnapshots();
         await new Promise<void>((res) => {
           const r = indexedDB.deleteDatabase('nexmap');
           r.onsuccess = r.onerror = r.onblocked = () => res();
         });
+      }
     } finally {
       location.reload();
     }
@@ -242,7 +245,7 @@ export function SettingsDialog({
           >
             <div className={styles.summary}>
               All NexMap data stays on this device. Clearing browser data or using a
-              private window can erase autosaves — export a <code>.nexmap</code> file to
+              private window can erase autosaves and version history — export a <code>.nexmap</code> file to
               keep work.
             </div>
             <button

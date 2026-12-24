@@ -158,6 +158,7 @@ import {
   AddSubnetCommand,
   AddVlanCommand,
   DeleteCommand,
+  ReplaceDocumentCommand,
   DeleteLayerCommand,
   DeleteLocationCommand,
   DeleteRackCableCommand,
@@ -950,6 +951,12 @@ export interface ProjectStore {
   /** On-demand redundancy: count edge-disjoint paths between two devices (opt-in, not debounced). */
   checkRedundancy(sourceId: string, targetId: string): number;
   loadDoc(doc: NexMapDocument): void;
+  /**
+   * Put another version of THIS project in place of the open design, as one undo
+   * step. Unlike loadDoc it's an edit: undo history and the file binding stay, and
+   * the design is marked unsaved.
+   */
+  restoreVersion(doc: NexMapDocument): void;
   getDocument(): NexMapDocument;
   newProject(now: string): void;
 
@@ -1089,6 +1096,26 @@ const beforeSwapListeners = new Set<() => void>();
 export function onBeforeDocumentSwap(listener: () => void): () => void {
   beforeSwapListeners.add(listener);
   return () => beforeSwapListeners.delete(listener);
+}
+
+/**
+ * Callbacks run just before a large edit lands, while getDocument() still returns the
+ * design without it — version history keeps a copy here.
+ */
+export type BigEdit = 'before-import' | 'before-nextext' | 'before-template' | 'before-fixes';
+const beforeBigEditListeners = new Set<(edit: BigEdit) => void>();
+export function onBeforeBigEdit(listener: (edit: BigEdit) => void): () => void {
+  beforeBigEditListeners.add(listener);
+  return () => beforeBigEditListeners.delete(listener);
+}
+function beforeBigEdit(edit: BigEdit): void {
+  for (const fn of [...beforeBigEditListeners]) {
+    try {
+      fn(edit);
+    } catch {
+      /* a listener's failure must not block the edit */
+    }
+  }
 }
 
 export const useProjectStore = create<ProjectStore>((rawSet, get) => {
@@ -2244,6 +2271,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     insertTemplate(key) {
       const built = buildTemplateObjects(key, placementCenter(), firstLayerId());
       if (!built) return [];
+      beforeBigEdit('before-template');
       const { devices, links } = built;
       const cmds: Command[] = [
         ...devices.map((d) => new AddDeviceCommand(d)),
@@ -2859,6 +2887,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     fixAllSafeIssues() {
+      if (Object.values(get().conductorFixCounts()).some((n) => n > 0)) beforeBigEdit('before-fixes');
       // Dependency order: remove garbage links first, then clear stale port refs
       // on survivors; name/de-dupe names; then addressing — de-dupe IPs, draw
       // covering subnets, and finally adopt gateways (so it sees the new subnets).
@@ -2887,6 +2916,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     importObjects(devices, links) {
       if (devices.length === 0 && links.length === 0) return;
+      beforeBigEdit('before-import');
       const cmds: Command[] = [
         ...devices.map((d) => new AddDeviceCommand(d)),
         ...links.map((l) => new AddLinkCommand(l)),
@@ -2908,6 +2938,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     importSemantics(subnets, vlans) {
       if (subnets.length === 0 && vlans.length === 0) return;
+      beforeBigEdit('before-import');
       const cmds: Command[] = [
         ...subnets.map((s) => new AddSubnetCommand(s)),
         ...vlans.map((v) => new AddVlanCommand(v)),
@@ -2955,6 +2986,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         return { ok: true, changed: false, diagnostics: result.diagnostics, plan };
       }
 
+      beforeBigEdit('before-nextext');
       // One undoable transaction. Removals first (a device's links and rack cables
       // cascade with it, as with any delete), then in-place patches, then additions.
       // Canvas objects, racks and layers are deliberately not part of it.
@@ -4363,6 +4395,66 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         projection: 'flat',
         cameraTick: 0,
       });
+    },
+
+    restoreVersion(doc) {
+      if (get().readOnly) return;
+      const strings = (x: unknown): string[] =>
+        Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [];
+      const next = { ...doc, project: { ...doc.project, id: model.project.id } };
+      const invariants = new Set(strings(doc.invariants));
+      const customRules = (Array.isArray(doc.customRules) ? doc.customRules : [])
+        .map(sanitizeStoredRule)
+        .filter((r): r is CustomRuleSpec => r !== null);
+      const declared = new Set([...invariants, ...customRules.map((r) => r.id)]);
+      const enforced = new Set(strings(doc.enforcedRules).filter((id) => declared.has(id)));
+      const command = new ReplaceDocumentCommand(
+        'Restore version',
+        fromDocument(next),
+        {
+          base: next,
+          rules: { invariants, customRules, enforced },
+        },
+        {
+          read: () => ({
+            base: baseDoc,
+            rules: {
+              invariants: get().invariantsEnabled,
+              customRules: get().customRules,
+              enforced: get().rulesEnforced,
+            },
+          }),
+          write: ({ base, rules }) => {
+            baseDoc = base;
+            writeRules(rules);
+          },
+        },
+      );
+      judgePendingEdit();
+      history.commitCoalesceBoundary();
+      history.dispatch(command, model);
+      history.commitCoalesceBoundary();
+      // The restored design is the new baseline: an enforced rule it doesn't meet
+      // must not take the restore back.
+      ruleGuard = null;
+      settleRuleGuard();
+      rebuildIndex();
+      resetIssueIds();
+      activeViewHiddenLayers = null;
+      set({
+        rev: get().rev + 1,
+        selection: new Set(),
+        selectedPort: null,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        projectName: model.project.name,
+        activeLayerId: model.layers.has(get().activeLayerId)
+          ? get().activeLayerId
+          : (model.layers.keys().next().value ?? 'default'),
+        activeViewId: null,
+      });
+      get().runValidation();
     },
 
     getDocument() {

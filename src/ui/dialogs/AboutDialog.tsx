@@ -44,7 +44,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
               <li>No login, no account, no server, no cloud sync.</li>
               <li>
                 Projects autosave to this browser (IndexedDB) and to <code>.nexmap</code>{' '}
-                files you save yourself.
+                files you save yourself. Version history stays in this browser too.
               </li>
               <li>
                 A runtime network tripwire blocks any request to a non-local URL, and a
