@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
+import { keys } from '@/lib/platform';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 const s = () => useProjectStore.getState();
@@ -317,7 +318,7 @@ describe('deleting what a rule depends on', () => {
     s().addCustomRule('count', 'firewall', '', 2);
     s().select([f1]);
     s().deleteSelection();
-    expect(s().flash).toBe('That delete broke At least 2 “firewall”. ⌘Z puts it back.');
+    expect(s().flash).toBe(`That delete broke At least 2 “firewall”. ${keys('⌘Z')} puts it back.`);
   });
 
   it('stays quiet when nothing held breaks (or nothing is declared)', () => {

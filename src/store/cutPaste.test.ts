@@ -175,7 +175,7 @@ describe('cut + paste is a move (#51)', () => {
     expect(s().getDevice(b)!.rackId).toBe(rack);
   });
 
-  it('a second paste of the same cut is an ordinary copy (fresh ids, no addresses, no links)', () => {
+  it('a second paste of the same cut is an ordinary copy (fresh ids, no addresses, its own link)', () => {
     const { a, b } = cabledPair();
     s().select([a, b]);
     s().cutSelection();
@@ -186,7 +186,7 @@ describe('cut + paste is a move (#51)', () => {
     const copies = devices.filter((d) => d.id !== a && d.id !== b);
     expect(copies).toHaveLength(2);
     expect(copies.every((d) => d.managementIp === undefined)).toBe(true);
-    expect(s().linksAll()).toHaveLength(1); // only the moved pair's own link
+    expect(s().linksAll()).toHaveLength(2); // the moved pair's link and the copies'
   });
 
   it('pasting after undoing the cut copies rather than duplicating identities', () => {
@@ -250,7 +250,48 @@ describe('cut + paste is a move (#51)', () => {
 });
 
 describe('copy and duplicate keep copy semantics', () => {
-  it('copy + paste of a cabled pair makes address-free clones and no links', () => {
+  /** The copies' own link, on the copies' own ports, with none of the originals' ids. */
+  function expectCabledCopy(ids: string[]) {
+    expect(s().linksAll()).toHaveLength(2);
+    const l = s().linksAll().find((x) => ids.includes(x.sourceId))!;
+    expect(ids).toContain(l.targetId);
+    const port = (deviceId: string, ifaceId?: string) => s().getDevice(deviceId)!.interfaces!.find((i) => i.id === ifaceId);
+    expect(port(l.sourceId, l.sourceIfaceId)).toMatchObject({ name: 'Gi0/1', vlan: 10 });
+    expect(port(l.targetId, l.targetIfaceId)).toMatchObject({ name: 'Gi1/0/24', vlan: 10 });
+    expect(l).toMatchObject({ bandwidth: '1G' });
+    const all = s().devicesAll().flatMap((d) => d.interfaces ?? []);
+    expect(new Set(all.map((i) => i.id)).size).toBe(all.length);
+    expect(ids.flatMap((id) => s().getDevice(id)!.interfaces!).every((i) => i.ip === undefined)).toBe(true);
+  }
+
+  it('a copied branch gets free names in its own style, keeps its bends, and is one undo', () => {
+    const a = s().addDeviceAt('switch', 0, 0);
+    const b = s().addDeviceAt('switch', 200, 0);
+    s().updateDevice(a, {}, { name: 'acc-09', managementIp: '10.0.0.9' });
+    s().updateDevice(b, {}, { name: 'Core' });
+    const l = s().connect(a, b)!;
+    s().updateLink(l, {}, { waypoints: [{ x: 100, y: 50 }] });
+    s().endEdit();
+    s().select([a, b]);
+    s().duplicateSelection();
+    s().runValidation();
+    expect(s().devicesAll().map((d) => d.name)).toEqual(['acc-09', 'Core', 'acc-10', 'Core 2']);
+    expect(s().issues.filter((i) => /share|assigned/.test(i.message))).toEqual([]);
+    expect(s().linksAll()[1]!.waypoints).toEqual([{ x: 124, y: 74 }]);
+    expect(s().flash).toBe('Copied without IP addresses: the copy needs its own.');
+    s().undo();
+    expect(s().devicesAll()).toHaveLength(2);
+    expect(s().linksAll()).toHaveLength(1);
+  });
+
+  it('leaves out a link to a device that was not copied', () => {
+    const { a } = cabledPair();
+    s().select([a]);
+    s().duplicateSelection();
+    expect(s().linksAll()).toHaveLength(1);
+  });
+
+  it('copy + paste of a cabled pair makes address-free clones, cabled the same way', () => {
     const { a, b } = cabledPair();
     s().select([a, b]);
     s().copySelection();
@@ -261,7 +302,7 @@ describe('copy and duplicate keep copy semantics', () => {
     // Offset clones of the originals, as before.
     const xs = [s().getDevice(a)!.x, s().getDevice(b)!.x].map((x) => x + 24).sort();
     expect(copies.map((d) => d.x).sort()).toEqual(xs);
-    expect(s().linksAll()).toHaveLength(1);
+    expectCabledCopy(copies.map((d) => d.id));
   });
 
   it('duplicate stays a copy', () => {
@@ -271,7 +312,7 @@ describe('copy and duplicate keep copy semantics', () => {
     const copies = s().devicesAll().filter((d) => d.id !== a && d.id !== b);
     expect(copies).toHaveLength(2);
     expect(copies.every((d) => d.managementIp === undefined)).toBe(true);
-    expect(s().linksAll()).toHaveLength(1);
+    expectCabledCopy(copies.map((d) => d.id));
   });
 
   it('copying after a cut replaces the pending move', () => {

@@ -19,6 +19,7 @@ import {
   hasMinimum,
   isCustomRuleRestorable,
   namingCanGenerate,
+  plays,
   violationTodo,
 } from '@/model/invariants';
 import { parseRuleIntent } from '@/model/ruleIntent';
@@ -32,6 +33,7 @@ import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
 import { setFx, useFx } from './fx/fx';
 import { preloadSprites } from './canvas/sprites';
 import { readPref, writePref } from './lib/prefs';
+import { keys } from './lib/platform';
 import { toggleTheme, useResolvedTheme } from './lib/settings';
 import { installTooltips } from './ui/tooltip';
 import {
@@ -534,7 +536,7 @@ export function App() {
       <button
         className={shell.topbarBtn}
         onClick={() => setShowPalette(true)}
-        title="Command menu (⌘K)"
+        title={`Command menu (${keys('⌘K')})`}
         aria-label="Open command menu"
       >
         <NexIcon name="search" />
@@ -557,13 +559,15 @@ export function App() {
                   <NexIcon name="presentation" />
                   <span>Presentation</span>
                 </button>
-                <button
-                  className={shell.menuItem}
-                  onClick={() => { setView((v) => (v === 'editor' ? 'perf' : 'editor')); close(); }}
-                >
-                  <NexIcon name="inspector" />
-                  <span>{view === 'editor' ? 'Performance harness' : 'Editor'}</span>
-                </button>
+                {import.meta.env.DEV && (
+                  <button
+                    className={shell.menuItem}
+                    onClick={() => { setView((v) => (v === 'editor' ? 'perf' : 'editor')); close(); }}
+                  >
+                    <NexIcon name="inspector" />
+                    <span>{view === 'editor' ? 'Performance harness' : 'Editor'}</span>
+                  </button>
+                )}
                 <button className={shell.menuItem} onClick={() => { setShowOutline(true); close(); }}>
                   <NexIcon name="library" />
                   <span>Topology outline</span>
@@ -904,11 +908,11 @@ export function App() {
               // Commands relevant in both designers.
               const generic: PaletteCommand[] = [
                 { id: 'new', label: 'New project', hint: '⌥N', group: 'File', run: () => void handleNew() },
-                { id: 'open', label: 'Open .nexmap…', hint: '⌘O', group: 'File', run: () => void handleOpen() },
-                { id: 'save', label: 'Save', hint: '⌘S', group: 'File', run: () => void persistence.save() },
+                { id: 'open', label: 'Open .nexmap…', hint: keys('⌘O'), group: 'File', run: () => void handleOpen() },
+                { id: 'save', label: 'Save', hint: keys('⌘S'), group: 'File', run: () => void persistence.save() },
                 { id: 'history', label: 'Version history…', hint: '⌥H', group: 'File', run: () => setShowHistory(true) },
-                { id: 'undo', label: 'Undo', hint: '⌘Z', group: 'Edit', run: doUndo },
-                { id: 'redo', label: 'Redo', hint: '⌘⇧Z', group: 'Edit', run: doRedo },
+                { id: 'undo', label: 'Undo', hint: keys('⌘Z'), group: 'Edit', run: doUndo },
+                { id: 'redo', label: 'Redo', hint: keys('⌘⇧Z'), group: 'Edit', run: doRedo },
                 {
                   id: 'switch',
                   label: mode === 'rack' ? 'Open in Network designer' : 'Open in Rack designer',
@@ -917,7 +921,7 @@ export function App() {
                   run: switchDesigner,
                 },
                 { id: 'theme', label: 'Toggle theme', group: 'View', run: toggleTheme },
-                { id: 'settings', label: 'Settings', hint: '⌘,', group: 'View', run: () => setShowSettings(true) },
+                { id: 'settings', label: 'Settings', hint: keys('⌘,'), group: 'View', run: () => setShowSettings(true) },
                 { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
@@ -940,13 +944,15 @@ export function App() {
               // palette and it appears, selected, with the view jumped to it — the
               // declarative "type to create" flow, unified with the one Cmd+K surface
               // (no second type-driven modal, per the design review).
+              const picked = [...st().selection].flatMap((id) => st().getDevice(id) ?? []);
+              const beside = picked.length === 1 ? picked[0]!.name || 'the selected device' : null;
               const deviceSummon: PaletteCommand[] = QUICK_CREATE_TYPES.map((t) => ({
                 id: `add-${t}`,
                 label: `Add ${defaultDeviceName(t)}`,
-                hint: 'device',
+                hint: beside ? `connected to ${beside}` : 'device',
                 group: 'Build',
-                // Summon-at-cursor: lands where you're looking and auto-wires to the
-                // nearest node — the store owns placement + wiring (one undo).
+                // Lands where you're looking, or beside the one selected device and
+                // connected to it — the store owns placement + wiring (one undo).
                 run: () => st().summonDevice(t),
               }));
               // Conductor: scaffold a whole topology into the current diagram, at the
@@ -1226,7 +1232,7 @@ export function App() {
                   run: () => st().fixAllSafeIssues(),
                 },
                 ...ruleCommands,
-                { id: 'export', label: 'Export…', hint: '⌘E', group: 'File', run: () => setExporting(true) },
+                { id: 'export', label: 'Export…', hint: keys('⌘E'), group: 'File', run: () => setExporting(true) },
                 { id: 'import', label: 'Import…', group: 'File', run: () => setImporting({}) },
                 { id: 'nextext', label: 'NexText (describe in text)…', group: 'Build', run: () => setNexText(true) },
                 {
@@ -1257,7 +1263,7 @@ export function App() {
                   group: 'View',
                   run: () => st().rerouteSelectedLinks(),
                 },
-                { id: 'selectall', label: 'Select all', hint: '⌘A', group: 'Edit', run: () => st().selectAll() },
+                { id: 'selectall', label: 'Select all', hint: keys('⌘A'), group: 'Edit', run: () => st().selectAll() },
                 { id: 'deselect', label: 'Deselect', group: 'Edit', run: () => st().clearSelection() },
                 { id: 'present', label: 'Presentation mode', group: 'View', run: () => setPresentation(true) },
                 { id: 'outline', label: 'Topology outline (accessible list)', group: 'View', run: () => setShowOutline(true) },
@@ -1343,7 +1349,7 @@ export function App() {
                           : preview
                             ? `${violationTodo(preview)}${namingCanGenerate(r.target) ? ' — Restore can rename' : ''}`
                             : 'met now'
-                      : r.kind !== 'count' && !roles.some((x) => x.toLowerCase() === r.fromRole.toLowerCase())
+                      : r.kind !== 'count' && !st().devicesAll().some((d) => plays(d, r.fromRole))
                         ? `no “${r.fromRole}” devices yet`
                         : preview
                           ? violationTodo(preview)
