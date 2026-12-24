@@ -52,7 +52,7 @@ test('dragging port to port creates a cable', async ({ page }) => {
   await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2, { steps: 8 });
   // The live cable rubber-band is visible mid-drag.
   await expect(
-    page.locator('[data-testid="rack-canvas"] line[stroke-dasharray="5 3"]'),
+    page.getByTestId('cable-drag'),
   ).toBeVisible();
   await page.mouse.up();
 
@@ -71,12 +71,12 @@ test('Escape mid-cable-drag kills the rubber band, creates nothing, and does not
   await page.mouse.down();
   await page.mouse.move(ab.x + 40, ab.y + 40, { steps: 4 });
   await expect(
-    page.locator('[data-testid="rack-canvas"] line[stroke-dasharray="5 3"]'),
+    page.getByTestId('cable-drag'),
   ).toBeVisible();
 
   await page.keyboard.press('Escape'); // router → gesture-cancel → machine
   await expect(
-    page.locator('[data-testid="rack-canvas"] line[stroke-dasharray="5 3"]'),
+    page.getByTestId('cable-drag'),
   ).toHaveCount(0);
   await page.mouse.up();
   expect(await cableCount(page)).toBe(before);

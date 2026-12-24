@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { DeviceType } from '@/model/types';
-import { IsoIcon } from '@/canvas/IsoIcon';
-import { FlatIcon } from '@/canvas/FlatIcon';
+import { DeviceThumb } from '@/canvas/DeviceSprite';
 import { BlueprintIcon } from '@/canvas/BlueprintIcon';
-import { deviceVisual } from '@/canvas/deviceVisuals';
-import { FLAT_ART_DEFS } from '@/canvas/deviceFlatArt';
 import { useProjectStore, type Projection } from '@/store/projectStore';
 import { defaultDeviceName } from '@/model/schema';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -58,7 +55,6 @@ const GROUPS: Group[] = [
 ];
 
 function LibraryItem({ type, projection }: { type: DeviceType; projection: Projection }) {
-  const visual = deviceVisual(type);
   return (
     <div
       className={styles.item}
@@ -70,17 +66,14 @@ function LibraryItem({ type, projection }: { type: DeviceType; projection: Proje
       title={`Drag to add ${defaultDeviceName(type)}`}
     >
       <span className={styles.swatch}>
-        {/* Match the active canvas projection: flat tiles in 2D, 3D models in iso,
-            line drawings (in the sidebar's own ink) in blueprint. */}
-        <svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true">
-          {projection === 'iso' ? (
-            <IsoIcon type={type} accent={visual.accent} cx={17} cy={11} size={19} />
-          ) : projection === 'blueprint' ? (
-            <BlueprintIcon type={type} cx={17} cy={13} size={20} ink="currentColor" />
-          ) : (
-            <FlatIcon type={type} accent={visual.accent} cx={17} cy={13} size={18} />
-          )}
-        </svg>
+        {/* Same view as the canvas it will land on. */}
+        {projection === 'blueprint' ? (
+          <svg width="72" height="50" viewBox="0 0 34 26" aria-hidden="true">
+            <BlueprintIcon type={type} cx={17} cy={13} size={22} ink="currentColor" />
+          </svg>
+        ) : (
+          <DeviceThumb type={type} view={projection === 'iso' ? 'iso' : 'hero'} width={72} height={50} />
+        )}
       </span>
       <span className={styles.itemLabel}>{defaultDeviceName(type)}</span>
     </div>
@@ -113,11 +106,6 @@ export function Library() {
 
   return (
     <div className={styles.library}>
-      {/* The chips' icon gradients, once for the whole library (an invisible, not
-          display:none, svg — gradients inside display:none don't paint). */}
-      <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
-        <g dangerouslySetInnerHTML={{ __html: FLAT_ART_DEFS }} />
-      </svg>
       <input
         className={styles.search}
         placeholder="Search components"

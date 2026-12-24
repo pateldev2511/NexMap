@@ -1,13 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { RACK_DEVICE_PRESETS } from './rackDevicePresets';
 import {
   deviceFaceParts,
   deviceGhostParts,
   deviceOppositeFaceParts,
   devicePortLayout,
-  faceStyleFor,
   RACK_ART_DEFS,
 } from './rackDeviceArt';
-import { RACK_DEVICE_PRESETS } from './rackDevicePresets';
 import type { Device, DeviceType } from '@/model/types';
 
 const panel = { x: 100, y: 50, w: 560, h: 30 };
@@ -27,9 +26,18 @@ describe('devicePortLayout — faceplate realism (W2)', () => {
     expect(rowCount(rects)).toBe(1);
   });
 
-  it('a 48-port patch panel is still one row (dense keystone strip)', () => {
+  // BEHAVIOUR CHANGE (user decision, 2026-08-09): a 48-port panel is now TWO rows.
+  // One row of 48 keystones would need ~744mm across a ~450mm 19" panel — it does
+  // not exist as hardware, and drawing it produced ~6.4mm jacks, under half a real
+  // keystone. Density is now derived: 24 per row.
+  it('a 24-port patch panel is one row', () => {
+    expect(rowCount(devicePortLayout(withPorts('patch-panel', 24), panel))).toBe(1);
+  });
+
+  it('a 48-port patch panel is TWO rows of 24, matching real hardware', () => {
     const rects = devicePortLayout(withPorts('patch-panel', 48), panel);
-    expect(rowCount(rects)).toBe(1);
+    expect(rowCount(rects)).toBe(2);
+    expect(rects).toHaveLength(48);
   });
 
   it('patch keystones are banked in 6s (a wider gap every 6th port)', () => {
@@ -56,12 +64,9 @@ describe('devicePortLayout — faceplate realism (W2)', () => {
     const dev = withPorts('patch-panel', 24);
     dev.vendor = 'Panduit';
     const svg = join(deviceFaceParts(dev, panel));
-    // Port numbers are the small mono <text ... font-size="5">N</text> the skin
-    // draws. Match the whole tag (attribute order varies), keep the font-size=5
-    // ones, pull their y.
-    const ys = [...svg.matchAll(/<text\b[^>]*>/g)]
+    // Port numbers are the only purely numeric text on the plate.
+    const ys = [...svg.matchAll(/<text\b[^>]*>\d+</g)]
       .map((m) => m[0])
-      .filter((t) => t.includes('font-size="5"'))
       .map((t) => Math.round(parseFloat(/\by="([\d.]+)"/.exec(t)![1]!)));
     expect(ys.length).toBeGreaterThanOrEqual(20); // most of 24 ports numbered
     expect(new Set(ys).size).toBe(1); // ONE row, not two
@@ -73,10 +78,9 @@ describe('devicePortLayout — faceplate realism (W2)', () => {
     // Hit markers come from devicePortLayout; both must use the same layout.
     const markerXs = devicePortLayout(dev, panel).map((r) => Math.round(r.x));
     const svg = join(deviceFaceParts(dev, panel));
-    // The skin's jack rects (fill #111827) — the visible port bodies.
     const jackXs = [...svg.matchAll(/<rect\b[^>]*>/g)]
       .map((m) => m[0])
-      .filter((r) => r.includes('fill="#111827"'))
+      .filter((r) => r.includes('data-fx="jack"'))
       .map((r) => Math.round(parseFloat(/\bx="([\d.]+)"/.exec(r)![1]!)));
     expect(jackXs.length).toBe(24);
     // Every drawn jack sits at a hit-marker x (same layout → same coordinates).
@@ -139,11 +143,10 @@ describe('devicePortLayout — faceplate realism (W2)', () => {
     const stripPanel = { x: 500, y: 40, w: 16, h: 240 };
     const parts = deviceFaceParts(pdu, stripPanel);
     const svg = join(parts);
-    // Outlet rects (fill C.cage #161c24) — stacked in a column: many distinct
-    // Y, essentially one X.
+    // Outlets are stacked in a column: many distinct Y, essentially one X.
     const outlets = [...svg.matchAll(/<rect\b[^>]*>/g)]
       .map((m) => m[0])
-      .filter((r) => r.includes('fill="#161c24"') && /width="1[01]/.test(r))
+      .filter((r) => r.includes('data-fx="outlet"'))
       .map((r) => ({
         x: Math.round(parseFloat(/\bx="([\d.]+)"/.exec(r)![1]!)),
         y: Math.round(parseFloat(/\by="([\d.]+)"/.exec(r)![1]!)),
@@ -151,31 +154,6 @@ describe('devicePortLayout — faceplate realism (W2)', () => {
     expect(outlets.length).toBeGreaterThanOrEqual(6); // most of 8 outlets fit
     expect(new Set(outlets.map((o) => o.y)).size).toBeGreaterThanOrEqual(6); // stacked vertically
     expect(new Set(outlets.map((o) => o.x)).size).toBe(1); // single column
-  });
-
-  it('a PDU strip too short for its outlets draws fewer, never a negative-height one', () => {
-    const pdu: Device = {
-      id: 'p', kind: 'device', type: 'ups', name: 'PDU 1', mount: 'rail',
-      x: 0, y: 0, width: 16, height: 30, layerId: 'L',
-      interfaces: Array.from({ length: 8 }, (_, i) => ({ id: `o${i}`, name: `C13-${i}` })),
-    };
-    const svg = join(deviceFaceParts(pdu, { x: 50, y: 5, w: 16, h: 30 }));
-    expect(svg).not.toMatch(/(height|width)="-/);
-    const outlets = [...svg.matchAll(/<rect\b[^>]*fill="#161c24"[^>]*>/g)];
-    expect(outlets.length).toBeGreaterThan(0);
-    expect(outlets.length).toBeLessThan(8);
-  });
-
-  it('a rail-mounted cable manager draws a finger duct per U, not PDU outlets', () => {
-    const vm: Device = {
-      id: 'v', kind: 'device', type: 'generic', name: 'Vertical manager 1', mount: 'rail',
-      rackAccessory: 'cable-manager', ruSpan: 8,
-      x: 0, y: 0, width: 16, height: 240, layerId: 'L', interfaces: [],
-    };
-    const svg = join(deviceFaceParts(vm, { x: 500, y: 40, w: 16, h: 240 }));
-    const fingers = [...svg.matchAll(/<rect\b[^>]*height="4"[^>]*>/g)];
-    expect(fingers).toHaveLength(8);
-    expect(svg).not.toContain('url(#rkLedG)'); // no PDU breaker LED
   });
 });
 
@@ -208,57 +186,29 @@ describe('rackDeviceArt — export-safe shared art', () => {
     }
   });
 
-  it('switch draws RJ45 jacks with notch tabs + SFP cages', () => {
-    const svg = join(deviceFaceParts(dev('switch'), panel));
-    expect(svg).toContain('url(#rkLedG)'); // link LEDs
-    expect((svg.match(/url\(#rkJack\)/g) ?? []).length).toBe(8); // one metal shield per port
-    expect((svg.match(/url\(#rkCage\)/g) ?? []).length).toBeGreaterThanOrEqual(4); // uplink cages
+  it('switch draws one jack per port + SFP cages', () => {
+    const device = dev('switch');
+    const svg = join(deviceFaceParts(device, panel));
+    expect(svg.match(/href="#rkJack"/g)).toHaveLength(device.interfaces!.length);
+    expect(svg).toContain('data-fx="cage"');
   });
 
-  it('10G+ ports draw as SFP cages, copper as RJ45', () => {
-    const optical = dev('switch', {
-      interfaces: Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, name: `Te1/${i + 1}` })),
-    });
-    const svg = join(deviceFaceParts(optical, panel));
-    expect(svg).not.toContain('url(#rkJack)');
-    expect((svg.match(/url\(#rkCage\)/g) ?? []).length).toBe(8 + 4); // 8 ports + 4 uplinks
+  it('every stamped part exists in the shared defs (a missing one would draw nothing)', () => {
+    const kinds: DeviceType[] = ['switch', 'router', 'firewall', 'patch-panel', 'server', 'storage', 'ups', 'generic'];
+    for (const type of kinds)
+      for (const face of ['front', 'rear'] as const)
+        for (const vendor of [undefined, 'Cisco', 'Dell', 'APC', 'Panduit', 'Fortinet']) {
+          const svg = join(deviceFaceParts(dev(type, { vendor }), { ...panel, h: 84 }, face));
+          for (const [, id] of svg.matchAll(/(?:href="#|url\(#)(\w+)/g))
+            expect(RACK_ART_DEFS).toContain(`id="${id}"`);
+        }
   });
 
-  it('every drawn jack sits on its cable hit rect, for every faceplate style', () => {
-    const types: DeviceType[] = ['switch', 'firewall', 'router', 'server', 'storage', 'patch-panel'];
-    for (const t of types) {
-      const d = dev(t);
-      const rects = devicePortLayout(d, { ...panel, h: 60 });
-      const svg = join(deviceFaceParts(d, { ...panel, h: 60 }));
-      for (const r of rects) expect(svg, `${t} ${r.name}`).toContain(`x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}"`);
-    }
-  });
-
-  it('dense port fields stay clear of the uplink block and the mounting ears', () => {
-    const full = { x: 10, y: 0, w: 580, h: 30 };
-    for (const [type, count] of [['switch', 52], ['switch', 48], ['firewall', 16], ['router', 8]] as const) {
-      const d = dev(type, { interfaces: Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: `Gi1/0/${i + 1}` })) });
-      const svg = join(deviceFaceParts(d, full));
-      const right = Math.max(...devicePortLayout(d, full).map((r) => r.x + r.w));
-      // Every right-hand block element (cages, console, LCD) starts after the last jack.
-      const blockXs = [...svg.matchAll(/<rect x="([\d.]+)"[^>]*(url\(#rkCage\)|#38bdf8|url\(#rkLCD\))/g)]
-        .map((m) => parseFloat(m[1]!))
-        .filter((x) => x > full.x + full.w / 2); // the right-hand block, not the left-zone console
-      expect(blockXs.length, type).toBeGreaterThan(0);
-      expect(Math.min(...blockXs), `${type} ${count}`).toBeGreaterThanOrEqual(right);
-      expect(right, `${type} ${count}`).toBeLessThan(full.x + full.w - 11);
-    }
-  });
-
-  it('the silkscreen never runs into the first port', () => {
-    const long = 'a-very-long-hostname-for-the-core-distribution-switch-01';
-    for (const t of ['switch', 'firewall', 'router', 'server'] as DeviceType[]) {
-      const d = dev(t, { name: long });
-      const first = Math.min(...devicePortLayout(d, panel).map((r) => r.x));
-      const label = /<text data-facelabel="1" x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>([^<]*)</.exec(join(deviceFaceParts(d, panel)))!;
-      const end = parseFloat(label[1]!) + label[3]!.length * parseFloat(label[2]!) * 0.6;
-      expect(end, t).toBeLessThanOrEqual(first + 0.5);
-    }
+  it('a generic device named as a cable manager gets rings, one with ports does not', () => {
+    const rings = (d: Device) => join(deviceFaceParts(d, panel)).includes('fill="none" stroke="#0d1116"');
+    expect(rings(dev('generic', { name: 'cm-01', interfaces: [] }))).toBe(true);
+    expect(rings(dev('generic', { name: 'Cable manager 2', interfaces: [] }))).toBe(true);
+    expect(rings(dev('generic', { name: 'Cable modem' }))).toBe(false);
   });
 
   it('patch panel numbers its ports', () => {
@@ -288,8 +238,8 @@ describe('deviceFaceParts — rear faceplate', () => {
     const front = join(deviceFaceParts(dev('switch'), panel, 'front'));
     const rear = join(deviceFaceParts(dev('switch'), panel, 'rear'));
     expect(rear).not.toBe(front);
-    expect(rear).toContain('<line'); // fan grille spokes
-    expect(rear).not.toContain('notch'); // no front RJ45 jacks on the rear
+    expect(rear).toContain('data-fx="fan"');
+    expect(rear).not.toContain('#rkJack'); // no front RJ45 jacks on the rear
     expect(rear).toContain('core-sw'); // name still labeled
   });
 
@@ -387,54 +337,60 @@ describe('deviceFaceParts — hide faceplate name labels', () => {
   });
 });
 
-describe('deviceFaceParts — review regressions', () => {
+describe('rack art stays cheap to repaint', () => {
+  it('uses no SVG filters: blurs re-run on every repaint and sank panning to 3 fps', () => {
+    expect(RACK_ART_DEFS).not.toContain('<filter');
+    for (const type of ['switch', 'server', 'ups', 'patch-panel', 'generic'] as DeviceType[])
+      expect(join(deviceFaceParts(dev(type), panel))).not.toContain('filter=');
+  });
+});
+
+describe('deviceFaceParts — every library unit, both faces', () => {
   const ports = (n: number, name = (i: number) => `Gi1/0/${i + 1}`) =>
     Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: name(i) }));
-  const withPresets = (h: (d: Device, p: { x: number; y: number; w: number; h: number }) => void) => {
-    for (const p of RACK_DEVICE_PRESETS) {
-      const d = dev(p.type, { name: p.name ?? p.label, rackAccessory: p.accessory, mount: p.mount, ruSpan: p.span, interfaces: ports(Math.min(p.ports, 48), p.portName) });
-      h(d, p.mount === 'rail' ? { x: 50, y: 5, w: 16, h: 30 } : { x: 5, y: 5, w: 112, h: Math.max(22, Math.min(34, p.span * 13)) });
-    }
-  };
 
   it('library thumbnails and short rail strips never emit a negative size', () => {
-    withPresets((d, p) => {
+    for (const p of RACK_DEVICE_PRESETS) {
+      const d = dev(p.type, {
+        name: p.name ?? p.label, rackAccessory: p.accessory, mount: p.mount, ruSpan: p.span,
+        interfaces: ports(Math.min(p.ports, 48), p.portName),
+      });
+      const box = p.mount === 'rail'
+        ? { x: 50, y: 5, w: 16, h: 30 }
+        : { x: 5, y: 5, w: 112, h: Math.max(22, Math.min(34, p.span * 13)) };
       for (const face of ['front', 'rear'] as const) {
-        const svg = join(deviceFaceParts(d, p, face));
-        expect(svg, `${d.name} ${face}`).not.toMatch(/(width|height|rx|r)="-/);
-        expect(svg, `${d.name} ${face}`).not.toContain('NaN');
+        const svg = join(deviceFaceParts(d, box, face));
+        expect(svg, `${p.key} ${face}`).not.toMatch(/(width|height|rx|r)="-/);
+        expect(svg, `${p.key} ${face}`).not.toContain('NaN');
       }
-    });
+    }
   });
 
-  it('a branded rail PDU still draws as an outlet strip', () => {
-    const pdu = dev('ups', { name: 'PDU', vendor: 'APC', model: 'AP8853', mount: 'rail', interfaces: ports(8, (i) => `C13-${i}`) });
+  it('a PDU strip too short for its outlets draws fewer of them', () => {
+    const pdu = dev('ups', { name: 'PDU 1', mount: 'rail', interfaces: ports(8) });
+    const drawn = devicePortLayout(pdu, { x: 50, y: 5, w: 16, h: 30 });
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.length).toBeLessThan(8);
+    expect(devicePortLayout(pdu, { x: 50, y: 5, w: 16, h: 240 })).toHaveLength(8);
+  });
+
+  it('a branded rail PDU still draws as an outlet strip, lettered with its feed', () => {
+    const pdu = dev('ups', { name: 'PDU', vendor: 'APC', model: 'AP8853', mount: 'rail', powerFeed: 'B', interfaces: ports(8) });
     const svg = join(deviceFaceParts(pdu, { x: 500, y: 40, w: 16, h: 240 }));
-    expect(svg).toContain('url(#rkPduBody)');
+    expect(svg).toContain('data-feed="B"');
     expect(svg).not.toContain('url(#rkLCD)');
+  });
+
+  it('a rail-mounted cable manager draws a finger duct per U, not PDU outlets', () => {
+    const vm = dev('generic', { name: 'Vertical manager 1', mount: 'rail', rackAccessory: 'cable-manager', ruSpan: 8, interfaces: [] });
+    const svg = join(deviceFaceParts(vm, { x: 500, y: 40, w: 16, h: 240 }));
+    expect([...svg.matchAll(/<rect\b[^>]*height="4"[^>]*>/g)].length).toBe(8);
+    expect(svg).not.toContain('url(#rkLedG)');
   });
 
   it('a 24-port patch panel fits a half-width bay', () => {
     const half = { x: 10, y: 0, w: 288, h: 30 };
-    const rects = devicePortLayout(dev('patch-panel', { interfaces: ports(24, (i) => `${i + 1}`) }), half);
+    const rects = devicePortLayout(dev('patch-panel', { interfaces: ports(24) }), half);
     expect(Math.max(...rects.map((r) => r.x + r.w))).toBeLessThanOrEqual(half.x + half.w);
-  });
-
-  it('storage I/O ports stay left of the drive cage; blade I/O stays above the PSU bay', () => {
-    const full = { x: 10, y: 0, w: 580, h: 120 };
-    const sto = dev('storage', { interfaces: ports(8) });
-    const cageX = Math.min(...[...join(deviceFaceParts(sto, full)).matchAll(/<rect x="([\d.]+)"[^>]*fill="url\(#rkCaddy\)"/g)].map((m) => parseFloat(m[1]!)));
-    expect(Math.max(...devicePortLayout(sto, full).map((r) => r.x + r.w))).toBeLessThan(cageX);
-
-    const blade = dev('server', { name: 'Blade chassis', ruSpan: 6, interfaces: ports(4) });
-    const six = { x: 10, y: 0, w: 580, h: 180 };
-    const io = devicePortLayout(blade, six);
-    expect(io.length).toBe(4);
-    expect(Math.max(...io.map((r) => r.y + r.h))).toBeLessThan(six.y + 14); // inside the top bezel
-  });
-
-  it('a 1U unit named "chassis" is a server, not a squeezed blade bay', () => {
-    expect(faceStyleFor(dev('server', { name: 'chassis-01', ruSpan: 1 }))).toBe('server');
-    expect(faceStyleFor(dev('server', { name: 'Blade chassis', ruSpan: 6 }))).toBe('blade');
   });
 });

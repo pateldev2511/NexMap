@@ -32,6 +32,12 @@ vi.mock('./raster', async (importOriginal) => {
   };
 });
 
+// jsdom never fires an image's load event; the artwork itself is covered by sprites.test.
+vi.mock('@/canvas/sprites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/canvas/sprites')>()),
+  loadSpriteData: vi.fn(async () => new Map()),
+}));
+
 vi.mock('jspdf', () => ({
   jsPDF: class {
     internal = { pageSize: { getWidth: () => 842, getHeight: () => 595 } };

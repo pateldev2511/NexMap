@@ -87,7 +87,7 @@ export function AppShell({
 
   return (
     <div
-      className={`${styles.shell} ${collapseLeft ? styles.leftClosed : ''} ${
+      className={`${styles.shell} ${fullBleed ? styles.roomy : ''} ${collapseLeft ? styles.leftClosed : ''} ${
         collapseRight ? styles.rightClosed : ''
       }`}
     >

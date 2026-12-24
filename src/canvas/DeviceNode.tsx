@@ -2,19 +2,23 @@ import { memo } from 'react';
 import type { Device } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { defaultDeviceName } from '@/model/schema';
-import { deviceVisual, LOD_GLYPH_ONLY, LOD_LABEL_HIDE } from './deviceVisuals';
+import { deviceVisual, LODS, type NodeLod } from './deviceVisuals';
 import { BlueprintIcon } from './BlueprintIcon';
-import { FlatIcon } from './FlatIcon';
+import { DeviceSprite } from './DeviceSprite';
+import { placeDevice } from './sprites';
 import { NodeInfoCard } from './NodeInfoCard';
 import { HoldsBadge, RuleBadge } from './RuleBadge';
-import { clampIconScale, DEFAULT_LABEL_HEIGHT } from './nodeCard';
+import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
 import styles from './Canvas.module.css';
 
 interface DeviceNodeProps {
   device: Device;
   selected: boolean;
-  /** Current zoom — drives level-of-detail (DA-DES-3.4). */
-  scale: number;
+  /** Demoted because something else is selected (focus dimming). */
+  dimmed?: boolean;
+  /** Level of detail (DA-DES-3.4), not the raw zoom: a number that changes every frame would
+   *  re-render every node on every zoom step. */
+  lod: NodeLod;
   /** Highlighted as a valid drop target while connecting. */
   validTarget?: boolean;
   /** Carries an error/critical validation issue → badge. */
@@ -47,7 +51,8 @@ interface DeviceNodeProps {
 function DeviceNodeImpl({
   device,
   selected,
-  scale,
+  dimmed,
+  lod,
   validTarget,
   hasIssue,
   breaksRule,
@@ -70,19 +75,18 @@ function DeviceNodeImpl({
   }${device.locked ? ', locked' : ''}${breaksRule ? ', breaks a declared rule' : ''}${
     holdsUp > 0 ? (holdsEnforced ? ', holds up an enforced rule' : ', holds up a declared rule') : ''
   }`;
-  const showLabel = scale >= LOD_LABEL_HIDE;
-  const detailed = scale >= LOD_GLYPH_ONLY;
+  const { label: showLabel, art: detailed } = LODS[lod];
   const { width, height } = device;
   const cx = width / 2;
-  const cy = height / 2 - 1;
-  const iconSize =
-    Math.max(22, Math.min(width * 0.72, height * 0.82)) * clampIconScale(device.iconScale);
+  const cy = height / 2;
+  const art = placeDevice(device, 'hero', cx, cy);
+  const { x: ax, y: ay, w: aw, h: ah } = art.box;
 
   return (
     <g
       className={`${styles.node} ${selected ? styles.selected : ''} ${
         validTarget ? styles.validTarget : ''
-      }`}
+      } ${dimmed ? styles.dimmed : ''}`}
       transform={`translate(${device.x} ${device.y})`}
       onPointerDown={(e) => onPointerDown(e, device.id)}
       tabIndex={0}
@@ -97,25 +101,27 @@ function DeviceNodeImpl({
       }}
       data-id={device.id}
     >
-      <rect className={styles.hitArea} width={width} height={height} rx={8} />
+      {/* The artwork is larger than the model box; the press target covers both. */}
+      <rect
+        className={styles.hitArea}
+        x={Math.min(0, ax)}
+        y={Math.min(0, ay)}
+        width={Math.max(width, aw)}
+        height={Math.max(height, ah)}
+        rx={8}
+      />
       <rect
         className={styles.deviceTileHalo}
-        x={cx - iconSize / 2 - 3}
-        y={cy - iconSize / 2 - 3}
-        width={iconSize + 6}
-        height={iconSize + 6}
-        rx={iconSize * 0.24 + 3}
+        x={ax - 7}
+        y={ay - 7}
+        width={aw + 14}
+        height={ah + 14}
+        rx={14}
       />
       {detailed && blueprint ? (
-        <BlueprintIcon type={device.type} cx={cx} cy={cy} size={iconSize} />
+        <BlueprintIcon type={device.type} cx={cx} cy={cy} size={Math.max(aw, ah)} />
       ) : detailed ? (
-        <FlatIcon
-          type={device.type}
-          accent={visual.accent}
-          cx={cx}
-          cy={cy}
-          size={iconSize}
-        />
+        <DeviceSprite className={styles.sprite} type={device.type} view="hero" at={art} />
       ) : (
         <text className={styles.glyph} x={cx} y={cy} fill={visual.accent}>
           {visual.glyph}
@@ -126,7 +132,7 @@ function DeviceNodeImpl({
           name={device.name}
           descriptionHtml={device.descriptionHtml}
           cx={cx}
-          anchorY={cy - iconSize / 2}
+          anchorY={ay}
           labelHeight={device.labelHeight ?? DEFAULT_LABEL_HEIGHT}
           selected={selected}
           onDoubleClickName={(e) => onLabelDoubleClick?.(e, device.id)}
@@ -137,23 +143,23 @@ function DeviceNodeImpl({
           name="lock"
           className={styles.lockMark}
           size={12}
-          x={cx + iconSize * 0.33}
-          y={cy + iconSize * 0.22}
+          x={ax + aw - 6}
+          y={ay + ah - 6}
         />
       )}
       {/* Validation badge: color plus vector mark for non-color recognition. */}
       {hasIssue && detailed && (
         <g
           className={styles.issueBadge}
-          transform={`translate(${cx + iconSize * 0.46} ${cy - iconSize * 0.45})`}
+          transform={`translate(${ax + aw} ${ay})`}
         >
           <circle r={7} />
           <path d="M0 -3.8v4.3" />
           <circle className={styles.issueDot} cx={0} cy={3.4} r={1} />
         </g>
       )}
-      {breaksRule && detailed && <RuleBadge x={cx - iconSize * 0.46} y={cy - iconSize * 0.45} />}
-      {holdsUp > 0 && detailed && <HoldsBadge x={cx - iconSize * 0.46} y={cy + iconSize * 0.3} count={holdsUp} enforced={holdsEnforced} />}
+      {breaksRule && detailed && <RuleBadge x={ax} y={ay} />}
+      {holdsUp > 0 && detailed && <HoldsBadge x={ax} y={ay + ah - 6} count={holdsUp} enforced={holdsEnforced} />}
     </g>
   );
 }

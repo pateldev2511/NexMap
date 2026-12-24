@@ -50,22 +50,33 @@
 }
 .seg {
   display: flex;
-  border: 1px solid var(--chrome-border);
-  border-radius: 7px;
-  overflow: hidden;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--control-bg);
 }
 .seg button {
   border: 0;
   font: inherit;
   font-size: 12px;
-  padding: 6px 12px;
-  background: var(--canvas-bg);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 7px;
+  background: transparent;
   color: var(--chrome-fg-muted);
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
+.seg button:hover {
+  color: var(--chrome-fg);
+}
 .seg button.on {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--chrome-bg);
+  color: var(--accent);
+  box-shadow: var(--raise);
 }
 .badge {
   display: inline-flex;
@@ -80,10 +91,6 @@
   color: var(--accent);
   font-size: 10px;
   font-weight: 700;
-}
-.seg button.on .badge {
-  background: rgba(255, 255, 255, 0.28);
-  color: var(--accent-fg);
 }
 
 /* general button (used in sidebar too, not just toolbar) */
@@ -168,12 +175,12 @@
   font-size: 12.5px;
   cursor: pointer;
 }
-.chip:hover,
-.chip.armed {
-  border-color: var(--accent);
+.chip:hover {
+  background: var(--control-bg);
 }
 .chip.armed {
-  box-shadow: 0 0 0 1px var(--accent) inset;
+  background: color-mix(in srgb, var(--accent) 10%, var(--chrome-bg));
+  box-shadow: 0 0 0 1.5px var(--accent) inset;
 }
 .chip .glyph {
   width: 28px;
@@ -476,6 +483,21 @@
 .devhit {
   cursor: grab;
 }
+
+/* Focus dimming (W4b): selecting one unit demotes the rest of the rack so a 42U
+   cabinet of 24-port panels reads at a glance. Kept legible on purpose — cables
+   already dim harder (to 0.16) because they are decoration; GEAR still has to be
+   readable while dimmed. Transition only is dropped under reduced-motion. */
+.devDimmed {
+  opacity: var(--focus-dim, 0.42);
+  transition: opacity 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .devDimmed {
+    transition: none;
+  }
+}
 .devhit:active {
   cursor: grabbing;
 }
@@ -635,21 +657,30 @@
 .capacityStrip {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  justify-content: center;
-  align-self: center;
-  margin-bottom: 14px;
-  padding: 7px 14px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: var(--chrome-bg);
-  font-family: var(--font-mono);
-  font-size: 12px;
+  gap: 2px 18px;
+  flex: none;
+  padding: 0 11px;
+  font-size: 11.5px;
   color: var(--chrome-fg-muted);
+}
+.capacityStrip span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
 }
 .capacityStrip b {
   color: var(--chrome-fg);
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.capacityStrip small {
+  font-size: inherit;
+}
+.capacityStrip em {
+  font-style: normal;
+}
+.capacityStrip .capOver b {
+  color: inherit;
 }
 .capOver {
   color: #dc2626 !important;
@@ -665,6 +696,11 @@
   width: 100%;
   touch-action: none;
   cursor: grab;
+  /* Gesture surface: a press must never start a native text selection. A
+     selection left behind by an Escape-cancelled drag turns the NEXT press into
+     a native drag-and-drop → pointercancel → every later cable drag dies. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 .panCanvas:active {
   cursor: grabbing;
@@ -687,10 +723,13 @@
   flex: 1;
   min-height: 360px;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--chrome-bg) 82%, transparent);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle, var(--canvas-grid) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    var(--chrome-bg);
 }
 .zoomControls {
   position: absolute;
@@ -702,19 +741,19 @@
   padding: 3px 6px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
+  border-radius: 11px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--chrome-fg-muted);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--float);
 }
 .zoomControls button {
   width: 24px;
   height: 24px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--chrome-border);
-  border-radius: 5px;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
   color: var(--chrome-fg);
   cursor: pointer;
@@ -722,8 +761,7 @@
   line-height: 1;
 }
 .zoomControls button:hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-color: var(--accent);
+  background: var(--control-hover);
 }
 .zoomControls span {
   min-width: 38px;
@@ -742,10 +780,9 @@
 
 /* ── Ops cockpit redesign ─────────────────────────────────────────────────── */
 .root {
-  grid-template-columns: minmax(232px, 274px) minmax(420px, 1fr) 340px;
-  grid-template-rows: 52px 1fr;
+  grid-template-columns: var(--lib-w, 250px) minmax(0, 1fr) var(--side-w, 312px);
+  grid-template-rows: minmax(52px, auto) minmax(0, 1fr);
   background:
-    radial-gradient(circle at 48% 8%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 32%),
     var(--canvas-bg);
 }
 
@@ -753,6 +790,20 @@
   gap: 7px;
   padding: 0 10px;
   min-width: 0;
+}
+/* A laptop can't fit every single-rack command on one line: wrap, never cut off. */
+@media (min-width: 901px) {
+  .toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-block: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .toolbar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 }
 
 .brandBlock {
@@ -772,65 +823,33 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  min-width: 0;
-  padding-inline: 6px;
-  border-left: 1px solid var(--chrome-border);
-}
-
-.commandGroup:first-of-type {
-  border-left: 0;
-}
-
-.commandMetric {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-  padding: 6px 9px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 7px;
-  background: var(--canvas-bg);
-  color: var(--chrome-fg-muted);
-  font: 12px var(--font-mono);
-  white-space: nowrap;
-}
-
-.commandMetric b {
-  color: var(--chrome-fg);
-}
-
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: var(--chrome-fg-muted);
-  font-size: 12px;
-}
-
-.breadcrumb button {
-  min-width: 0;
-  max-width: 132px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 0;
-  background: transparent;
-  color: var(--chrome-fg);
-  padding: 3px 2px;
-  cursor: pointer;
-}
-
-.breadcrumb button:hover {
-  color: var(--accent);
+  flex: none;
+  padding-inline: 5px;
 }
 
 .toolbar select,
 .toolbar .btn,
 .btn {
-  min-height: 30px;
-  border-radius: 7px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.3) inset;
+  min-height: 32px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: var(--control-bg);
+  font-weight: 500;
   white-space: nowrap;
+}
+.toolbar .btn:hover:not(.primary),
+.btn:hover:not(.primary) {
+  background: var(--control-hover);
+}
+.toolbar .btn.primary,
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.toolBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .toolbar select,
@@ -839,13 +858,12 @@
 }
 
 .seg button {
-  min-height: 30px;
+  min-height: 26px;
 }
 
 .lib {
   padding: 12px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--chrome-bg) 98%, var(--accent)), var(--chrome-bg));
+  background: var(--chrome-bg);
 }
 
 .panelTabs,
@@ -856,9 +874,8 @@
   gap: 4px;
   padding: 3px;
   margin-bottom: 10px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: var(--canvas-bg);
+  border-radius: 10px;
+  background: var(--control-bg);
 }
 
 .panelTabs button,
@@ -881,33 +898,14 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
-.filterPills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: -2px 0 12px;
-}
-
-.filterPills span {
-  padding: 4px 8px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 999px;
-  color: var(--chrome-fg-muted);
-  background: var(--canvas-bg);
-  font-size: 11px;
-}
-
-.filterPills span:first-child {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--chrome-border));
-  background: color-mix(in srgb, var(--accent) 8%, var(--chrome-bg));
-}
-
 .chip {
-  min-height: 58px;
+  min-height: 54px;
   align-items: center;
-  border-radius: 8px;
-  background: linear-gradient(180deg, var(--chrome-bg), color-mix(in srgb, var(--canvas-bg) 82%, var(--chrome-bg)));
+  border-color: transparent;
+  border-radius: 10px;
+  background: transparent;
+  margin-bottom: 2px;
+  padding-inline: 6px;
 }
 
 .chip .glyph,
@@ -1003,137 +1001,81 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 12px;
-  padding: 18px;
-  background:
-    linear-gradient(var(--canvas-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--canvas-grid) 1px, transparent 1px),
-    var(--canvas-bg);
-  background-size: 28px 28px;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  position: relative;
+  container-type: inline-size;
+  background: var(--canvas-bg);
 }
 
+.stageBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+}
+
+/* Next actions: one line of quiet chips. The detail lives in the tooltip-sized suffix. */
 .workflowRail {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(126px, 1fr));
-  gap: 8px;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .workflowAction {
-  display: grid;
-  gap: 2px;
-  min-height: 54px;
-  padding: 9px 10px;
-  text-align: left;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--chrome-bg) 94%, transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
   color: var(--chrome-fg);
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
 }
 
 .workflowAction:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--chrome-border));
+  background: var(--control-hover);
 }
 
 .workflowAction b {
-  font-size: 12.5px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .workflowAction span {
   color: var(--chrome-fg-muted);
-  font-size: 11px;
-  line-height: 1.3;
+  font-size: 11.5px;
 }
 
 .workflowHot {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--chrome-border));
-  background: color-mix(in srgb, var(--accent) 9%, var(--chrome-bg));
+  background: color-mix(in srgb, var(--accent) 14%, var(--chrome-bg));
 }
 
-.workflowWarn {
-  border-color: color-mix(in srgb, #f59e0b 48%, var(--chrome-border));
-  background: color-mix(in srgb, #f59e0b 8%, var(--chrome-bg));
-}
-
-.workspaceHead {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--chrome-bg) 92%, transparent);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
-}
-
-.workspaceHead h2 {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.2;
-}
-
-.workspaceHead p {
-  margin: 3px 0 0;
-  color: var(--chrome-fg-muted);
-  font-size: 12px;
+.workflowWarn b::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--sev-warn);
 }
 
 .workspaceSearch {
-  width: min(310px, 42%);
-  padding: 8px 10px;
+  width: 220px;
+  flex: 0 1 220px;
+  padding: 7px 11px;
   border: 1px solid var(--chrome-border);
   border-radius: 8px;
   background: var(--chrome-bg);
   color: var(--chrome-fg);
   font: inherit;
-}
-
-.capacityStrip {
-  width: 100%;
-  justify-content: stretch;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.capacityStrip span {
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: var(--chrome-bg);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
-}
-
-.capacityStrip small {
-  font: 10px var(--font-ui);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--chrome-fg-muted);
-}
-
-.capacityStrip em {
-  font-style: normal;
-  color: var(--chrome-fg-muted);
-  font-size: 10.5px;
-}
-
-.rowReject {
-  align-self: center;
-  padding: 7px 11px;
-  border: 1px solid color-mix(in srgb, #dc2626 45%, var(--chrome-border));
-  border-radius: 8px;
-  background: color-mix(in srgb, #dc2626 8%, var(--chrome-bg));
-  color: #dc2626;
-  font-size: 12px;
 }
 
 .focusCanvasWrap {
@@ -1147,13 +1089,13 @@
   display: flex;
   justify-content: safe center;
   align-items: stretch;
-  padding: 8px 0;
+  padding: 0;
 }
 
 .rackMiniStats {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex: none;
+  gap: 6px;
 }
 
 .rackMiniStats span {
@@ -1169,15 +1111,16 @@
 }
 
 .panCanvas {
-  min-height: 492px;
+  min-height: 360px;
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--chrome-bg) 82%, transparent);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle, var(--canvas-grid) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    var(--chrome-bg);
 }
 
 .side {
-  background: linear-gradient(180deg, var(--chrome-bg), color-mix(in srgb, var(--chrome-bg) 86%, var(--canvas-bg)));
+  background: var(--chrome-bg);
 }
 
 .sec {
@@ -1515,30 +1458,219 @@
   white-space: nowrap;
 }
 
+/* ── Panels: docked beside the canvas, or drawers over it ─────────────────── */
+.lib {
+  grid-column: 1;
+}
+.stage {
+  grid-column: 2;
+}
+.side {
+  grid-column: 3;
+}
+.lib,
+.stage,
+.side {
+  grid-row: 2;
+  min-width: 0;
+}
+.noLibrary {
+  --lib-w: 0px;
+}
+.noDetails {
+  --side-w: 0px;
+}
+/* NOT display:none. Gradient and part ids are shared by every rack SVG on the page, and
+   url(#id) resolves to the first one — the library's thumbnails. Undisplayed, those stop
+   painting and every rack goes flat grey. */
+.noLibrary .lib,
+.noDetails .side {
+  visibility: hidden;
+  pointer-events: none;
+  width: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  animation: none !important;
+}
+.btn.panelOn {
+  color: var(--accent);
+}
+
 @media (max-width: 1180px) {
   .root {
-    grid-template-columns: 210px minmax(0, 1fr) 300px;
+    --lib-w: 220px;
+    --side-w: 290px;
   }
-
-  .brandBlock span:last-child,
-  .commandMetric {
+  /* Restated: same specificity as above, and it must win. */
+  .root.noLibrary {
+    --lib-w: 0px;
+  }
+  .root.noDetails {
+    --side-w: 0px;
+  }
+  .brandBlock {
     display: none;
   }
+}
 
-  .toolbar {
+@container (max-width: 540px) {
+  .stageBar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .workspaceSearch {
+    flex: 1 1 100%;
+    font-size: 16px; /* smaller makes iOS zoom the page on focus */
+  }
+  .capacityStrip {
+    flex-wrap: nowrap;
     overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
   }
-
-  .breadcrumb {
+  .room3dTip {
     display: none;
   }
-
-  .commandGroup {
-    flex: 0 0 auto;
+  .strip {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: calc(100% - 32px);
   }
+}
 
-  .workflowRail {
-    grid-template-columns: repeat(2, minmax(150px, 1fr));
+@container (max-width: 1000px) {
+  .workflowAction span {
+    display: none;
+  }
+}
+
+/* ── 3D room ──────────────────────────────────────────────────────────────── */
+.room3d {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--chrome-border);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 30%, #f8fafc, #d3dbe6);
+  -webkit-user-select: none;
+  user-select: none;
+}
+:global(:root[data-theme='dark']) .room3d {
+  background: radial-gradient(ellipse at 50% 30%, #2a3442, #0c1016);
+}
+.room3dMount {
+  position: absolute;
+  inset: 0;
+}
+.room3dHint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #f8fafc;
+  box-shadow: 0 0 0 1px #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hint_ok {
+  box-shadow: 0 0 0 2px #22c55e;
+}
+.hint_bad {
+  box-shadow: 0 0 0 2px #ef4444;
+}
+.room3dTip {
+  position: absolute;
+  right: 16px;
+  bottom: 10px;
+  margin: 0;
+  color: var(--chrome-fg-muted);
+  font-size: 11.5px;
+  pointer-events: none;
+}
+.zoomControls .camBtn {
+  width: auto;
+  padding: 0 9px;
+  font: 500 12px var(--font-ui);
+  text-transform: capitalize;
+}
+
+/* ── Cabling strip: what just happened, and the one-click next step ────────── */
+.strip {
+  position: absolute;
+  left: 50%;
+  bottom: 68px; /* clear of the zoom and camera controls */
+  z-index: 6;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 48px);
+  padding: 6px 7px 6px 14px;
+  border-radius: 13px;
+  background: #0f172a;
+  color: #f1f5f9;
+  box-shadow: var(--float), 0 0 0 1px rgba(148, 163, 184, 0.25);
+  font-size: 12.5px;
+}
+.stripText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 6px;
+}
+.stripBad {
+  padding: 6px 8px 6px 0;
+  color: #fca5a5;
+  font-weight: 600;
+}
+.stripDot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+.stripBtn {
+  flex: none;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.18);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.stripBtn:hover {
+  background: rgba(148, 163, 184, 0.32);
+}
+.stripGo {
+  background: #2563eb;
+}
+.stripGo:hover {
+  background: #1d4ed8;
+}
+.stripBtn:focus-visible {
+  outline-color: #93c5fd;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :global(:root[data-fx='on']) .strip {
+    animation: stripIn 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+}
+@keyframes stripIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
   }
 }
 
@@ -1692,7 +1824,13 @@
   .root[data-pane='rack'] .side,
   .root[data-pane='library'] .side,
   .root[data-pane='inspect'] .lib {
-    display: none;
+    /* Hidden without display:none — see the shared-gradient note above. */
+    visibility: hidden;
+    pointer-events: none;
+    height: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
   }
   .root[data-pane='library'] .stage,
   .root[data-pane='inspect'] .stage {

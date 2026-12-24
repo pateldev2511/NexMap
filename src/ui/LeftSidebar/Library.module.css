@@ -67,11 +67,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-md);
-  background: var(--chrome-bg-2);
+  gap: 6px;
+  padding: 10px 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--control-bg);
   cursor: grab;
   user-select: none;
   transition: border-color var(--dur-1), background var(--dur-1), transform var(--dur-1),
@@ -85,20 +85,25 @@
   box-shadow: var(--shadow-1);
 }
 
+.item:hover {
+  background: var(--control-hover);
+}
+
 .item:active {
   cursor: grabbing;
   transform: translateY(0);
 }
 
 .swatch {
-  width: 34px;
-  height: 26px;
+  width: 72px;
+  height: 50px;
   display: grid;
   place-items: center;
 }
 
 .itemLabel {
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--chrome-fg);
   text-align: center;
   line-height: 1.1;

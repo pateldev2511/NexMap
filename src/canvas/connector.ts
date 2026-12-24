@@ -3,6 +3,7 @@
  * and tests. A connector runs source-center → waypoints → target-center.
  */
 import type { Device, Link } from '@/model/types';
+import { placeDevice } from './sprites';
 
 export interface Pt {
   x: number;
@@ -23,8 +24,9 @@ export function iconEdgePoint(device: Device, toward: Pt): Pt {
   const dx = toward.x - c.x;
   const dy = toward.y - c.y;
   if (dx === 0 && dy === 0) return c;
-  const rx = Math.max(10, Math.min(device.width * 0.34, 22));
-  const ry = Math.max(8, Math.min(device.height * 0.38, 18));
+  const { box } = placeDevice(device, 'hero', c.x, c.y);
+  const rx = box.w / 2 + 4;
+  const ry = box.h / 2 + 4;
   const t = 1 / Math.sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry));
   return { x: c.x + dx * t, y: c.y + dy * t };
 }
@@ -93,18 +95,6 @@ export function signalColor(stroke: LinkStroke, selected: boolean): string {
   if (stroke.color === HEALTH_RED || stroke.color === HEALTH_AMBER) return stroke.color;
   if (stroke.color) return stroke.color;
   return `var(--accent-2, ${SIGNAL_DEFAULT})`;
-}
-
-/** A gentle quadratic "cable sag" path between two points, bowing perpendicular
- *  to the run by `bow` px (sign picks the side). Used by the live connect
- *  preview so a new link reads as a physical cable, not a taut schematic line. */
-export function bowedPath(a: Pt, b: Pt, bow: number): string {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const mx = (a.x + b.x) / 2 + (-dy / len) * bow;
-  const my = (a.y + b.y) / 2 + (dx / len) * bow;
-  return `M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`;
 }
 
 /**

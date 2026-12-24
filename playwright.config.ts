@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// E2E_PORT lets several checkouts run their browser tests side by side.
+const port = process.env.E2E_PORT ?? '5173';
+
 /**
  * End-to-end smoke tests for the critical canvas flows that unit tests can't
  * cover (real DOM, gestures, persistence). Runs against the Vite dev server, where
@@ -15,13 +18,13 @@ export default defineConfig({
   // traces of every failing test) so a red run can be inspected.
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: `http://localhost:${port}`,
     trace: process.env.CI ? 'retain-on-failure' : 'on-first-retry',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:5173',
+    command: `npm run dev -- --port ${port} --strictPort`,
+    url: `http://localhost:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

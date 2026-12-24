@@ -5,6 +5,7 @@
  * file contains (projection, style, labels, risk tint, title block).
  */
 import type { StrokeHealth } from '@/canvas/connector';
+import type { SpriteData } from '@/canvas/sprites';
 import type { CanvasObject, Device, Link } from '@/model/types';
 import { buildSvg } from './buildSvg';
 
@@ -25,6 +26,8 @@ export interface DiagramRenderOptions {
   health?: StrokeHealth | null;
   /** Modern styling (dot-grid, rounded zone cards, node chips, callout cards). */
   modern?: boolean;
+  /** Device artwork as data URIs (`loadSpriteData`); lettered tiles without it. */
+  sprites?: SpriteData;
 }
 
 /** Today as YYYY-MM-DD in the user's own time zone — the blueprint title block's date. */
@@ -45,6 +48,7 @@ export function buildDiagramSvg(
     projection: opts.projection,
     health: opts.health,
     modern: opts.modern,
+    sprites: opts.sprites,
     title: scene.projectName,
     date,
   });

@@ -7,9 +7,10 @@
  * buildPdfBlob(). The live editor shares only the LAYOUT math (rackLayout.ts), never
  * this markup. Every user string is run through escapeXml.
  */
-import type { Device, Rack, RackCable, RackCableEnd, TextObject } from '@/model/types';
+import type { Device, Location, Rack, RackCable, RackCableEnd, TextObject } from '@/model/types';
 import { safeColor } from '@/model/schema';
 import { escapeXml, safeTextObject, svgNum } from '@/io/export/buildSvg';
+import { portPath } from '@/model/location';
 import { calloutRowsOrPlaceholder, rowAnchor } from '@/model/callout';
 import { DEFAULT_LEADER, leaderDashArray, leaderGeometry, type LeaderRect } from '@/model/leader';
 import {
@@ -25,6 +26,7 @@ import {
 import { isFullDepth, slotOf, orderRacks } from './rackModel';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { cablePath } from './cablePath';
+import { plugPart } from './faceParts';
 import { cableLanes, routeLabel } from './cableLanes';
 import { feedFailure, feedFailureSummary, planPowerCords, powerStripRows, type PowerStripRow } from './powerCords';
 import { isPdu, isRackUps } from './rackPower';
@@ -220,7 +222,7 @@ export function buildRackRowSvg(
     if (pa && pb) {
       const crossRack = placeOf.get(c.aEnd.deviceId) !== placeOf.get(c.bEnd.deviceId);
       const { d, control } = cablePath(pa, pb, i, crossRack);
-      parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="7" stroke-linecap="round" opacity="0.22" filter="url(#rkCableShadow)"/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="7" stroke-linecap="round" opacity="0.26" transform="translate(0.6 2.2)"/>`);
       parts.push(`<path d="${d}" fill="none" stroke="#f8fafc" stroke-width="5.2" stroke-linecap="round" opacity="0.82"/>`);
       parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>`);
       parts.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-width="0.8" stroke-linecap="round" opacity="0.45"/>`);
@@ -231,8 +233,7 @@ export function buildRackRowSvg(
     }
     for (const p of [pa, pb]) {
       if (p) {
-        parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.8" fill="#0f172a" stroke="#f8fafc" stroke-width="1"/>`);
-        parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2" fill="${color}"/>`);
+        parts.push(plugPart(p.x, p.y, color));
       }
     }
   });
@@ -349,6 +350,15 @@ export interface CableScheduleRow {
   from: string;
   to: string;
   /**
+   * Fully-qualified endpoint paths, e.g. "HQ/28/RK001/SW01/Gi1/0/13" (schema v8).
+   * Empty when no location tree exists. Kept SEPARATE from `from`/`to` on purpose:
+   * the exported SVG table has fixed column widths tuned for "SW01:Gi1/0/13", and a
+   * full path would overflow it. The CSV — which an installer actually works from —
+   * gets both.
+   */
+  fromPath: string;
+  toPath: string;
+  /**
    * A cross-rack run's racks: "to IDF-2" when listed for one home rack (whose end is then
    * `from`), "MDF → IDF-2" otherwise; "" for a run within one rack.
    */
@@ -365,6 +375,8 @@ export interface CableScheduleOptions {
   racks?: readonly Rack[];
   /** List for this rack: its end of each run goes first, and the far rack is named. */
   homeRackId?: string;
+  /** The location tree: each row then also carries fully-qualified endpoint paths. */
+  locations?: readonly Location[];
 }
 
 /** Derive the installer-facing patch list from drawn cables (E3). */
@@ -388,6 +400,10 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
     if (va != null && vb != null) return va === vb ? String(va) : `${va}/${vb}`;
     return String(va ?? vb);
   };
+  const qualified = (deviceId: string, ifaceId: string): string =>
+    opts.locations?.length
+      ? portPath([...opts.locations], [...(opts.racks ?? [])], devices, deviceId, ifaceId)
+      : '';
   return cables.map((c) => {
     // The home rack's end reads first, so a technician at that rack starts from their side.
     const [near, far] = opts.homeRackId && rackOf(c.bEnd.deviceId) === opts.homeRackId && rackOf(c.aEnd.deviceId) !== opts.homeRackId
@@ -404,6 +420,8 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
       crossRack: !cross ? '' : ra === opts.homeRackId ? `to ${nameOfRack(rb)}` : `${nameOfRack(ra)} → ${nameOfRack(rb)}`,
       lengthFt: c.lengthFt != null ? String(c.lengthFt) : '',
       vlan: vlanCol(near, far),
+      fromPath: qualified(near.deviceId, near.ifaceId),
+      toPath: qualified(far.deviceId, far.ifaceId),
       route: routeLabel(lanes.routes.get(c.id) ?? []),
     };
   });
@@ -412,11 +430,14 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
 /** CSV patch list. Reuses the simple quoting convention of the existing CSV exports. */
 export function cableScheduleCsv(devices: Device[], cables: RackCable[], opts: CableScheduleOptions = {}): string {
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const header = ['Color', 'Label', 'From', 'To', 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'].join(',');
-  const rows = cableScheduleRows(devices, cables, opts).map((r) =>
-    [q(r.color), q(r.label), q(r.from), q(r.to), q(r.crossRack), q(r.vlan), q(r.lengthFt), q(r.route)].join(','),
+  const rows = cableScheduleRows(devices, cables, opts);
+  // Qualified paths only exist once the design has a location tree.
+  const withPaths = rows.some((r) => r.fromPath !== '' || r.toPath !== '');
+  const header = ['Color', 'Label', 'From', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
+  const body = rows.map((r) =>
+    [r.color, r.label, r.from, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(q).join(','),
   );
-  return [header, ...rows].join('\n');
+  return [header.join(','), ...body].join('\n');
 }
 
 /* ── connection table (export-safe SVG) ──────────────────────────────────────── */

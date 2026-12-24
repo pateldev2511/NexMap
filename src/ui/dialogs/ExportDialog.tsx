@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useProjectStore, type Projection } from '@/store/projectStore';
 import {
   exportDiagramSvg,
@@ -12,6 +12,7 @@ import {
 import { RasterSizeError } from '@/io/export/raster';
 import { documentRules } from '@/io/export/rulesReport';
 import { networkDocToMarkdown, type DocSection } from '@/io/export/networkDoc';
+import { loadSpriteData, type SpriteData } from '@/canvas/sprites';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -70,7 +71,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [modern, setModern] = useState(false);
   const [projection, setProjection] = useState<Projection>(() => store().projection);
   const blueprint = projection === 'blueprint';
-  const [highlightHealth, setHighlightHealth] = useState(true);
+  const [highlightHealth, setHighlightHealth] = useState(() => store().showHealth);
   const [quality, setQuality] = useState(0.92);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -127,6 +128,20 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     return { devices, links, objects, ...whole };
   }, [effectiveScope, selection, store, rev, projectName]);
 
+  // Artwork loads off the render path; until then the preview shows lettered tiles.
+  const [sprites, setSprites] = useState<SpriteData>();
+  useEffect(() => {
+    if (blueprint) return;
+    let live = true;
+    const drawn = format === 'zip' ? scene.doc.devices : scene.devices;
+    loadSpriteData(drawn, projection === 'iso' ? 'iso' : 'hero')
+      .then((s) => live && setSprites(s))
+      .catch(() => undefined); // the export itself reports a failure
+    return () => {
+      live = false;
+    };
+  }, [scene, format, projection, blueprint]);
+
   // One option set for the preview AND the export, so the file is what you saw.
   const health = useProjectStore((s) => s.health);
   const opts = useMemo(
@@ -162,9 +177,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         projection,
         health: previewHealth,
         modern,
+        sprites,
       } satisfies ExportOptions,
     }),
-    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern],
+    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern, sprites],
   );
   // The as-built document, rebuilt only when the design or project name changes (the
   // scene's identity), never for the filename or other option edits.

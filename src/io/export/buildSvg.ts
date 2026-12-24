@@ -17,9 +17,8 @@ import {
   EXPORT_DEFAULT_STROKE,
   type StrokeHealth,
 } from '@/canvas/connector';
-import { deviceIsoGroup } from '@/canvas/deviceIso';
-import { deviceIconFlatGroup } from '@/canvas/deviceVisuals';
-import { deviceFlatDefs } from '@/canvas/deviceFlatArt';
+import { deviceVisual } from '@/canvas/deviceVisuals';
+import { placeDevice, type SpriteData, type SpritePlacement, type SpriteView } from '@/canvas/sprites';
 import { BLUEPRINT, deviceIconBlueprintGroup } from '@/canvas/blueprintArt';
 import { clampIconScale } from '@/canvas/nodeCard';
 import { isoProjectPx, DEFAULT_TILE } from '@/canvas/iso';
@@ -40,6 +39,11 @@ export interface ExportSvgOptions {
   padding?: number;
   /** Text notes + shapes/zones to include (shapes render under devices). */
   objects?: CanvasObject[];
+  /**
+   * Device artwork as data URIs (`loadSpriteData`). Building is synchronous and pure, so
+   * the caller loads it; without it devices are drawn as plain lettered tiles.
+   */
+  sprites?: SpriteData;
   /** Render the isometric projection, or the blueprint drafting sheet, instead of the flat scene. */
   projection?: 'flat' | 'iso' | 'blueprint';
   /** Blueprint only: the sheet's title block (project name). Absent = no title block. */
@@ -387,8 +391,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   );
   parts.push(bp ? BLUEPRINT_DEFS : ARROW_MARKER_DEF);
   if (modern) parts.push(MODERN_DEFS);
-  // The product-render icons' gradients, once, for just the types on this sheet.
-  if (!bp) parts.push(deviceFlatDefs(new Set(devices.map((d) => d.type))));
+  if (!bp) parts.push(spriteDefs(opts.sprites));
   if (bp) {
     // The paper is the drawing: ink is pale, so a blueprint is never transparent.
     parts.push(blueprintSheet(b.minX, b.minY, w, h));
@@ -457,30 +460,29 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   // Devices.
   for (const d of devices) {
     parts.push(`<g data-id="${escapeXml(d.id)}" transform="translate(${d.x} ${d.y})">`);
+    // Modern: a soft rounded chip behind the artwork so nodes read as cards.
     const iconSize =
       Math.max(22, Math.min(d.width * 0.72, d.height * 0.82)) * clampIconScale(d.iconScale);
-    // Modern: a soft rounded chip behind the icon so nodes read as cards.
+    const art = deviceArt(d, 'hero', d.width / 2, d.height / 2, opts.sprites);
     if (modern) {
       const pad = 7;
+      const { x, y, w: aw, h: ah } = art.box;
       parts.push(
-        `<rect x="${(d.width / 2 - iconSize / 2 - pad).toFixed(1)}" y="${(d.height / 2 - 1 - iconSize / 2 - pad).toFixed(1)}" width="${(iconSize + pad * 2).toFixed(1)}" height="${(iconSize + pad * 2).toFixed(1)}" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#nexmap-shadow)"/>`,
+        `<rect x="${(x - pad).toFixed(1)}" y="${(y - pad).toFixed(1)}" width="${(aw + pad * 2).toFixed(1)}" height="${(ah + pad * 2).toFixed(1)}" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#nexmap-shadow)"/>`,
       );
     }
-    // Flat export uses the flat 2D tile icon, matching the flat canvas; the
-    // blueprint sheet traces the line set in ink. (Iso export — buildSvgIso —
-    // keeps the 3D model.)
+    // The blueprint sheet traces the line set in ink; everything else gets the render.
     parts.push(
-      bp
-        ? deviceIconBlueprintGroup(d.type, d.width / 2, d.height / 2 - 1, iconSize)
-        : deviceIconFlatGroup(d.type, d.width / 2, d.height / 2 - 1, iconSize),
+      bp ? deviceIconBlueprintGroup(d.type, d.width / 2, d.height / 2 - 1, iconSize) : art.svg,
     );
     if (opts.includeLabels) {
+      const labelY = bp ? d.height + 12 : art.bottom + 14;
       parts.push(
         modern
-          ? modernDeviceLabel(d.name, d.width / 2, d.height + 14)
+          ? modernDeviceLabel(d.name, d.width / 2, labelY)
           : bp
-            ? `<text x="${d.width / 2}" y="${d.height + 12}" fill="${BLUEPRINT.ink}" font-size="10" font-weight="600" letter-spacing="0.6" text-anchor="middle" paint-order="stroke" stroke="${BLUEPRINT.paper}" stroke-width="3">${escapeXml(d.name.toUpperCase())}</text>`
-            : `<text x="${d.width / 2}" y="${d.height + 12}" fill="#1c2733" font-size="11" text-anchor="middle">${escapeXml(d.name)}</text>`,
+            ? `<text x="${d.width / 2}" y="${labelY}" fill="${BLUEPRINT.ink}" font-size="10" font-weight="600" letter-spacing="0.6" text-anchor="middle" paint-order="stroke" stroke="${BLUEPRINT.paper}" stroke-width="3">${escapeXml(d.name.toUpperCase())}</text>`
+            : `<text x="${d.width / 2}" y="${labelY}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
       );
     }
     parts.push(`</g>`);
@@ -539,6 +541,48 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
 
   parts.push(`</svg>`);
   return parts.join('');
+}
+
+/** Device names sit where links leave the device, so they carry a halo of the background. */
+const NAME_STYLE =
+  'fill="#1c2733" font-size="11" font-weight="600" text-anchor="middle" stroke-width="4" stroke-linejoin="round" paint-order="stroke"';
+
+/**
+ * Embed each needed render once, however many devices use it: a 200-switch diagram carries
+ * one switch picture, not 200.
+ */
+function spriteDefs(sprites: SpriteData | undefined): string {
+  if (!sprites?.size) return '';
+  const images = [...sprites].map(
+    ([type, uri]) => `<image id="dev-${type}" href="${escapeXml(uri)}" width="1" height="1"/>`,
+  );
+  return `<defs>${images.join('')}</defs>`;
+}
+
+function deviceArt(
+  d: Device,
+  view: SpriteView,
+  cx: number,
+  cy: number,
+  sprites: SpriteData | undefined,
+): { svg: string; bottom: number; box: SpritePlacement['box'] } {
+  const p = placeDevice(d, view, cx, cy);
+  const { x, y, w, h } = p.box;
+  if (sprites?.has(d.type)) {
+    return {
+      svg: `<use href="#dev-${d.type}" transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${p.size.toFixed(2)})"/>`,
+      bottom: y + h,
+      box: p.box,
+    };
+  }
+  const { accent, glyph } = deviceVisual(d.type);
+  return {
+    svg:
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${accent}"/>` +
+      `<text x="${cx}" y="${y + h / 2 + 4}" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">${glyph}</text>`,
+    bottom: y + h,
+    box: p.box,
+  };
 }
 
 // ── Blueprint sheet ────────────────────────────────────────────────────────
@@ -647,7 +691,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" ` +
       `viewBox="${minX} ${minY} ${w} ${h}" font-family="${modern ? MODERN_FONT : 'sans-serif'}">`,
   );
-  parts.push(ARROW_MARKER_DEF);
+  parts.push(ARROW_MARKER_DEF, spriteDefs(opts.sprites));
   if (modern) parts.push(MODERN_DEFS);
   if (opts.background) {
     parts.push(
@@ -749,17 +793,14 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   // --- Device tiles (upright, painter's order by x+y). ---
   const sorted = [...devices].sort((d1, d2) => d1.x + d1.y - (d2.x + d2.y));
   for (const d of sorted) {
-    const br = P(d.x + d.width, d.y + d.height);
     const c = P(d.x + d.width / 2, d.y + d.height / 2);
-    const iconSize = Math.max(24, Math.min(d.width * 0.55, d.height * 0.76));
-    const iconCy = c.y - 2;
-    parts.push(deviceIsoGroup(d.type, c.x, iconCy, iconSize));
+    const art = deviceArt(d, 'iso', c.x, c.y, opts.sprites);
+    parts.push(art.svg);
     if (opts.includeLabels) {
-      const labelY = Math.max(br.y + 8, iconCy + iconSize * 0.72);
       parts.push(
         modern
-          ? modernDeviceLabel(d.name, c.x, labelY + 6)
-          : `<text x="${c.x}" y="${labelY + 8}" fill="#1c2733" font-size="11" text-anchor="middle">${escapeXml(d.name)}</text>`,
+          ? modernDeviceLabel(d.name, c.x, art.bottom + 14)
+          : `<text x="${c.x}" y="${art.bottom + 14}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
       );
     }
   }

@@ -6,19 +6,12 @@
  * extreme zoom levels where a full icon would collapse into noise.
  */
 import type { DeviceType } from '@/model/types';
-import { deviceFlatArt } from './deviceFlatArt';
 
 export interface DeviceVisual {
   glyph: string;
   accent: string;
 }
 
-export interface DeviceGradient {
-  from: string;
-  via: string;
-  to: string;
-  glow: string;
-}
 
 const VISUALS: Record<DeviceType, DeviceVisual> = {
   router: { glyph: 'R', accent: '#2563eb' },
@@ -62,62 +55,7 @@ export function deviceVisual(type: DeviceType): DeviceVisual {
   return VISUALS[type] ?? VISUALS.generic;
 }
 
-const GRADIENTS: Record<DeviceType, DeviceGradient> = {
-  router: { from: '#38bdf8', via: '#2563eb', to: '#a78bfa', glow: '#60a5fa' },
-  switch: { from: '#67e8f9', via: '#0891b2', to: '#34d399', glow: '#22d3ee' },
-  firewall: { from: '#fb7185', via: '#dc2626', to: '#f59e0b', glow: '#f43f5e' },
-  'access-point': { from: '#c084fc', via: '#7c3aed', to: '#22d3ee', glow: '#a78bfa' },
-  'wireless-controller': {
-    from: '#ddd6fe',
-    via: '#6d28d9',
-    to: '#38bdf8',
-    glow: '#a78bfa',
-  },
-  server: { from: '#86efac', via: '#059669', to: '#22d3ee', glow: '#34d399' },
-  storage: { from: '#5eead4', via: '#0d9488', to: '#60a5fa', glow: '#2dd4bf' },
-  'load-balancer': { from: '#fde68a', via: '#ca8a04', to: '#fb7185', glow: '#facc15' },
-  'end-user': { from: '#cbd5e1', via: '#64748b', to: '#38bdf8', glow: '#94a3b8' },
-  printer: { from: '#d6d3d1', via: '#78716c', to: '#60a5fa', glow: '#a8a29e' },
-  iot: { from: '#d9f99d', via: '#65a30d', to: '#22c55e', glow: '#a3e635' },
-  isp: { from: '#7dd3fc', via: '#0369a1', to: '#818cf8', glow: '#38bdf8' },
-  cloud: { from: '#93c5fd', via: '#3b82f6', to: '#c084fc', glow: '#60a5fa' },
-  vm: { from: '#86efac', via: '#16a34a', to: '#22d3ee', glow: '#4ade80' },
-  container: { from: '#7dd3fc', via: '#0ea5e9', to: '#a78bfa', glow: '#38bdf8' },
-  rack: { from: '#cbd5e1', via: '#475569', to: '#22d3ee', glow: '#94a3b8' },
-  'patch-panel': { from: '#d4d4d8', via: '#52525b', to: '#38bdf8', glow: '#a1a1aa' },
-  ups: { from: '#fde68a', via: '#d97706', to: '#fb7185', glow: '#fbbf24' },
-  camera: { from: '#e9d5ff', via: '#9333ea', to: '#f472b6', glow: '#c084fc' },
-  laptop: { from: '#cbd5e1', via: '#64748b', to: '#38bdf8', glow: '#94a3b8' },
-  'ip-phone': { from: '#86efac', via: '#16a34a', to: '#38bdf8', glow: '#4ade80' },
-  mobile: { from: '#c4b5fd', via: '#7c3aed', to: '#f472b6', glow: '#a78bfa' },
-  modem: { from: '#7dd3fc', via: '#0369a1', to: '#34d399', glow: '#38bdf8' },
-  nas: { from: '#5eead4', via: '#0d9488', to: '#60a5fa', glow: '#2dd4bf' },
-  vpc: { from: '#67e8f9', via: '#0ea5e9', to: '#818cf8', glow: '#38bdf8' },
-  'cloud-subnet': { from: '#bae6fd', via: '#38bdf8', to: '#34d399', glow: '#7dd3fc' },
-  'internet-gateway': {
-    from: '#7dd3fc',
-    via: '#0284c7',
-    to: '#facc15',
-    glow: '#38bdf8',
-  },
-  'nat-gateway': { from: '#38bdf8', via: '#0369a1', to: '#34d399', glow: '#0ea5e9' },
-  'route-table': { from: '#a5b4fc', via: '#6366f1', to: '#22d3ee', glow: '#818cf8' },
-  'security-group': {
-    from: '#f9a8d4',
-    via: '#db2777',
-    to: '#f97316',
-    glow: '#f472b6',
-  },
-  'vpn-gateway': { from: '#c4b5fd', via: '#7c3aed', to: '#22d3ee', glow: '#a78bfa' },
-  k8s: { from: '#93c5fd', via: '#326ce5', to: '#22d3ee', glow: '#60a5fa' },
-  'managed-db': { from: '#67e8f9', via: '#0891b2', to: '#a78bfa', glow: '#22d3ee' },
-  'object-storage': { from: '#5eead4', via: '#0d9488', to: '#facc15', glow: '#2dd4bf' },
-  generic: { from: '#cbd5e1', via: '#6b7280', to: '#38bdf8', glow: '#94a3b8' },
-};
 
-export function deviceGradient(type: DeviceType): DeviceGradient {
-  return GRADIENTS[type] ?? GRADIENTS.generic;
-}
 
 /**
  * Pictographic icon per device type. Each entry is trusted inner SVG markup on
@@ -194,132 +132,13 @@ export function deviceIcon(type: DeviceType, fillColor = '#fff'): string {
   return (DEVICE_ICONS[type] ?? DEVICE_ICONS.generic).replaceAll('#fff', fillColor);
 }
 
-/** SVG `<g>` markup that renders the icon centered at (cx,cy) at `size`. */
-export function deviceIconGroup(
-  type: DeviceType,
-  cx: number,
-  cy: number,
-  size: number,
-  color = '#fff',
-  strokeWidth = 2,
-  fillColor = color,
-): string {
-  const s = size / 24;
-  return (
-    `<g transform="translate(${cx - size / 2} ${cy - size / 2}) scale(${s})" ` +
-    `stroke="${color}" stroke-width="${strokeWidth}" ` +
-    `fill="none" stroke-linecap="round" stroke-linejoin="round">` +
-    `${deviceIcon(type, fillColor)}</g>`
-  );
+/** Node level of detail by zoom: names go first, then the artwork gives way to a letter. */
+export type NodeLod = 'full' | 'art' | 'glyph';
+export const LODS: Record<NodeLod, { label: boolean; art: boolean }> = {
+  full: { label: true, art: true },
+  art: { label: false, art: true },
+  glyph: { label: false, art: false },
+};
+export function nodeLod(scale: number): NodeLod {
+  return scale >= 0.5 ? 'full' : scale >= 0.25 ? 'art' : 'glyph';
 }
-
-export function mixHex(base: string, target: string, targetWeight: number): string {
-  const parse = (hex: string) => {
-    const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-    if (!m) return null;
-    const n = Number.parseInt(m[1]!, 16);
-    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
-  };
-  const a = parse(base);
-  const b = parse(target);
-  if (!a || !b) return base;
-  const keep = 1 - targetWeight;
-  const c = {
-    r: Math.round(a.r * keep + b.r * targetWeight),
-    g: Math.round(a.g * keep + b.g * targetWeight),
-    b: Math.round(a.b * keep + b.b * targetWeight),
-  };
-  return `#${[c.r, c.g, c.b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
-}
-
-function iconGradientId(type: DeviceType, cx: number, cy: number, size: number): string {
-  return `nex-icon-${type}-${Math.round(cx * 10)}-${Math.round(cy * 10)}-${Math.round(size * 10)}`.replace(
-    /[^a-zA-Z0-9_-]/g,
-    '-',
-  );
-}
-
-/** SVG markup for the freestanding, layered 3D device icon used by exports. */
-export function deviceIcon3DGroup(
-  type: DeviceType,
-  cx: number,
-  cy: number,
-  size: number,
-  accent: string,
-): string {
-  const grad = deviceGradient(type);
-  const id = iconGradientId(type, cx, cy, size);
-  const mainId = `${id}-main`;
-  const depthId = `${id}-depth`;
-  const rimId = `${id}-rim`;
-  const glowId = `${id}-glow`;
-  const depthA = mixHex(grad.via, '#020617', 0.24);
-  const depthB = mixHex(grad.to, '#020617', 0.46);
-  return [
-    `<defs>`,
-    `<linearGradient id="${mainId}" x1="${cx - size * 0.58}" y1="${cy - size * 0.56}" x2="${cx + size * 0.58}" y2="${cy + size * 0.56}" gradientUnits="userSpaceOnUse">`,
-    `<stop offset="0%" stop-color="${grad.from}"/><stop offset="48%" stop-color="${grad.via}"/><stop offset="100%" stop-color="${grad.to}"/>`,
-    `</linearGradient>`,
-    `<linearGradient id="${depthId}" x1="${cx - size * 0.35}" y1="${cy - size * 0.2}" x2="${cx + size * 0.46}" y2="${cy + size * 0.58}" gradientUnits="userSpaceOnUse">`,
-    `<stop offset="0%" stop-color="${depthA}"/><stop offset="100%" stop-color="${depthB}"/>`,
-    `</linearGradient>`,
-    `<linearGradient id="${rimId}" x1="${cx - size * 0.48}" y1="${cy - size * 0.5}" x2="${cx + size * 0.25}" y2="${cy + size * 0.28}" gradientUnits="userSpaceOnUse">`,
-    `<stop offset="0%" stop-color="#fff" stop-opacity="0.9"/><stop offset="42%" stop-color="${grad.from}" stop-opacity="0.72"/><stop offset="100%" stop-color="${grad.to}" stop-opacity="0.16"/>`,
-    `</linearGradient>`,
-    `<radialGradient id="${glowId}" cx="${cx}" cy="${cy + size * 0.06}" r="${size * 0.72}" gradientUnits="userSpaceOnUse">`,
-    `<stop offset="0%" stop-color="${grad.glow}" stop-opacity="0.28"/><stop offset="72%" stop-color="${accent}" stop-opacity="0.08"/><stop offset="100%" stop-color="${grad.glow}" stop-opacity="0"/>`,
-    `</radialGradient>`,
-    `</defs>`,
-    `<ellipse cx="${cx}" cy="${cy + size * 0.1}" rx="${size * 0.66}" ry="${size * 0.54}" fill="url(#${glowId})" opacity="0.86"/>`,
-    `<ellipse cx="${cx + size * 0.06}" cy="${cy + size * 0.42}" rx="${size * 0.52}" ry="${size * 0.16}" fill="#020617" opacity="0.14"/>`,
-    deviceIconGroup(
-      type,
-      cx + size * 0.08,
-      cy + size * 0.1,
-      size,
-      `url(#${depthId})`,
-      4.1,
-    ),
-    deviceIconGroup(
-      type,
-      cx + size * 0.03,
-      cy + size * 0.045,
-      size,
-      `url(#${depthId})`,
-      3.2,
-    ),
-    deviceIconGroup(type, cx, cy, size, `url(#${mainId})`, 2.35),
-    deviceIconGroup(
-      type,
-      cx - size * 0.025,
-      cy - size * 0.035,
-      size,
-      `url(#${rimId})`,
-      0.9,
-    ),
-  ].join('');
-}
-
-/**
- * Flat 2D device icon: a product render of the real hardware (see
- * {@link deviceFlatArt}), with NO background tile. The art is authored in a 0..24
- * box, so we just translate+scale it to (cx,cy,size). Its gradients are NOT in this
- * markup: the SVG root must include FLAT_ART_DEFS or deviceFlatDefs (see there).
- *
- * Used only in flat projection; iso keeps the 3D {@link deviceIcon3DGroup}/deviceIso.
- */
-export function deviceIconFlatGroup(
-  type: DeviceType,
-  cx: number,
-  cy: number,
-  size: number,
-): string {
-  const s = size / 24;
-  const x = cx - size / 2;
-  const y = cy - size / 2;
-  return `<g data-flat-icon="1" transform="translate(${x} ${y}) scale(${s})">${deviceFlatArt(type)}</g>`;
-}
-
-/** Below this zoom, hide secondary detail; below the second, icons only (LOD). */
-export const LOD_LABEL_HIDE = 0.5;
-export const LOD_GLYPH_ONLY = 0.25;

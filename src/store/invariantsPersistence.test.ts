@@ -2,6 +2,7 @@
  * Invariants M3: declared rules persist in the .nexmap document (schema v6) and
  * come back on load, evaluated against the restored design.
  */
+import { SCHEMA_VERSION } from '@/model/schema';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
 
@@ -15,7 +16,7 @@ describe('invariant persistence (schema v6)', () => {
     s().toggleInvariant('no-single-point-of-failure');
     s().toggleInvariant('every-device-named');
     const doc = s().getDocument();
-    expect(doc.schemaVersion).toBe(7);
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
     expect([...doc.invariants].sort()).toEqual([
       'every-device-named',
       'no-single-point-of-failure',
@@ -64,7 +65,7 @@ describe('custom rule persistence + evaluation (schema v7)', () => {
     expect(viol).toHaveLength(1);
 
     const doc = s().getDocument();
-    expect(doc.schemaVersion).toBe(7);
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
     expect(doc.customRules).toHaveLength(1);
     expect(doc.customRules[0]).toMatchObject({ kind: 'connectivity', fromRole: 'access', toRole: 'core', min: 2 });
   });

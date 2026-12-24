@@ -13,7 +13,6 @@ import {
   labelAnchor,
   connectorLabel,
   signalColor,
-  bowedPath,
   SIGNAL_DEFAULT,
   HEALTH_RED,
   HEALTH_AMBER,
@@ -61,9 +60,9 @@ describe('connector geometry', () => {
   it('trims rendered connectors to the visible icon edge', () => {
     const pts = connectorIconPoints(createLink(a.id, b.id, L), a, b);
     expect(pts[0]!.x).toBeGreaterThan(28);
-    expect(pts[0]!.x).toBeLessThan(55);
+    expect(pts[0]!.x).toBeLessThan(80);
     expect(pts[1]!.x).toBeLessThan(228);
-    expect(pts[1]!.x).toBeGreaterThan(200);
+    expect(pts[1]!.x).toBeGreaterThan(176);
   });
 });
 
@@ -166,12 +165,5 @@ describe('signal flow', () => {
 
   it('an idle healthy link falls back to the cyan signal default', () => {
     expect(signalColor({ ...base, color: null }, false)).toBe(`var(--accent-2, ${SIGNAL_DEFAULT})`);
-  });
-
-  it('bowedPath emits a quadratic with a perpendicular control point', () => {
-    // Horizontal run bowed by 10: control sits 10px below the midpoint.
-    expect(bowedPath({ x: 0, y: 0 }, { x: 100, y: 0 }, 10)).toBe('M0 0 Q50 10 100 0');
-    // Zero bow degenerates to a straight quadratic through the midpoint.
-    expect(bowedPath({ x: 0, y: 0 }, { x: 100, y: 0 }, 0)).toBe('M0 0 Q50 0 100 0');
   });
 });

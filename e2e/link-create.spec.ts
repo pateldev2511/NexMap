@@ -83,3 +83,20 @@ test('hover connect-port: drag from the port onto another device → link create
   await page.mouse.up();
   await expect(page.locator('path[class*="linkHit"]')).toHaveCount(before + 1); // unchanged
 });
+
+test('a link let go NEAR a device still lands on it', async ({ page }) => {
+  await openBranchOffice(page);
+  const before = await linkCount(page);
+  const a = await deviceCenter(page, 0);
+  await page.mouse.move(a.x, a.y);
+  const pb = (await page.locator('[class*="connectHandle"]').first().boundingBox())!;
+  const near = (await page
+    .locator('g[data-id][role="button"]').nth(5).locator('rect').first().boundingBox())!;
+
+  await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(near.x - 14, near.y + near.height + 8, { steps: 8 }); // off its corner
+  await expect(page.getByTestId('link-drag')).toHaveAttribute('data-state', 'ready');
+  await page.mouse.up();
+  await expect(page.locator('path[class*="linkHit"]')).toHaveCount(before + 1);
+});

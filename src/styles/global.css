@@ -38,6 +38,12 @@
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --font-mono-pre: 'JetBrains Mono var', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
+  /* Aliases used by the rack and canvas chrome. */
+  --control-bg: var(--chrome-bg-2);
+  --control-hover: var(--chrome-bg-3);
+  --float: var(--shadow-2);
+  --raise: var(--shadow-1);
+
   /* ── Surfaces — light theme ────────────────────────────────────────── */
   --canvas-bg: #eef1f6;
   --canvas-grid: #dce2ec;
@@ -199,6 +205,8 @@ body,
   height: 100%;
   width: 100%;
   overflow: hidden;
+  /* A sideways two-finger swipe must never become "back" and lose the project. */
+  overscroll-behavior: none;
 }
 
 body {
@@ -218,6 +226,22 @@ body {
 button {
   font: inherit;
   cursor: pointer;
+}
+
+/* Controls give a little under the finger. Part of Effects, so it goes with them. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-fx='on'] button {
+    transition:
+      transform 90ms ease,
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  :root[data-fx='on'] button:active:not(:disabled) {
+    transform: scale(0.96);
+  }
 }
 
 ::selection {

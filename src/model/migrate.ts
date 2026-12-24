@@ -98,6 +98,26 @@ export const MIGRATIONS: Record<number, Migration> = {
   // v6 → v7: authored role-based rules. Purely ADDITIVE — add the `customRules`
   // list (empty: a pre-v7 design authored none). Older builds refuse a v7 file.
   6: (doc) => ({ ...doc, schemaVersion: 7, customRules: [] }),
+  // v7 → v8: location hierarchy. Purely ADDITIVE — adds the empty `locations`
+  // collection and nothing else. Every other v8 field (Rack.locationId,
+  // Device.locationId) is OPTIONAL and absent means "unplaced", so existing racks
+  // and devices are left byte-identical.
+  //
+  // Deliberately does NOT convert the legacy free-text `Rack.site` / `Device.location`
+  // into Location nodes. Inventing a hierarchy from free text would be a silent,
+  // surprising mutation of the user's data; an explicit undoable in-app action does
+  // that conversion when the user asks for it. `site`/`location` are retained either
+  // way — dropping a populated field is forbidden by the rules at the top of this file.
+  //
+  // An unreleased branch once stamped v5 on files that already had `locations`. They
+  // pass through the steps above untouched, and the list is kept here as it is.
+  //
+  // Older builds refuse a v8 file (too-new guard) rather than re-save and drop `locations`.
+  7: (doc) => ({
+    ...doc,
+    schemaVersion: 8,
+    locations: Array.isArray(doc.locations) ? doc.locations : [],
+  }),
 };
 
 export type LoadResult =

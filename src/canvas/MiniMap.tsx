@@ -95,7 +95,10 @@ export function MiniMap({
       }}
     >
       <rect className={styles.bg} x={0} y={0} width={W} height={H} rx={8} />
-      <MiniDots devices={devices} k={k} offX={offX} offY={offY} />
+      <g transform={`translate(${offX} ${offY}) scale(${k})`}>
+        {/* Half-octave steps: dots stay within ±20% of their minimum size. */}
+        <MiniDots devices={devices} k={2 ** (Math.round(Math.log2(k) * 2) / 2)} />
+      </g>
       {vTL && viewRect && (
         <rect
           className={styles.view}

@@ -85,6 +85,25 @@ describe('placeInRack', () => {
   });
 });
 
+describe('mountNewDevice', () => {
+  const slot = { ru: 5, ruSpan: 1, mount: 'rack', side: 'front', bay: 'full', depth: 'full' } as const;
+  it('creates and mounts in ONE undo — never leaving an orphan behind', () => {
+    const r = s().addRack('MDF');
+    const before = s().devicesAll().length;
+    const id = s().mountNewDevice('switch', { name: 'sw-1' }, r, slot)!;
+    expect(s().getDevice(id)).toMatchObject({ name: 'sw-1', rackId: r, ru: 5 });
+    s().undo();
+    expect(s().devicesAll()).toHaveLength(before);
+  });
+  it('creates nothing when the slot is taken', () => {
+    const r = s().addRack('MDF');
+    s().mountNewDevice('switch', {}, r, slot);
+    const before = s().devicesAll().length;
+    expect(s().mountNewDevice('server', {}, r, slot)).toBeNull();
+    expect(s().devicesAll()).toHaveLength(before);
+  });
+});
+
 describe('rack cabling', () => {
   const setup = () => {
     const a = s().addDeviceAt('switch', 0, 0);
@@ -105,6 +124,38 @@ describe('rack cabling', () => {
     expect(all[0]).toMatchObject({ color: '#22d3ee', label: 'uplink', lengthFt: 12 });
     s().undo();
     expect(s().rackCablesAll()).toHaveLength(0);
+  });
+
+  it('runs a batch as one undo, skipping what cannot be cabled', () => {
+    const { a, b } = setup();
+    const ports = (id: string) => s().devicesAll().find((d) => d.id === id)!.interfaces!;
+    const run = (i: number, j: number) => ({
+      aEnd: { deviceId: a, ifaceId: ports(a)[i]!.id },
+      bEnd: { deviceId: b, ifaceId: ports(b)[j]!.id },
+      color: '#fff',
+    });
+    // The second run reuses a port the FIRST one just took.
+    expect(s().connectRackCables([run(0, 0), run(0, 1), run(1, 1)])).toBe(2);
+    expect(s().rackCablesAll()).toHaveLength(2);
+    s().undo();
+    expect(s().rackCablesAll()).toHaveLength(0);
+  });
+
+  it('moves one plug to a free port, refuses a taken one, and undoes in one step', () => {
+    const { a, b } = setup();
+    const ports = (id: string) => s().devicesAll().find((d) => d.id === id)!.interfaces!;
+    const at = (id: string, i: number) => ({ deviceId: id, ifaceId: ports(id)[i]!.id });
+    const one = s().connectRackCable(at(a, 0), at(b, 0), '#fff')!;
+    s().connectRackCable(at(a, 1), at(b, 1), '#fff');
+    const other = s().rackCablesAll().length;
+    expect(s().moveRackCableEnd(one, 'b', at(b, 1))).toBe(false); // taken
+    expect(s().moveRackCableEnd(one, 'b', at(a, 0))).toBe(false); // its own other end
+    s().undo(); // frees b[1]
+    expect(s().moveRackCableEnd(one, 'b', at(b, 1))).toBe(true);
+    expect(s().getRackCable(one)!.bEnd).toEqual(at(b, 1));
+    s().undo();
+    expect(s().getRackCable(one)!.bEnd).toEqual(at(b, 0));
+    expect(other).toBe(2);
   });
 
   it('refuses a port that is already cabled, and a self-cable', () => {

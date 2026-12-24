@@ -10,7 +10,7 @@ export const DEFAULT_ICON_SCALE = 1;
 
 export const MIN_LABEL_HEIGHT = 0;
 export const MAX_LABEL_HEIGHT = 160;
-export const DEFAULT_LABEL_HEIGHT = 30;
+export const DEFAULT_LABEL_HEIGHT = 12;
 
 /** Clamp a stored icon scale into the supported range. */
 export function clampIconScale(scale: number | undefined): number {

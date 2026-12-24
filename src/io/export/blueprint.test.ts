@@ -35,7 +35,7 @@ describe('buildSvg — blueprint sheet', () => {
       projection: 'blueprint',
     });
     expect(svg).toContain('data-blueprint-icon="1"');
-    expect(svg).not.toContain('data-flat-icon');
+    expect(svg).not.toContain('href="#dev-');
     expect(svg).toContain('>EDGE-R1</text>');
     expect(svg).toContain(`fill="${BLUEPRINT.inkDim}" paint-order="stroke" stroke="${BLUEPRINT.paper}"`);
   });
@@ -104,7 +104,7 @@ describe('buildSvg — blueprint sheet', () => {
   it('leaves the flat export untouched', () => {
     const { a, b, link } = scene();
     const svg = buildSvg([a, b], [link], { background: null, includeLabels: true });
-    expect(svg).toContain('data-flat-icon="1"');
+    expect(svg).not.toContain('data-blueprint-icon');
     expect(svg).not.toContain(BLUEPRINT.paper);
   });
 });

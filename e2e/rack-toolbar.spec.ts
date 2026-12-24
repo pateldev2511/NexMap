@@ -81,8 +81,10 @@ test('cable mini-controls: connect → edit label inline → delete on canvas', 
   await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2, { steps: 8 });
   await page.mouse.up();
 
-  // The new cable is selected → the mini-controls appear at the curve.
+  // The controls stay out of the way of the next cable until asked for.
   const controls = page.getByRole('toolbar', { name: 'Cable actions' });
+  await expect(controls).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(controls).toBeVisible();
 
   // Inline label edit commits on Enter and shows up in the schedule.

@@ -17,5 +17,7 @@ test-results-preview/
 blob-report/
 .playwright/
 
+# Blender render scripts
+__pycache__/
 # Local demo exports (not tracked)
 exports/
