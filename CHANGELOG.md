@@ -32,6 +32,10 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Fixed
 
+- The command palette runs the highlighted command, always. Pressing Enter right after typing, or
+  just as an autosave finished, could run a different one or nothing.
+- Copies of a device keep everything about the hardware (power, depth, description, size) and no
+  longer take the original's rack slot, serial number or asset tag.
 - **Stress-test tells the truth about the internet.** Where an ISP, modem or internet gateway is
   drawn, only that counts as a way out. Failing the only ISP used to read "Holding".
 - **Copies keep their cabling.** Duplicate and copy-paste bring the links between the copied devices,
