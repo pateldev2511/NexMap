@@ -262,6 +262,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const dispatchRef = useRef<
     (e: MachineEvent, mods?: { alt?: boolean; shift?: boolean }) => void
   >(() => {});
+  /** Fit everything between the toolbar and the minimap; assigned below, each render. */
+  const frameContentRef = useRef<() => void>(() => undefined);
   const viewportRef = useRef<Viewport>(initialViewport);
   // The scene groups move on the graphics card while the view is in motion.
   const sceneRef = useRef<SVGGElement>(null);
@@ -513,10 +515,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // Viewport + selection shortcuts (viewport lives here in the canvas).
       if (mod && e.key === '0') {
         e.preventDefault();
-        const cb = store().contentBounds();
-        setViewport(
-          fitToBox(projection === 'iso' ? projectFlatBox(cb) : cb, size.w, size.h),
-        );
+        frameContentRef.current();
         return true;
       }
       if (mod && (e.key === '=' || e.key === '+')) {
@@ -1170,6 +1169,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     const mid = screenToCanvas(v, size.w / 2, h / 2);
     setViewport({ scale, tx: size.w / 2 - mid.x * scale, ty: TOP + h / 2 - mid.y * scale });
   };
+  frameContentRef.current = frameContent;
   const deviceCount = store().devicesAll().length;
   const framedRef = useRef({ count: deviceCount, projection, sized: false });
   useLayoutEffect(() => {
@@ -2664,7 +2664,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           <NexIcon name="zoom-in" />
         </button>
         <button
-          onClick={() => fitFlatBox(store().contentBounds())}
+          onClick={frameContent}
           aria-label="Fit to screen"
           title="Fit to screen"
         >

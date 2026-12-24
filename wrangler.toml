@@ -15,4 +15,6 @@ compatibility_date = "2024-11-01"
 [assets]
 directory = "./dist"
 # Serve index.html for unknown routes so the single-page app boots everywhere.
-not_found_handling = "single-page-application"
+# The app is one page with no client-side routes. Answering a missing asset with that page
+# told browsers to keep HTML as a script for a year, if they asked mid-deploy.
+not_found_handling = "none"
