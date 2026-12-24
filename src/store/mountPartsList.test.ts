@@ -1,6 +1,7 @@
 /** Mounting a pasted parts list: one undo step, real specs, standard names, honest report. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
+import { keys } from '@/lib/platform';
 
 const s = () => useProjectStore.getState();
 beforeEach(() => {
@@ -21,7 +22,7 @@ describe('mountPartsList', () => {
     expect(mounted.find((d) => d.model === 'PowerEdge R750')).toMatchObject({ ruSpan: 2 });
     expect(mounted.find((d) => d.type === 'ups')!.ru).toBe(1); // heaviest at the bottom
     expect(new Set(mounted.map((d) => d.name)).size).toBe(4); // distinct names
-    expect(s().flash).toBe('Mounted 4 devices in MDF — 1 line not recognised. ⌘Z undoes it.');
+    expect(s().flash).toBe(`Mounted 4 devices in MDF — 1 line not recognised. ${keys('⌘Z')} undoes it.`);
     s().undo();
     expect(s().devicesAll().filter((d) => d.rackId === rackId)).toHaveLength(0);
   });
@@ -44,7 +45,7 @@ describe('mountPartsList', () => {
     s().updateRack(rackId, { ruHeight: 42 }, { ruHeight: 2 });
     const r = s().mountPartsList(rackId, '3x Dell R650');
     expect(r).toEqual({ placed: 2, noRoom: 1, unknown: 0 });
-    expect(s().flash).toBe("Mounted 2 devices in Tiny — 1 didn't fit. ⌘Z undoes it.");
+    expect(s().flash).toBe(`Mounted 2 devices in Tiny — 1 didn't fit. ${keys('⌘Z')} undoes it.`);
   });
 
   it('a pasted vertical cable manager runs the front rail, full height, and dresses cords', () => {

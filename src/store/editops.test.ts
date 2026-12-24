@@ -3,6 +3,7 @@
  * (it's a singleton) and resets via newProject between cases.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createSubnet } from '@/model/schema';
 import { useProjectStore } from './projectStore';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -327,5 +328,32 @@ describe('z-order', () => {
     expect(s().getDevice(a)!.z ?? 0).toBeLessThan(s().getDevice(b)!.z ?? 0);
     s().undo();
     expect(s().getDevice(a)!.z ?? 0).toBe(0);
+  });
+});
+
+describe('summon and duplicate-IP feedback', () => {
+  it('connects a new device only to the one selected device, and says so', () => {
+    const a = s().addDeviceAt('switch', 0, 0);
+    s().reportViewCenter({ x: 50, y: 50 });
+    s().select([]);
+    s().summonDevice('server');
+    expect(s().linksAll()).toHaveLength(0);
+    s().select([a]);
+    s().summonDevice('router', { connect: false });
+    expect(s().linksAll()).toHaveLength(0);
+    s().select([a]);
+    s().summonDevice('firewall');
+    expect(s().linksAll()).toHaveLength(1);
+    expect(s().flash).toBe(`Added Firewall, connected to ${s().getDevice(a)!.name}.`);
+  });
+
+  it('a duplicate IP with no subnet is not reported as no duplicate', () => {
+    for (const x of [0, 200]) s().updateDevice(s().addDeviceAt('server', x, 0), {}, { managementIp: '10.0.0.11' });
+    expect(s().deduplicateIps()).toBe(0);
+    expect(s().flash).toBe(
+      'Couldn’t change 10.0.0.11: no subnet in the IP Plan covers it. Add its subnet there, then try again.',
+    );
+    s().importSemantics([createSubnet('10.0.0.0/24')], []);
+    expect(s().deduplicateIps()).toBe(1);
   });
 });

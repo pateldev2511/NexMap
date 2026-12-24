@@ -3,6 +3,7 @@ import {
   planAddresses,
   planGateways,
   planDeduplicateIps,
+  unresolvedDuplicateIp,
   planCoveringSubnets,
   planInterfaceAddresses,
   isAddressable,
@@ -154,6 +155,16 @@ describe('planGateways', () => {
       { subnetId: a.id, gateway: '10.0.0.1' },
       { subnetId: b.id, gateway: '10.0.1.1' },
     ]);
+  });
+});
+
+describe('unresolvedDuplicateIp', () => {
+  it('says which shared address is stuck, and why', () => {
+    const a = dev('server', 'A', '10.0.0.1');
+    const b = dev('server', 'B', '10.0.0.1/30');
+    expect(unresolvedDuplicateIp([a, b], [])).toEqual({ ip: '10.0.0.1', why: 'no-subnet' });
+    expect(unresolvedDuplicateIp([a, b], [createSubnet('10.0.0.0/30')])).toEqual({ ip: '10.0.0.1', why: 'subnet-full' });
+    expect(unresolvedDuplicateIp([a], [])).toBeNull();
   });
 });
 

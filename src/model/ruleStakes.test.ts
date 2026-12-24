@@ -4,6 +4,7 @@ import { createConnectivityRule, createCountRule, createIsolationRule, createPla
 import type { DeviceType } from './types';
 import { brokeMessage, deleteStakes, deviceStakes, newlyBroken, ruleFixes, ruleFixLabel, ruleSupports, suggestCuts, suggestUplinks, without } from './ruleStakes';
 import type { CustomRuleSpec, Device, Link } from './types';
+import { keys } from '@/lib/platform';
 
 const L = 'layer';
 const sw = (name: string, role?: string) => createDevice('switch', 0, 0, L, { name, ...(role ? { role } : {}) });
@@ -117,13 +118,13 @@ describe('without / newlyBroken', () => {
 describe('brokeMessage', () => {
   const v = (label: string) => ({ id: label, label, objectIds: [] });
   it('names the step and how to put it back', () => {
-    expect(brokeMessage([v('A')], { kind: 'do', label: 'Edit device' })).toBe('That edit broke A. ⌘Z puts it back.');
-    expect(brokeMessage([v('A'), v('B')], { kind: 'do', label: 'Delete' })).toBe('That delete broke A; B. ⌘Z puts it back.');
+    expect(brokeMessage([v('A')], { kind: 'do', label: 'Edit device' })).toBe(`That edit broke A. ${keys('⌘Z')} puts it back.`);
+    expect(brokeMessage([v('A'), v('B')], { kind: 'do', label: 'Delete' })).toBe(`That delete broke A; B. ${keys('⌘Z')} puts it back.`);
     expect(brokeMessage([v('A')], { kind: 'do', label: 'Remove cable' })).toMatch(/^That delete/);
     expect(brokeMessage([v('A'), v('B'), v('C')], { kind: 'undo', label: 'Edit device' })).toBe(
-      'That undo broke A; B and 1 more. ⌘⇧Z puts it back.',
+      `That undo broke A; B and 1 more. ${keys('⌘⇧Z')} puts it back.`,
     );
-    expect(brokeMessage([v('A')], { kind: 'redo', label: 'Delete' })).toBe('That redo broke A. ⌘Z puts it back.');
+    expect(brokeMessage([v('A')], { kind: 'redo', label: 'Delete' })).toBe(`That redo broke A. ${keys('⌘Z')} puts it back.`);
   });
 });
 

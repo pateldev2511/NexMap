@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
 import { RACK_CATALOG } from '@/rack/rackCatalog';
+import { keys } from '@/lib/platform';
 
 const s = () => useProjectStore.getState();
 beforeEach(() => {
@@ -44,7 +45,7 @@ describe('catalog depths', () => {
     expect(s().fillDepthsFromCatalog()).toBe(1);
     expect(s().devicesAll().find((d) => d.id === named.id)!.depthMm).toBe(m.depthMm);
     expect(s().devicesAll().find((d) => d.id === generic.id)!.depthMm).toBeUndefined();
-    expect(s().flash).toBe('Filled datasheet depths for 1 device. ⌘Z undoes it.');
+    expect(s().flash).toBe(`Filled datasheet depths for 1 device. ${keys('⌘Z')} undoes it.`);
     s().undo();
     expect(s().devicesAll().find((d) => d.id === named.id)!.depthMm).toBeUndefined();
   });
