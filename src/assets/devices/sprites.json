@@ -1,0 +1,542 @@
+{
+ "access-point": {
+  "hero": {
+   "left": 0.1706,
+   "right": 0.8294,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4986,
+   "baseY": 0.7977
+  },
+  "iso": {
+   "left": 0.2065,
+   "right": 0.7935,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5008,
+   "baseY": 0.7644
+  }
+ },
+ "camera": {
+  "hero": {
+   "left": 0.1944,
+   "right": 0.8056,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5103,
+   "baseY": 0.8194
+  },
+  "iso": {
+   "left": 0.1614,
+   "right": 0.8386,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5156,
+   "baseY": 0.8013
+  }
+ },
+ "cloud": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1736,
+   "bottom": 0.8264,
+   "baseX": 0.5,
+   "baseY": 0.7091
+  },
+  "iso": {
+   "left": 0.1301,
+   "right": 0.8699,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.6882
+  }
+ },
+ "cloud-subnet": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.3061,
+   "bottom": 0.6939,
+   "baseX": 0.5,
+   "baseY": 0.5452
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2764,
+   "bottom": 0.7236,
+   "baseX": 0.5,
+   "baseY": 0.5406
+  }
+ },
+ "container": {
+  "hero": {
+   "left": 0.1424,
+   "right": 0.8576,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4957,
+   "baseY": 0.7021
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1449,
+   "bottom": 0.8551,
+   "baseX": 0.4941,
+   "baseY": 0.6739
+  }
+ },
+ "end-user": {
+  "hero": {
+   "left": 0.145,
+   "right": 0.855,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4856,
+   "baseY": 0.7571
+  },
+  "iso": {
+   "left": 0.194,
+   "right": 0.806,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5053,
+   "baseY": 0.7248
+  }
+ },
+ "firewall": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2949,
+   "bottom": 0.7051,
+   "baseX": 0.4974,
+   "baseY": 0.5929
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2386,
+   "bottom": 0.7614,
+   "baseX": 0.4949,
+   "baseY": 0.5913
+  }
+ },
+ "generic": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2676,
+   "bottom": 0.7324,
+   "baseX": 0.4949,
+   "baseY": 0.6218
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2282,
+   "bottom": 0.7718,
+   "baseX": 0.4923,
+   "baseY": 0.6163
+  }
+ },
+ "internet-gateway": {
+  "hero": {
+   "left": 0.1804,
+   "right": 0.8196,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.742
+  },
+  "iso": {
+   "left": 0.1849,
+   "right": 0.8151,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.7147
+  }
+ },
+ "iot": {
+  "hero": {
+   "left": 0.2481,
+   "right": 0.7519,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4974,
+   "baseY": 0.7903
+  },
+  "iso": {
+   "left": 0.2547,
+   "right": 0.7453,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4959,
+   "baseY": 0.7521
+  }
+ },
+ "isp": {
+  "hero": {
+   "left": 0.1337,
+   "right": 0.8663,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4928,
+   "baseY": 0.7624
+  },
+  "iso": {
+   "left": 0.1555,
+   "right": 0.8445,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.508,
+   "baseY": 0.715
+  }
+ },
+ "k8s": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1475,
+   "bottom": 0.8525,
+   "baseX": 0.5,
+   "baseY": 0.6859
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1563,
+   "bottom": 0.8437,
+   "baseX": 0.5,
+   "baseY": 0.6618
+  }
+ },
+ "load-balancer": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2824,
+   "bottom": 0.7176,
+   "baseX": 0.5081,
+   "baseY": 0.5976
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.22,
+   "bottom": 0.78,
+   "baseX": 0.5019,
+   "baseY": 0.5946
+  }
+ },
+ "managed-db": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1392,
+   "bottom": 0.8608,
+   "baseX": 0.4985,
+   "baseY": 0.7239
+  },
+  "iso": {
+   "left": 0.1332,
+   "right": 0.8668,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4864,
+   "baseY": 0.6958
+  }
+ },
+ "nat-gateway": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2507,
+   "bottom": 0.7493,
+   "baseX": 0.5,
+   "baseY": 0.6351
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1786,
+   "bottom": 0.8214,
+   "baseX": 0.5,
+   "baseY": 0.6387
+  }
+ },
+ "object-storage": {
+  "hero": {
+   "left": 0.2315,
+   "right": 0.7685,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.7669
+  },
+  "iso": {
+   "left": 0.2336,
+   "right": 0.7664,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.7441
+  }
+ },
+ "patch-panel": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2458,
+   "bottom": 0.7542,
+   "baseX": 0.4874,
+   "baseY": 0.6546
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.172,
+   "bottom": 0.828,
+   "baseX": 0.4794,
+   "baseY": 0.663
+  }
+ },
+ "printer": {
+  "hero": {
+   "left": 0.1622,
+   "right": 0.8378,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4833,
+   "baseY": 0.7604
+  },
+  "iso": {
+   "left": 0.1757,
+   "right": 0.8243,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.476,
+   "baseY": 0.7309
+  }
+ },
+ "rack": {
+  "hero": {
+   "left": 0.2292,
+   "right": 0.7708,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.499,
+   "baseY": 0.8198
+  },
+  "iso": {
+   "left": 0.1804,
+   "right": 0.8196,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4988,
+   "baseY": 0.8329
+  }
+ },
+ "route-table": {
+  "hero": {
+   "left": 0.2104,
+   "right": 0.7896,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5098,
+   "baseY": 0.8064
+  },
+  "iso": {
+   "left": 0.2044,
+   "right": 0.7956,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5067,
+   "baseY": 0.7912
+  }
+ },
+ "router": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2447,
+   "bottom": 0.7553,
+   "baseX": 0.4917,
+   "baseY": 0.645
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1899,
+   "bottom": 0.8101,
+   "baseX": 0.4882,
+   "baseY": 0.6426
+  }
+ },
+ "security-group": {
+  "hero": {
+   "left": 0.2565,
+   "right": 0.7435,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5009,
+   "baseY": 0.7842
+  },
+  "iso": {
+   "left": 0.2558,
+   "right": 0.7442,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5014,
+   "baseY": 0.7629
+  }
+ },
+ "server": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2897,
+   "bottom": 0.7103,
+   "baseX": 0.4999,
+   "baseY": 0.5931
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2348,
+   "bottom": 0.7652,
+   "baseX": 0.4951,
+   "baseY": 0.5883
+  }
+ },
+ "storage": {
+  "hero": {
+   "left": 0.1978,
+   "right": 0.8022,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4954,
+   "baseY": 0.7814
+  },
+  "iso": {
+   "left": 0.2194,
+   "right": 0.7806,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4929,
+   "baseY": 0.7536
+  }
+ },
+ "switch": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.3232,
+   "bottom": 0.6768,
+   "baseX": 0.5087,
+   "baseY": 0.5611
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2549,
+   "bottom": 0.7451,
+   "baseX": 0.5031,
+   "baseY": 0.5592
+  }
+ },
+ "ups": {
+  "hero": {
+   "left": 0.2472,
+   "right": 0.7528,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4988,
+   "baseY": 0.7672
+  },
+  "iso": {
+   "left": 0.2255,
+   "right": 0.7745,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4966,
+   "baseY": 0.7473
+  }
+ },
+ "vm": {
+  "hero": {
+   "left": 0.1549,
+   "right": 0.8451,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.7319
+  },
+  "iso": {
+   "left": 0.1645,
+   "right": 0.8355,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.7046
+  }
+ },
+ "vpc": {
+  "hero": {
+   "left": 0.1417,
+   "right": 0.8583,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.7263
+  },
+  "iso": {
+   "left": 0.1537,
+   "right": 0.8463,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5,
+   "baseY": 0.6991
+  }
+ },
+ "vpn-gateway": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.2172,
+   "bottom": 0.7828,
+   "baseX": 0.5025,
+   "baseY": 0.6585
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1643,
+   "bottom": 0.8357,
+   "baseX": 0.4957,
+   "baseY": 0.655
+  }
+ },
+ "wireless-controller": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.179,
+   "bottom": 0.821,
+   "baseX": 0.503,
+   "baseY": 0.7076
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1307,
+   "bottom": 0.8693,
+   "baseX": 0.5019,
+   "baseY": 0.6998
+  }
+ }
+}
