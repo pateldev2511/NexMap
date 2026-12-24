@@ -17,6 +17,12 @@
   border-radius: 11px;
   box-shadow: var(--float);
   animation: seltb-in 120ms ease-out;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+}
+
+.bar > * {
+  flex-shrink: 0;
 }
 
 @keyframes seltb-in {
@@ -52,7 +58,8 @@
   outline-offset: -2px;
 }
 
-/* Button-matrix rule: inapplicable actions DISABLE (stable width), never hide. */
+/* Button-matrix rule: inapplicable actions DISABLE (stable width), never hide — except on a
+   phone, where there is no room for them. */
 .bar button:disabled {
   opacity: 0.35;
   cursor: default;

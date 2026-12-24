@@ -123,7 +123,15 @@ export function AppShell({
       </header>
 
       {!fullBleed && (
-        <aside className={styles.left} aria-label="Object library">
+        <aside
+          className={styles.left}
+          aria-label="Object library"
+          onClick={(e) => {
+            // As a drawer it would hide the device it just added.
+            const added = (e.target as Element).closest('[data-library-item]');
+            if (added && window.matchMedia('(max-width: 900px)').matches) setLeftOpen(false);
+          }}
+        >
           <ErrorBoundary variant="panel" label="Object library" resetKeys={resetKeys}>
             {left ?? <div className={styles.panelHeader}>Library</div>}
           </ErrorBoundary>
