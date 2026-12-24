@@ -275,8 +275,12 @@ export interface Link {
   color?: string;
   /** Manual stroke width in px (overrides bandwidth-derived width). Schema v2 additive. */
   width?: number;
-  /** Routing: straight polyline (default) or orthogonal elbow. */
-  routing?: 'straight' | 'orthogonal';
+  /** Routing: straight polyline (default), orthogonal elbow, or a smooth curve. */
+  routing?: 'straight' | 'orthogonal' | 'curved';
+  /** Draw each carried VLAN as its own coloured, labelled line. Additive. */
+  splitVlans?: boolean;
+  /** Where the label sits, 0 (source) to 1 (target). Absent = wherever it is clear. Additive. */
+  labelAt?: number;
   // Extra connector labels (rendered stacked at the midpoint).
   vlan?: string;
   nativeVlan?: string;

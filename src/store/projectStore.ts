@@ -781,6 +781,8 @@ export interface ProjectStore {
   updateLink(id: string, before: Partial<Link>, after: Partial<Link>): void;
   /** Re-route selected links around other devices (A* obstacle avoidance → waypoints). */
   rerouteSelectedLinks(): void;
+  /** Give every link this one's line style, arrows, routing and width, as one undo step. */
+  applyLinkLook(linkId: string): void;
   /**
    * Re-wire one endpoint of a link to a different device (drag-to-relink). Clears that
    * endpoint's interface ref. Rejects a self-loop (new device == the other endpoint).
@@ -3634,6 +3636,25 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       }
       if (cmds.length === 0) return;
       history.dispatch(transaction('Reroute', cmds), model);
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+    },
+
+    applyLinkLook(linkId) {
+      const from = model.links.get(linkId);
+      if (!from) return;
+      const look = (l: Link) => ({ style: l.style, arrow: l.arrow, routing: l.routing, width: l.width });
+      const after = look(from);
+      const cmds = [...model.links.values()]
+        .filter((l) => JSON.stringify(look(l)) !== JSON.stringify(after))
+        .map((l) => new UpdateLinkCommand(l.id, look(l), after));
+      if (cmds.length === 0) return;
+      history.dispatch(transaction('Restyle links', cmds), model);
       history.commitCoalesceBoundary();
       set({
         rev: get().rev + 1,

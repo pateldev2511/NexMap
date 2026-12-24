@@ -422,7 +422,7 @@ const NUMERIC_FIELDS: Record<string, Record<string, Range>> = {
     ratedWatts: ANY,
     z: ANY,
   },
-  links: { width: ANY },
+  links: { width: ANY, labelAt: [0, 1] },
   objects: { z: ANY, opacity: [0, 1], fontSize: ANY },
   subnets: { vlanId: ANY },
   racks: { maxWatts: ANY, maxWeightKg: ANY, depthMm: ANY, order: ANY },

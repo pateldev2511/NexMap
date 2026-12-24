@@ -37,7 +37,8 @@ describe('buildSvg — blueprint sheet', () => {
     expect(svg).toContain('data-blueprint-icon="1"');
     expect(svg).not.toContain('href="#dev-');
     expect(svg).toContain('>EDGE-R1</text>');
-    expect(svg).toContain(`fill="${BLUEPRINT.inkDim}" paint-order="stroke" stroke="${BLUEPRINT.paper}"`);
+    // Port names, on a scrap of the sheet's own paper.
+    expect(svg).toMatch(new RegExp(`fill="${BLUEPRINT.paper}" stroke="${BLUEPRINT.inkDim}"[^>]*/><text[^>]*fill="${BLUEPRINT.inkDim}"`));
   });
 
   it('keeps health tints on the sheet — a hidden SPOF is worse than a plain drawing', () => {

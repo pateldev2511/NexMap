@@ -7,21 +7,13 @@
  * echoed back — and we escape all text, so the output carries no scripts or
  * external references by construction. Object IDs are preserved for round-trip.
  */
-import {
-  alongFrom,
-  connectorIconPoints,
-  orthogonalIconPoints,
-  pathD,
-  deriveLinkStroke,
-  pairKey,
-  EXPORT_DEFAULT_STROKE,
-  type StrokeHealth,
-} from '@/canvas/connector';
+import type { StrokeHealth } from '@/canvas/connector';
 import { deviceVisual } from '@/canvas/deviceVisuals';
 import { placeDevice, type SpriteData, type SpritePlacement, type SpriteView } from '@/canvas/sprites';
 import { BLUEPRINT, deviceIconBlueprintGroup } from '@/canvas/blueprintArt';
 import { clampIconScale } from '@/canvas/nodeCard';
-import { isoProjectPx, DEFAULT_TILE } from '@/canvas/iso';
+import { isoProjectPx } from '@/canvas/iso';
+import { ISO_TILE } from '@/canvas/isoFloor';
 import { calloutRowsOrPlaceholder, clampFontSize, rowAnchor } from '@/model/callout';
 import { isSafeImageHref, safeColor } from '@/model/schema';
 import {
@@ -31,9 +23,11 @@ import {
   resolveLeaderTarget,
   type LeaderRect,
 } from '@/model/leader';
-import type { CanvasObject, Device, Link, TextObject } from '@/model/types';
+import type { CanvasObject, Device, Link, TextObject, Vlan } from '@/model/types';
+import { vlanLooks } from '@/model/vlanLook';
 import { scopeColourView, type ColourView } from '@/model/colourBy';
-import { colourInk, legendBlock, linkBandSvg, linkHue, plateSvg } from './colourLegend';
+import { colourInk, legendBlock, plateSvg } from './colourLegend';
+import { linksSvg } from './linkSvg';
 import { escapeXml } from './escape';
 
 export interface ExportSvgOptions {
@@ -42,6 +36,8 @@ export interface ExportSvgOptions {
   padding?: number;
   /** Text notes + shapes/zones to include (shapes render under devices). */
   objects?: CanvasObject[];
+  /** The VLAN table: what connections call the VLANs they carry, and their colours. */
+  vlans?: Vlan[];
   /**
    * Device artwork as data URIs (`loadSpriteData`). Building is synchronous and pure, so
    * the caller loads it; without it devices are drawn as plain lettered tiles.
@@ -237,80 +233,16 @@ function safeObjects(objects: CanvasObject[] | undefined): CanvasObject[] {
   return out;
 }
 
-/**
- * Stroke attributes for a link in static export. Honors manual color/width + bandwidth
- * thickness + inferred/style dash (health auto-tint is live-only, omitted from exports).
- */
-function countPairs(links: Link[]): Map<string, number> {
-  const m = new Map<string, number>();
-  for (const l of links) {
-    if (l.sourceId === l.targetId) continue;
-    const k = pairKey(l);
-    m.set(k, (m.get(k) ?? 0) + 1);
-  }
-  return m;
-}
+/** A cable without a colour of its own: dark enough to survive a mono printer. */
+const EXPORT_CABLE = '#4a5a72';
 
-function linkStrokeAttrs(
-  l: Link,
-  health: StrokeHealth | null,
-  sole: boolean,
-  defaultStroke: string = EXPORT_DEFAULT_STROKE,
-  /** A "Color by" view is on: the group's colour stands in for the link's own. */
-  group?: { hue: string | undefined },
-): string {
-  const s = deriveLinkStroke(group ? { ...l, color: undefined } : l, health, sole);
-  if (group) s.color ??= group.hue ?? null;
-  const dash = s.dashed ? ' stroke-dasharray="6 4"' : '';
-  return `stroke="${safeColor(s.color, defaultStroke)}" stroke-width="${svgNum(s.width, 1.5, 0)}"${dash}`;
-}
+/** Where a device's name is printed: under its artwork. */
+const nameUnder = (d: Device, cx: number, top: number) => {
+  const w = d.name.length * 6.6 + 6;
+  return { x: cx - w / 2, y: top, w, h: 16 };
+};
 
-/**
- * The link direction arrowhead, mirroring the canvas marker (Canvas.tsx
- * `#nexmap-arrow`) so exports carry the arrows the editor shows. The canvas
- * fills it with `var(--chrome-fg-muted)`; CSS vars can't survive to non-browser
- * export consumers, so it's resolved to a literal neutral slate here.
- */
-const EXPORT_ARROW_FILL = '#6b7785';
-const ARROW_MARKER_DEF =
-  `<defs><marker id="nexmap-arrow" viewBox="0 0 10 10" refX="9" refY="5" ` +
-  `markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
-  `<path d="M0 0 L10 5 L0 10 z" fill="${EXPORT_ARROW_FILL}"/></marker></defs>`;
-
-/**
- * Endpoint interface labels (e.g. "Gbe04") drawn ~22px in from each end of a link,
- * matching the live canvas (Canvas.tsx .ifaceLabel). `project` maps a flat scene
- * point to output space (identity for flat export, the iso projection otherwise).
- */
-function ifaceLabelsSvg(
-  l: Link,
-  pts: { x: number; y: number }[],
-  project: (p: { x: number; y: number }) => { x: number; y: number } = (p) => p,
-  ink = { fill: '#64748b', halo: '#ffffff' },
-): string {
-  if (pts.length < 2) return '';
-  const out: string[] = [];
-  const label = (text: string, at: { x: number; y: number }) => {
-    const p = project(at);
-    out.push(
-      `<text x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" text-anchor="middle" ` +
-        `font-family="monospace" font-size="8" fill="${ink.fill}" paint-order="stroke" ` +
-        `stroke="${ink.halo}" stroke-width="2.5">${escapeXml(text)}</text>`,
-    );
-  };
-  if (l.sourceInterface) label(l.sourceInterface, alongFrom(pts[0]!, pts[1]!, 22));
-  if (l.targetInterface)
-    label(l.targetInterface, alongFrom(pts[pts.length - 1]!, pts[pts.length - 2]!, 22));
-  return out.join('');
-}
-
-/** marker-start/-end attrs for a link, matching the canvas default (arrow: 'end'). */
-function linkArrowAttrs(l: Link): string {
-  const arrow = l.arrow ?? 'end';
-  const end = arrow === 'end' || arrow === 'both' ? ' marker-end="url(#nexmap-arrow)"' : '';
-  const start = arrow === 'both' ? ' marker-start="url(#nexmap-arrow)"' : '';
-  return end + start;
-}
+const toBox = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x, y: r.y, width: r.w, height: r.h });
 
 /**
  * Callout → stacked, escaped SVG text. Layout comes from the shared calloutRows()
@@ -364,7 +296,27 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   // Rack-scoped callouts render on the rack elevation, not the flat diagram export.
   const objects = (opts.objects ?? []).filter((o) => !(o.kind === 'text' && o.rackScope));
   const bp = opts.projection === 'blueprint';
-  const b = bounds([...devices, ...objects], padding) ?? {
+  const colour = opts.colour ?? null;
+  const ink = colourInk(bp);
+  const modern = !bp && (opts.modern ?? false);
+  const paper = bp ? BLUEPRINT.paper : opts.background && (modern ? '#f8fafc' : opts.background);
+  const cables = linksSvg({
+    devices,
+    links,
+    view: 'hero',
+    project: (p) => p,
+    nameBox: (d, art) =>
+      opts.includeLabels ? nameUnder(d, d.x + d.width / 2, bp ? d.y + d.height + 2 : art.y + art.h + (colour ? 14 : 3)) : null,
+    labels: opts.includeLabels,
+    vlans: vlanLooks(opts.vlans ?? [], links),
+    health: opts.health ?? null,
+    colour,
+    ink,
+    cable: bp ? BLUEPRINT_LINK : EXPORT_CABLE,
+    paper,
+    mono: bp,
+  });
+  const b = bounds([...devices, ...objects, ...cables.boxes.map(toBox)], padding) ?? {
     minX: 0,
     minY: 0,
     maxX: 400,
@@ -376,8 +328,6 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
     b.maxY += TITLE_BLOCK.h + 16;
     b.maxX = Math.max(b.maxX, b.minX + TITLE_BLOCK.w + 32);
   }
-  const colour = opts.colour ?? null;
-  const ink = colourInk(bp);
   const legend = colour && legendBlock(colour, b.maxY - b.minY - padding, ink);
   const legendAt = { x: b.maxX - padding + PLATE_ROOM + (legend?.gap ?? 0), y: b.minY + padding };
   if (legend) {
@@ -387,16 +337,12 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   const w = Math.max(1, b.maxX - b.minX);
   const h = Math.max(1, b.maxY - b.minY);
   const byId = new Map(devices.map((d) => [d.id, d]));
-  const health = opts.health ?? null;
-  const pairCount = countPairs(links);
-
-  const modern = !bp && (opts.modern ?? false);
   const parts: string[] = [];
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" ` +
       `viewBox="${b.minX} ${b.minY} ${w} ${h}" font-family="${modern ? MODERN_FONT : bp ? 'monospace' : 'sans-serif'}">`,
   );
-  parts.push(bp ? BLUEPRINT_DEFS : ARROW_MARKER_DEF);
+  if (bp) parts.push(BLUEPRINT_DEFS);
   if (modern) parts.push(MODERN_DEFS);
   if (!bp) parts.push(spriteDefs(opts.sprites));
   if (bp) {
@@ -447,24 +393,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   }
 
   // Links (under devices).
-  const flatIfaceLabels: string[] = [];
-  for (const l of links) {
-    const a = byId.get(l.sourceId);
-    const t = byId.get(l.targetId);
-    if (!a || !t) continue;
-    const pts =
-      l.routing === 'orthogonal' && (l.waypoints?.length ?? 0) === 0
-        ? orthogonalIconPoints(a, t)
-        : connectorIconPoints(l, a, t);
-    const tag = colour?.links.get(l.id);
-    parts.push(linkBandSvg(tag, pathD(pts), ink));
-    parts.push(
-      `<path data-id="${escapeXml(l.id)}" d="${pathD(pts)}" fill="none" ${linkStrokeAttrs(l, health, (pairCount.get(pairKey(l)) ?? 0) === 1, bp ? BLUEPRINT_LINK : undefined, colour ? { hue: linkHue(tag, ink) } : undefined)}${linkArrowAttrs(l)} stroke-linecap="round" stroke-linejoin="round"/>`,
-    );
-    flatIfaceLabels.push(
-      ifaceLabelsSvg(l, pts, undefined, bp ? { fill: BLUEPRINT.inkDim, halo: BLUEPRINT.paper } : undefined),
-    );
-  }
+  parts.push(cables.lines);
 
   // Devices.
   for (const d of devices) {
@@ -499,8 +428,8 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
     parts.push(`</g>`);
   }
 
-  // Endpoint interface labels ride on top of links + devices (canvas parity).
-  parts.push(...flatIfaceLabels);
+  // What each connection is, on top of everything it runs past.
+  parts.push(cables.labels);
 
   // Callout leader lines (under the boxes). Same leaderGeometry() as the canvas,
   // so an exported leader lands exactly where the on-screen one does.
@@ -607,10 +536,7 @@ function deviceArt(
 const BLUEPRINT_LINK = '#b9cfe6';
 
 const BLUEPRINT_DEFS =
-  `<defs><marker id="nexmap-arrow" viewBox="0 0 10 10" refX="9" refY="5" ` +
-  `markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
-  `<path d="M0 0 L10 5 L0 10 z" fill="${BLUEPRINT.ink}"/></marker>` +
-  `<pattern id="nexmap-bp-minor" width="16" height="16" patternUnits="userSpaceOnUse">` +
+  `<defs><pattern id="nexmap-bp-minor" width="16" height="16" patternUnits="userSpaceOnUse">` +
   `<path d="M16 0H0V16" fill="none" stroke="${BLUEPRINT.gridMinor}" stroke-width="1"/></pattern>` +
   `<pattern id="nexmap-bp-major" width="80" height="80" patternUnits="userSpaceOnUse">` +
   `<path d="M80 0H0V80" fill="none" stroke="${BLUEPRINT.gridMajor}" stroke-width="1"/></pattern>` +
@@ -670,7 +596,7 @@ const ISO_DEPTH = 12;
 function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): string {
   const padding = opts.padding ?? 40;
   const objects = (opts.objects ?? []).filter((o) => !(o.kind === 'text' && o.rackScope));
-  const tile = DEFAULT_TILE;
+  const tile = ISO_TILE; // the canvas's own, so names and labels are as large beside the gear
   const P = (x: number, y: number) => isoProjectPx(x, y, ISO_GRID, tile);
   const a = tile.w / (2 * ISO_GRID);
   const b = tile.h / (2 * ISO_GRID);
@@ -684,20 +610,35 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   };
   for (const d of devices) addBox(d.x, d.y, d.width, d.height);
   for (const o of objects) addBox(o.x, o.y, o.width, o.height);
-  for (const l of links) {
-    const s = byId.get(l.sourceId);
-    const t = byId.get(l.targetId);
-    if (s) pts.push(P(s.x + s.width / 2, s.y + s.height / 2));
-    if (t) pts.push(P(t.x + t.width / 2, t.y + t.height / 2));
-  }
-  if (pts.length === 0) pts.push({ x: 0, y: 0 }, { x: 400, y: 300 });
-  const minX = Math.min(...pts.map((p) => p.x)) - padding;
-  const minY = Math.min(...pts.map((p) => p.y)) - padding;
-  let maxX = Math.max(...pts.map((p) => p.x)) + padding;
-  // Extra headroom for tile depth + the label that sits below each tile.
-  let maxY = Math.max(...pts.map((p) => p.y)) + padding + ISO_DEPTH + 16;
   const colour = opts.colour ?? null;
   const ink = colourInk(false);
+  const modern = opts.modern ?? false;
+  const cables = linksSvg({
+    devices,
+    links,
+    view: 'iso',
+    project: (p) => P(p.x, p.y),
+    nameBox: (d, art) =>
+      opts.includeLabels ? nameUnder(d, P(d.x + d.width / 2, d.y + d.height / 2).x, art.y + art.h + (colour ? 14 : 3)) : null,
+    labels: opts.includeLabels,
+    vlans: vlanLooks(opts.vlans ?? [], links),
+    health: opts.health ?? null,
+    colour,
+    ink,
+    cable: EXPORT_CABLE,
+    paper: opts.background && (modern ? '#f8fafc' : opts.background),
+    mono: false,
+  });
+  for (const r of cables.boxes) pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
+  if (pts.length === 0) pts.push({ x: 0, y: 0 }, { x: 400, y: 300 });
+  // Not Math.min(...all): a big design has more points than a call may have arguments.
+  const least = (k: 'x' | 'y') => pts.reduce((m, p) => Math.min(m, p[k]), Infinity);
+  const most = (k: 'x' | 'y') => pts.reduce((m, p) => Math.max(m, p[k]), -Infinity);
+  const minX = least('x') - padding;
+  const minY = least('y') - padding;
+  let maxX = most('x') + padding;
+  // Extra headroom for tile depth + the label that sits below each tile.
+  let maxY = most('y') + padding + ISO_DEPTH + 16;
   const legend = colour && legendBlock(colour, maxY - minY - padding, ink);
   const legendAt = { x: maxX - padding + PLATE_ROOM + (legend?.gap ?? 0), y: minY + padding };
   if (legend) {
@@ -706,16 +647,12 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   }
   const w = Math.max(1, maxX - minX);
   const h = Math.max(1, maxY - minY);
-  const health = opts.health ?? null;
-  const pairCount = countPairs(links);
-
-  const modern = opts.modern ?? false;
   const parts: string[] = [];
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" ` +
       `viewBox="${minX} ${minY} ${w} ${h}" font-family="${modern ? MODERN_FONT : 'sans-serif'}">`,
   );
-  parts.push(ARROW_MARKER_DEF, spriteDefs(opts.sprites));
+  parts.push(spriteDefs(opts.sprites));
   if (modern) parts.push(MODERN_DEFS);
   if (opts.background) {
     parts.push(
@@ -747,23 +684,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
       );
     }
   }
-  const isoIfaceLabels: string[] = [];
-  for (const l of links) {
-    const s = byId.get(l.sourceId);
-    const t = byId.get(l.targetId);
-    if (!s || !t) continue;
-    const pts =
-      l.routing === 'orthogonal' && (l.waypoints?.length ?? 0) === 0
-        ? orthogonalIconPoints(s, t)
-        : connectorIconPoints(l, s, t);
-    const tag = colour?.links.get(l.id);
-    parts.push(linkBandSvg(tag, pathD(pts), ink));
-    parts.push(
-      `<path d="${pathD(pts)}" fill="none" ${linkStrokeAttrs(l, health, (pairCount.get(pairKey(l)) ?? 0) === 1, undefined, colour ? { hue: linkHue(tag, ink) } : undefined)}${linkArrowAttrs(l)} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`,
-    );
-    // Labels project upright (via P), drawn after the matrix group closes.
-    isoIfaceLabels.push(ifaceLabelsSvg(l, pts, (p) => P(p.x, p.y)));
-  }
+  parts.push(`</g>`, cables.lines, `<g transform="${matrix}">`);
   // Callout leaders — flat-scene lines inside the iso matrix group, so they project
   // with every other scene element (W5). Boxes render upright afterward.
   const isoObjById = new Map(objects.map((o) => [o.id, o]));
@@ -813,9 +734,6 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
     }
   }
 
-  // Endpoint interface labels — upright, on top (canvas parity).
-  parts.push(...isoIfaceLabels);
-
   // --- Device tiles (upright, painter's order by x+y). ---
   const sorted = [...devices].sort((d1, d2) => d1.x + d1.y - (d2.x + d2.y));
   for (const d of sorted) {
@@ -833,6 +751,9 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
       );
     }
   }
+
+  // What each connection is, on top of everything it runs past.
+  parts.push(cables.labels);
 
   // --- Text notes (upright, projected). ---
   for (const o of objects) {

@@ -1,17 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   connectorPoints,
-  connectorIconPoints,
-  parallelPoints,
-  parallelIconPoints,
+  curvedPoints,
   orthogonalPoints,
-  orthogonalIconPoints,
-  connectorLabelLines,
   pairKey,
   pathD,
   segmentMidpoints,
-  labelAnchor,
-  connectorLabel,
   signalColor,
   SIGNAL_DEFAULT,
   HEALTH_RED,
@@ -45,63 +39,17 @@ describe('connector geometry', () => {
     expect(segmentMidpoints(connectorPoints(link, a, b))).toHaveLength(2);
   });
 
-  it('labelAnchor picks a middle midpoint', () => {
-    const link = createLink(a.id, b.id, L);
-    const anchor = labelAnchor(connectorPoints(link, a, b));
-    expect(anchor.x).toBeCloseTo((28 + 228) / 2);
-  });
-
-  it('connectorLabel prefers name then bandwidth', () => {
-    expect(connectorLabel(createLink(a.id, b.id, L, { name: 'uplink' }))).toBe('uplink');
-    expect(connectorLabel(createLink(a.id, b.id, L, { bandwidth: '10G' }))).toBe('10G');
-    expect(connectorLabel(createLink(a.id, b.id, L))).toBe('');
-  });
-
-  it('trims rendered connectors to the visible icon edge', () => {
-    const pts = connectorIconPoints(createLink(a.id, b.id, L), a, b);
-    expect(pts[0]!.x).toBeGreaterThan(28);
-    expect(pts[0]!.x).toBeLessThan(80);
-    expect(pts[1]!.x).toBeLessThan(228);
-    expect(pts[1]!.x).toBeGreaterThan(176);
-  });
 });
 
 describe('parallel links', () => {
-  it('single link is unchanged; parallel links fan out perpendicular', () => {
-    const l = createLink(a.id, b.id, L);
-    // Solo → straight (2 points).
-    expect(parallelPoints(l, a, b, 0, 1)).toHaveLength(2);
-    // In a group of 3, middle (index 1) stays centered, others offset.
-    const mid = parallelPoints(l, a, b, 1, 3);
-    const off = parallelPoints(l, a, b, 0, 3);
-    expect(mid).toHaveLength(3);
-    // a→b is horizontal (y=20), so the offset midpoint shifts in y.
-    expect(mid[1]!.y).toBeCloseTo(20);
-    expect(off[1]!.y).not.toBeCloseTo(20);
-  });
-
-  it('explicit waypoints suppress parallel offset', () => {
-    const l = createLink(a.id, b.id, L, { waypoints: [{ x: 50, y: 50 }] });
-    expect(parallelPoints(l, a, b, 0, 3)).toHaveLength(3);
-    expect(parallelPoints(l, a, b, 0, 3)[1]).toEqual({ x: 50, y: 50 });
-  });
-
   it('pairKey is order-independent', () => {
     expect(pairKey(createLink(a.id, b.id, L))).toBe(pairKey(createLink(b.id, a.id, L)));
   });
 
-  it('parallel render points keep fan-out while ending on icon edges', () => {
-    const l = createLink(a.id, b.id, L);
-    const pts = parallelIconPoints(l, a, b, 0, 3);
-    expect(pts).toHaveLength(3);
-    expect(pts[0]!.x).toBeGreaterThan(28);
-    expect(pts[2]!.x).toBeLessThan(228);
-    expect(pts[1]!.y).not.toBeCloseTo(20);
-  });
 });
 
-describe('orthogonal routing + multi-label', () => {
-  it('orthogonalPoints makes a Z-elbow via mid-x', () => {
+describe('routing', () => {
+  it('leaves along the longer axis', () => {
     const pts = orthogonalPoints({ x: 0, y: 0 }, { x: 100, y: 60 });
     expect(pts).toEqual([
       { x: 0, y: 0 },
@@ -109,40 +57,22 @@ describe('orthogonal routing + multi-label', () => {
       { x: 50, y: 60 },
       { x: 100, y: 60 },
     ]);
+    expect(orthogonalPoints({ x: 0, y: 0 }, { x: 60, y: 100 }).slice(1, 3)).toEqual([
+      { x: 0, y: 50 },
+      { x: 60, y: 50 },
+    ]);
+  });
+
+  it('a curve joins the two ends without leaving the space between them', () => {
+    const pts = curvedPoints({ x: 0, y: 0 }, { x: 100, y: 60 });
+    expect([pts[0], pts[pts.length - 1]]).toEqual([{ x: 0, y: 0 }, { x: 100, y: 60 }]);
+    for (const p of pts) expect(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 60).toBe(true);
   });
 
   it('orthogonalPoints leaves already-straight runs alone', () => {
     expect(orthogonalPoints({ x: 0, y: 0 }, { x: 100, y: 0 })).toHaveLength(2);
   });
 
-  it('orthogonal render points attach to icon edges', () => {
-    const c = createDevice('firewall', 200, 120, L, { name: 'C' });
-    const pts = orthogonalIconPoints(a, c);
-    expect(pts).toHaveLength(4);
-    expect(pts[0]!.x).toBeGreaterThan(28);
-    expect(pts[pts.length - 1]!.x).toBeLessThan(228);
-  });
-
-  it('connectorLabelLines stacks configured labels', () => {
-    const link = createLink(a.id, b.id, L, {
-      name: 'up',
-      bandwidth: '10G',
-      vlan: '10,20',
-      lacp: 'Po1',
-    });
-    expect(connectorLabelLines(link)).toEqual(['up', '10G', 'VLAN 10,20', 'LACP Po1']);
-    expect(connectorLabelLines(createLink(a.id, b.id, L))).toEqual([]);
-  });
-
-  it('tolerates non-string label fields without throwing (defensive)', () => {
-    // Bad data (e.g. a numeric vlan from an import) must not crash the renderer.
-    const link = createLink(a.id, b.id, L, {
-      vlan: 10 as unknown as string,
-      nativeVlan: 1 as unknown as string,
-    });
-    expect(() => connectorLabelLines(link)).not.toThrow();
-    expect(connectorLabelLines(link)).toEqual(['VLAN 10', 'native 1']);
-  });
 });
 
 describe('signal flow', () => {

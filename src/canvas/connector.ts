@@ -36,18 +36,6 @@ export function connectorPoints(link: Link, source: Device, target: Device): Pt[
   return [center(source), ...(link.waypoints ?? []), center(target)];
 }
 
-/** Render points with endpoints trimmed to the visible 3D icon boundary. */
-export function connectorIconPoints(link: Link, source: Device, target: Device): Pt[] {
-  const waypoints = link.waypoints ?? [];
-  const sourceToward = waypoints[0] ?? center(target);
-  const targetToward = waypoints[waypoints.length - 1] ?? center(source);
-  return [
-    iconEdgePoint(source, sourceToward),
-    ...waypoints,
-    iconEdgePoint(target, targetToward),
-  ];
-}
-
 /** Unordered device-pair key for grouping parallel links. */
 export function pairKey(link: Link): string {
   return [link.sourceId, link.targetId].sort().join('|');
@@ -55,7 +43,7 @@ export function pairKey(link: Link): string {
 
 // ── Semantic stroke (Stage: connectors) ─────────────────────────────────────
 
-export const DEFAULT_LINK_WIDTH = 1.5;
+export const DEFAULT_LINK_WIDTH = 2.25;
 /** Allowed manual stroke-width range (the inspector slider bounds). */
 export const MIN_LINK_WIDTH = 1;
 export const MAX_LINK_WIDTH = 8;
@@ -131,119 +119,46 @@ export function deriveLinkStroke(
 export const PARALLEL_LINK_SPACING = 18;
 
 /**
- * Points for a link that may be one of several parallel links between the same
- * pair. With no explicit waypoints and a group size > 1, insert a midpoint offset
- * perpendicular to the line so parallel links fan out instead of overlapping.
- */
-export function parallelPoints(
-  link: Link,
-  source: Device,
-  target: Device,
-  indexInGroup: number,
-  groupSize: number,
-  spacing = PARALLEL_LINK_SPACING,
-): Pt[] {
-  if ((link.waypoints?.length ?? 0) > 0 || groupSize <= 1) {
-    return connectorPoints(link, source, target);
-  }
-  const a = center(source);
-  const b = center(target);
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  // Unit perpendicular.
-  const px = -dy / len;
-  const py = dx / len;
-  const offset = (indexInGroup - (groupSize - 1) / 2) * spacing;
-  const mid = { x: (a.x + b.x) / 2 + px * offset, y: (a.y + b.y) / 2 + py * offset };
-  return [a, mid, b];
-}
-
-/** Parallel-link render points with endpoints attached to icon boundaries. */
-export function parallelIconPoints(
-  link: Link,
-  source: Device,
-  target: Device,
-  indexInGroup: number,
-  groupSize: number,
-  spacing = PARALLEL_LINK_SPACING,
-): Pt[] {
-  if ((link.waypoints?.length ?? 0) > 0 || groupSize <= 1) {
-    return connectorIconPoints(link, source, target);
-  }
-  const a = center(source);
-  const b = center(target);
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const px = -dy / len;
-  const py = dx / len;
-  const offset = (indexInGroup - (groupSize - 1) / 2) * spacing;
-  const mid = { x: (a.x + b.x) / 2 + px * offset, y: (a.y + b.y) / 2 + py * offset };
-  return [iconEdgePoint(source, mid), mid, iconEdgePoint(target, mid)];
-}
-
-/** The points a link is drawn along on the canvas, whatever its routing. */
-export function linkRenderPoints(link: Link, source: Device, target: Device, index: number, count: number): Pt[] {
-  return link.routing === 'orthogonal' && (link.waypoints?.length ?? 0) === 0
-    ? orthogonalIconPoints(source, target)
-    : parallelIconPoints(link, source, target, index, count);
-}
-
-/**
- * Convert a 2-point straight run into an orthogonal Z-elbow (horizontal-first
- * via the mid-x). Applied only to the source→target run when routing is
- * orthogonal and there are no explicit waypoints.
+ * Turn a straight run into an elbow through its middle. It leaves along the longer axis, so
+ * devices above one another get a down-across-down run and never a detour out to the side.
  */
 export function orthogonalPoints(a: Pt, b: Pt): Pt[] {
   if (a.x === b.x || a.y === b.y) return [a, b]; // already straight
+  if (Math.abs(b.y - a.y) > Math.abs(b.x - a.x)) {
+    const midY = (a.y + b.y) / 2;
+    return [a, { x: a.x, y: midY }, { x: b.x, y: midY }, b];
+  }
   const midX = (a.x + b.x) / 2;
   return [a, { x: midX, y: a.y }, { x: midX, y: b.y }, b];
 }
 
+const CURVE_STEPS = 20;
+
+/** A smooth S through the same corridor as the elbow, as a fine polyline. */
+export function curvedPoints(a: Pt, b: Pt): Pt[] {
+  if (a.x === b.x || a.y === b.y) return [a, b];
+  const [c1, c2] = orthogonalPoints(a, b).slice(1, 3) as [Pt, Pt];
+  const at = (t: number, k: 'x' | 'y') => {
+    const u = 1 - t;
+    return u * u * u * a[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * b[k];
+  };
+  return Array.from({ length: CURVE_STEPS + 1 }, (_, i) => {
+    const t = i / CURVE_STEPS;
+    return i === 0 ? a : i === CURVE_STEPS ? b : { x: at(t, 'x'), y: at(t, 'y') };
+  });
+}
+
 /**
  * The center-to-center route a link is drawn along, before icon-edge trimming and
- * parallel fanning: the orthogonal elbow when routed so with no waypoints, else
+ * parallel fanning: the elbow or curve when routed so with no waypoints, else
  * source → waypoints → target. Culling tests this, so it must follow the renderer.
  */
 export function routePoints(link: Link, source: Device, target: Device): Pt[] {
-  if (link.routing === 'orthogonal' && (link.waypoints?.length ?? 0) === 0) {
-    return orthogonalPoints(center(source), center(target));
+  if ((link.waypoints?.length ?? 0) === 0) {
+    if (link.routing === 'orthogonal') return orthogonalPoints(center(source), center(target));
+    if (link.routing === 'curved') return curvedPoints(center(source), center(target));
   }
   return connectorPoints(link, source, target);
-}
-
-/** Orthogonal render points trimmed to icon boundaries. */
-export function orthogonalIconPoints(source: Device, target: Device): Pt[] {
-  const centerRun = orthogonalPoints(center(source), center(target));
-  if (centerRun.length === 2) {
-    return [iconEdgePoint(source, center(target)), iconEdgePoint(target, center(source))];
-  }
-  return [
-    iconEdgePoint(source, centerRun[1]!),
-    ...centerRun.slice(1, -1),
-    iconEdgePoint(target, centerRun[centerRun.length - 2]!),
-  ];
-}
-
-/** Coerce a possibly-non-string field to a trimmed string (tolerant of numbers
- *  from imports). Returns '' for null/undefined so the renderer never crashes on
- *  unexpected data — a render-time throw would blank the whole canvas. */
-function field(v: unknown): string {
-  if (v == null) return '';
-  return String(v).trim();
-}
-
-/** The connector's stacked label lines (multi-label: name, bandwidth, VLANs, etc.). */
-export function connectorLabelLines(link: Link): string[] {
-  const lines: string[] = [];
-  if (field(link.name)) lines.push(field(link.name));
-  if (field(link.bandwidth)) lines.push(field(link.bandwidth));
-  if (field(link.vlan)) lines.push(`VLAN ${field(link.vlan)}`);
-  if (field(link.nativeVlan)) lines.push(`native ${field(link.nativeVlan)}`);
-  if (field(link.lacp)) lines.push(`LACP ${field(link.lacp)}`);
-  if (field(link.circuitId)) lines.push(`circuit ${field(link.circuitId)}`);
-  return lines;
 }
 
 /** A point a short distance from `from` toward `to` (for endpoint labels). */
@@ -270,15 +185,4 @@ export function segmentMidpoints(points: Pt[]): Pt[] {
     });
   }
   return mids;
-}
-
-/** The point to anchor a connector's label (middle segment's midpoint). */
-export function labelAnchor(points: Pt[]): Pt {
-  const mids = segmentMidpoints(points);
-  return mids[Math.floor(mids.length / 2)] ?? points[0] ?? { x: 0, y: 0 };
-}
-
-/** Short text shown on the connector: name, else bandwidth, else ''. */
-export function connectorLabel(link: Link): string {
-  return field(link.name) || field(link.bandwidth) || '';
 }

@@ -18,8 +18,8 @@ Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: tru
 const NOW = '2026-01-01T00:00:00.000Z';
 const s = () => useProjectStore.getState();
 
-/** Rendered connector strokes (the visible path carries the arrow marker). */
-const strokes = (root: HTMLElement) => root.querySelectorAll('path[marker-end]').length;
+/** Rendered connectors. */
+const strokes = (root: HTMLElement) => root.querySelectorAll('[data-strand]').length;
 
 /** Mount the canvas and read back the flat point at the center of its view. */
 function mountAndFindCenter(projection: Projection) {

@@ -1,17 +1,14 @@
 /**
- * Perf pin (W1c): panning in ISO mode must not rebuild the grid every frame.
- *
- * IsoGrid used to receive a fresh `flat` box object built inline on every
- * render, so it regenerated all its <line>s per pan frame — a named cause of
- * the reported iso lag. It now takes quantized cell-edge bounds (primitives)
- * and is memoized, so a pan WITHIN a grid cell re-renders zero lines; only
- * crossing a cell boundary re-renders. IsoGrid bumps globalThis.__isoGridRenders
- * in test mode.
+ * Perf pins for the isometric canvas. Its floor was once some 280 full-screen <line>s inside
+ * the moving scene: with a graphics card, panning 400 devices ran at 58 fps and at over 1,000
+ * without them. The lattice is now one pattern tile behind the scene, and the scene is one
+ * group, so moving the view moves one layer.
  *
  * (ResizeObserver is stubbed globally in src/test/setup.ts.)
  */
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, fireEvent, act } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
 import { Canvas } from './Canvas';
 import { useProjectStore } from '@/store/projectStore';
 
@@ -19,41 +16,41 @@ import { useProjectStore } from '@/store/projectStore';
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 800 });
 
-const NOW = '2026-01-01T00:00:00.000Z';
 const s = () => useProjectStore.getState();
-const renders = () => (globalThis as { __isoGridRenders?: number }).__isoGridRenders ?? 0;
 
-describe('IsoGrid memoization (W1c)', () => {
+describe('isometric scene', () => {
   beforeEach(() => {
-    (globalThis as { __isoGridRenders?: number }).__isoGridRenders = 0;
-    s().newProject(NOW);
-    s().addDeviceAt('router', 100, 100);
-    s().addDeviceAt('switch', 400, 200);
+    s().newProject('2026-01-01T00:00:00.000Z');
+    const a = s().addDeviceAt('router', 100, 100);
+    const b = s().addDeviceAt('switch', 400, 200);
+    s().connect(a, b);
     act(() => s().setProjection('iso'));
   });
 
-  it('wheel-pans re-render the grid far less than once per frame', () => {
+  it('draws the floor as one pattern, whatever the zoom', () => {
     const { container } = render(<Canvas />);
-    expect(renders()).toBeGreaterThan(0); // grid rendered at least once
-
     const surface = container.querySelector('[data-canvas-surface]')!;
-    const before = renders();
-    // 30 small pan frames. Pre-fix this rebuilt the grid on every frame (~30);
-    // quantized + memoized, it only re-renders when the pan crosses a cell
-    // boundary — a large, stable reduction. (Not exactly 0: the iso
-    // unprojection means 30px of pan crosses a few buckets.)
-    for (let i = 0; i < 30; i++) {
-      fireEvent.wheel(surface, { deltaX: 1, deltaY: 1, deltaMode: 0 });
-    }
-    expect(renders() - before).toBeLessThan(8);
+    for (let i = 0; i < 12; i++) fireEvent.wheel(surface, { deltaY: 120, ctrlKey: true });
+    expect(container.querySelectorAll('#nexmap-grid path')).toHaveLength(1);
+    expect(container.querySelectorAll('svg line').length).toBeLessThan(5);
+    expect(Number(container.querySelector('#nexmap-grid')!.getAttribute('width'))).toBeGreaterThanOrEqual(26);
   });
 
-  it('a large pan that crosses cell boundaries DOES re-render (memo not stuck)', () => {
+  it('moves the scene as one group, and holds the traffic animation meanwhile', () => {
     const { container } = render(<Canvas />);
-    const before = renders();
-    const surface = container.querySelector('[data-canvas-surface]')!;
-    // One big pan, several cells' worth — the quantized bounds must change.
-    fireEvent.wheel(surface, { deltaX: 600, deltaY: 600, deltaMode: 0 });
-    expect(renders()).toBeGreaterThan(before);
+    fireEvent.wheel(container.querySelector('[data-canvas-surface]')!, { deltaX: 40, deltaY: 40 });
+    const moving = container.querySelectorAll<SVGGElement>('[data-moving]');
+    expect(moving).toHaveLength(1);
+    expect(moving[0]!.style.willChange).toBe('transform');
+    expect(moving[0]!.querySelector('[data-strand]')).not.toBeNull();
+    expect(moving[0]!.querySelector('[data-sprite]')).not.toBeNull();
+  });
+
+  it('nothing drawn once per cable or device blends as a group of its own', () => {
+    const css = readFileSync('src/canvas/Canvas.module.css', 'utf8');
+    for (const name of ['linkShadow', 'linkCasing', 'linkGloss', 'link', 'linkFlow', 'plainShadow', 'infoLeader']) {
+      const rule = new RegExp(`^\\.${name} \\{([^}]*)\\}`, 'm').exec(css)![1]!;
+      expect(rule, name).not.toMatch(/(^|[\s;])(opacity|filter|transform):/);
+    }
   });
 });
