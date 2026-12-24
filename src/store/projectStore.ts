@@ -145,6 +145,7 @@ import {
 import { planPruneDanglingLinks, planClearDanglingIfaces } from '@/model/integrity';
 import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
 import { parsePartsList, planMount } from '@/rack/partsList';
+import { catalogPorts } from '@/rack/catalogPorts';
 import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
 import { blockedMessage, brokeMessage, evaluateDeclared, ruleFixes, type RuleFix, ruleSupports as computeRuleSupports, type RuleSupport } from '@/model/ruleStakes';
 import { buildTemplateObjects } from '@/model/templates';
@@ -4843,11 +4844,12 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           const p = presetByKey(td.presetKey);
           if (!p) continue;
           const catalog = td.catalogId ? catalogById(td.catalogId) : undefined;
-          const interfaces = p.ports > 0
+          const ports = p.ports > 0
             ? Array.from({ length: p.ports }, (_, i) =>
                 createInterface(p.portName(i), isPowerDevice(p.type) ? { kind: DEFAULT_OUTLET_MEDIA } : {}),
               )
             : [];
+          const interfaces = (catalog && catalogPorts(ports, catalog.id)) ?? ports;
           const dev = createDevice(p.type, -9999, -9999, firstLayerId(), {
             ...(td.name ? { name: td.name } : {}),
             ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
@@ -4897,10 +4899,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         );
         const watts = catalog?.watts ?? preset.watts;
         const weightKg = catalog?.weightKg ?? preset.weightKg;
+        const ports = Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i)));
         const dev = createDevice(preset.type, -9999, -9999, firstLayerId(), {
           name,
           ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
-          interfaces: preset.ports > 0 ? Array.from({ length: preset.ports }, (_, i) => createInterface(preset.portName(i))) : [],
+          interfaces: (catalog && catalogPorts(ports, catalog.id)) ?? ports,
           rackId: rack.id,
           ru: item.ru,
           ruSpan: item.span,

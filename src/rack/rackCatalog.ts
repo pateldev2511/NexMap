@@ -6,6 +6,7 @@
  * its ports). Numbers are typical/nominal, not guarantees. Pure data + lookup helpers.
  */
 import type { Device, DeviceType } from '@/model/types';
+import { catalogPorts } from './catalogPorts';
 
 export interface CatalogModel {
   id: string;
@@ -158,7 +159,9 @@ export function planCatalogDepths(devices: readonly Device[]): DepthFill[] {
  * model's depth would be wrong for the new chassis.
  */
 export function catalogPatch(device: Device, m: CatalogModel): { before: Partial<Device>; after: Partial<Device> } {
-  const after = catalogFields(m);
+  const after: Partial<Device> = catalogFields(m);
+  const ports = catalogPorts(device.interfaces ?? [], m.id);
+  if (ports) after.interfaces = ports;
   const before: Partial<Device> = {};
   for (const k of Object.keys(after) as (keyof typeof after)[]) (before as Record<string, unknown>)[k] = device[k];
   return { before, after };
