@@ -28,7 +28,7 @@ export const DEVICE_FIELDS: FieldDef[] = [
   { key: 'name', aliases: ['name', 'device', 'hostname', 'host'] },
   { key: 'type', aliases: ['type', 'device_type', 'device_role', 'role', 'kind'] },
   { key: 'vendor', aliases: ['vendor', 'manufacturer', 'make'] },
-  { key: 'model', aliases: ['model', 'device_type'] },
+  { key: 'model', aliases: ['model', 'model_number', 'model_no', 'device_type'] },
   { key: 'role', aliases: ['role', 'device_role', 'function'] },
   { key: 'location', aliases: ['location', 'site', 'room', 'rack'] },
   {
@@ -51,15 +51,26 @@ export const LINK_FIELDS: FieldDef[] = [
   { key: 'source', aliases: ['source', 'from', 'a', 'src', 'device_a'] },
   {
     key: 'sourceInterface',
-    aliases: ['source_interface', 'src_interface', 'a_interface', 'src_iface'],
+    aliases: [
+      'source_interface', 'src_interface', 'a_interface', 'src_iface',
+      'source_port', 'src_port', 'a_port', 'port_a', 'from_port', 'local_port', 'local_interface',
+    ],
   },
   { key: 'target', aliases: ['target', 'to', 'b', 'dst', 'destination', 'device_b'] },
   {
     key: 'targetInterface',
-    aliases: ['target_interface', 'dst_interface', 'b_interface', 'dst_iface'],
+    aliases: [
+      'target_interface', 'dst_interface', 'b_interface', 'dst_iface',
+      'target_port', 'dst_port', 'b_port', 'port_b', 'to_port', 'destination_port', 'remote_port', 'remote_interface',
+    ],
   },
   { key: 'linkType', aliases: ['type', 'link_type', 'media', 'cable'] },
   { key: 'bandwidth', aliases: ['bandwidth', 'speed', 'rate'] },
+  { key: 'vlan', aliases: ['vlan', 'vlans', 'vlan_id', 'vlan_ids', 'allowed_vlans', 'tagged_vlans'] },
+  { key: 'nativeVlan', aliases: ['native_vlan', 'native', 'untagged_vlan'] },
+  { key: 'mode', aliases: ['mode', 'port_mode', 'switchport_mode'] },
+  { key: 'lacp', aliases: ['lacp', 'lag', 'port_channel', 'channel_group'] },
+  { key: 'circuitId', aliases: ['circuit_id', 'circuit'] },
 ];
 
 // Shorthands and vendor-neutral synonyms. Every type's own id and export label
@@ -135,7 +146,8 @@ function normalize(h: string): string {
   return h
     .trim()
     .toLowerCase()
-    .replace(/[\s-]+/g, '_');
+    .replace(/[^\p{L}\p{N}]+/gu, '_')
+    .replace(/^_|_$/g, '');
 }
 
 const SUBNET_FIELDS: FieldDef[] = [
@@ -282,6 +294,16 @@ export function autoMap(
     if (hit) used.add(hit.raw);
   }
   return mapping;
+}
+
+/** Columns that hold something but aren't mapped to a field, so nothing is dropped unseen. */
+export function unusedColumns(
+  headers: string[],
+  rows: Record<string, string>[],
+  mapping: Record<string, string | null>,
+): string[] {
+  const used = new Set(Object.values(mapping));
+  return headers.filter((h) => !used.has(h) && rows.some((r) => r[h]?.trim()));
 }
 
 export function parseDeviceType(value: string | undefined): {
@@ -446,6 +468,11 @@ export function buildLinks(
       warnings.push(`Row ${i + 1}: ${problems.join('; ')} — link skipped.${hint}`);
       return;
     }
+    const modeText = get(row, 'mode');
+    const mode = /^(access|trunk)$/i.test(modeText ?? '') ? (modeText!.toLowerCase() as Link['mode']) : undefined;
+    if (modeText && !mode) {
+      warnings.push(`Row ${i + 1}: mode "${modeText}" is not access or trunk — left blank.`);
+    }
     links.push(
       createLink(src.device.id, tgt.device.id, layerId, {
         name: get(row, 'name'),
@@ -453,6 +480,11 @@ export function buildLinks(
         targetInterface: get(row, 'targetInterface'),
         linkType: get(row, 'linkType'),
         bandwidth: get(row, 'bandwidth'),
+        vlan: get(row, 'vlan') || undefined,
+        nativeVlan: get(row, 'nativeVlan') || undefined,
+        mode,
+        lacp: get(row, 'lacp') || undefined,
+        circuitId: get(row, 'circuitId') || undefined,
       }),
     );
   });

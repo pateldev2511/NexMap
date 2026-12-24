@@ -88,3 +88,51 @@ describe('autoLayoutPositions', () => {
     expect(pos.size).toBe(1);
   });
 });
+
+describe('autoLayoutPositions — read top down', () => {
+  const t = (id: string, type: LayoutNode['type']): LayoutNode => ({ id, type, width: 56, height: 40 });
+  const l = (pairs: string): LayoutLink[] =>
+    pairs.split(' ').map((p) => ({ sourceId: p.split('-')[0]!, targetId: p.split('-')[1]! }));
+  /** Ids row by row, left to right. */
+  const rows = (nodes: LayoutNode[], links: LayoutLink[]) => {
+    const pos = [...autoLayoutPositions(nodes, links)];
+    return [...new Set(pos.map(([, p]) => p.y))]
+      .sort((a, b) => a - b)
+      .map((y) => pos.filter(([, p]) => p.y === y).sort((a, b) => a[1].x - b[1].x).map(([id]) => id));
+  };
+
+  it('puts the internet on top and a tier on each row, however it was typed', () => {
+    const nodes = [t('pc', 'end-user'), t('a1', 'switch'), t('a2', 'switch'), t('a3', 'switch'), t('c1', 'switch'), t('srv', 'server'), t('c2', 'switch'), t('fw', 'firewall'), t('isp', 'isp')];
+    const links = l('isp-fw fw-c1 fw-c2 c1-c2 c1-a1 c2-a1 c1-a2 c2-a2 c1-a3 c2-a3 a1-pc c1-srv');
+    const got = rows(nodes, links);
+    expect(got.map((r) => [...r].sort())).toEqual([['isp'], ['fw'], ['c1', 'c2'], ['a1', 'a2', 'a3', 'srv'], ['pc']]);
+  });
+
+  it('two ISPs and a firewall pair share their rows', () => {
+    const nodes = [t('core', 'switch'), t('f1', 'firewall'), t('f2', 'firewall'), t('i1', 'isp'), t('i2', 'isp')];
+    expect(rows(nodes, l('i1-f1 i2-f2 f1-f2 f1-core f2-core')).map((r) => r.length)).toEqual([2, 2, 1]);
+    const inside = nodes.slice(0, 3);
+    expect(rows(inside, l('f1-f2 f1-core f2-core')).map((r) => r.length)).toEqual([2, 1]);
+  });
+
+  it('keeps a hub above its branch routers when no internet is drawn', () => {
+    const nodes = ['b1', 'b2', 'hq', 'b3'].map((id) => t(id, 'router'));
+    expect(rows(nodes, l('hq-b1 hq-b2 hq-b3'))[0]).toEqual(['hq']);
+  });
+
+  it('orders rows to uncross links and stands linked neighbours side by side', () => {
+    const nodes = [t('r', 'router'), t('a', 'switch'), t('b', 'switch'), t('pb', 'end-user'), t('pa', 'end-user')];
+    expect(rows(nodes, l('r-a r-b a-pa b-pb')).slice(1)).toEqual([['a', 'b'], ['pa', 'pb']]);
+    const ring = [t('r', 'router'), t('a', 'switch'), t('b', 'switch'), t('c', 'switch')];
+    const row = rows(ring, l('r-a r-b r-c a-c c-b'))[1]!;
+    expect(row.indexOf('c')).toBe(1);
+  });
+
+  it('stays quick with a big flat network', () => {
+    const nodes = [t('r', 'router'), ...Array.from({ length: 600 }, (_, i) => t(`n${i}`, 'switch'))];
+    const links = nodes.slice(1).flatMap((n, i) => [{ sourceId: 'r', targetId: n.id }, { sourceId: n.id, targetId: `n${(i * 7 + 1) % 600}` }]);
+    const start = performance.now();
+    expect(autoLayoutPositions(nodes, links).size).toBe(601);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});

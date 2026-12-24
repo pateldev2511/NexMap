@@ -1,6 +1,7 @@
 /** "Apply all" quick fixes: re-planned one by one, one undo step, locks respected. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
+import { keys } from '@/lib/platform';
 
 const s = () => useProjectStore.getState();
 beforeEach(() => {
@@ -40,7 +41,9 @@ describe('applyAllRuleFixes', () => {
     // A1 → C2 first (least loaded); A2 then still has C2 as the safe choice — never
     // C3, the guest's core.
     expect(pairs()).toEqual(['A1–C1', 'A1–C2', 'A2–C1', 'A2–C2', 'C3–G']);
-    expect(s().flash).toMatch(/^Applied 3 fixes: cut G–C1; connected A1 to C2; connected A2 to C2\. Every declared rule is met\. ⌘Z undoes all of it\.$/);
+    expect(s().flash).toBe(
+      `Applied 3 fixes: cut G–C1; connected A1 to C2; connected A2 to C2. Every declared rule is met. ${keys('⌘Z')} undoes all of it.`,
+    );
 
     s().undo();
     expect(pairs()).toEqual(before);

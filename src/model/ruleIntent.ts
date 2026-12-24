@@ -7,9 +7,8 @@
  * It either reads the sentence exactly or returns null — it never half-guesses a
  * rule. Roles and subnets are single tokens, or "quoted phrases" for multi-word
  * names. A plural role ("cameras") resolves to a known singular role ("camera")
- * when the design has one, so the sentence reads naturally either way. A count
- * ("at least 2 firewalls") also resolves against device types, since that's what
- * a count usually means.
+ * when the design has one, else to a device type ("switches" → "switch"), so the
+ * sentence reads naturally either way.
  */
 import { DEVICE_TYPES } from './schema';
 import { MAX_RULE_MIN } from './invariants';
@@ -134,8 +133,8 @@ export function parseRuleIntent(
     if (!m) continue;
     const raw = build(m);
     if (!raw) return null;
-    const byType = raw.kind === 'count' || raw.kind === 'naming';
-    const fromRole = resolveRole(unquote(raw.fromRole), byType ? [...knownRoles, ...DEVICE_TYPES] : knownRoles);
+    const terms = [...knownRoles, ...DEVICE_TYPES];
+    const fromRole = resolveRole(unquote(raw.fromRole), terms);
     if (raw.kind === 'count') return fromRole ? { ...raw, fromRole } : null;
     // A name template keeps its exact spelling and case.
     if (raw.kind === 'naming') return fromRole && unquote(raw.target) ? { ...raw, fromRole, target: unquote(raw.target) } : null;
@@ -143,7 +142,7 @@ export function parseRuleIntent(
     const target =
       raw.kind === 'placement'
         ? (knownSubnets.find((s) => s.trim().toLowerCase() === typedTarget.toLowerCase()) ?? typedTarget)
-        : resolveRole(typedTarget, knownRoles);
+        : resolveRole(typedTarget, terms);
     if (!fromRole || !target) return null;
     return { ...raw, fromRole, target };
   }

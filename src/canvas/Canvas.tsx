@@ -11,6 +11,7 @@ import { BLUEPRINT } from './blueprintArt';
 import { CanvasSearch } from './CanvasSearch';
 import { MiniMap } from './MiniMap';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
+import { keys } from '@/lib/platform';
 import { getSetting, getZoomOptions, useSetting } from '@/lib/settings';
 import { playFx } from '@/fx/fx';
 import { LiveCable, PlugFlash } from '@/fx/LiveCable';
@@ -195,6 +196,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     null,
   );
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const keepFocusRef = useRef(false);
   const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   // Lasso stroke (#79): the points live in a ref and are appended in place, with the
@@ -1172,16 +1174,19 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   };
   frameContentRef.current = frameContent;
   const deviceCount = store().devicesAll().length;
-  const framedRef = useRef({ count: deviceCount, projection, sized: false });
+  const docIdentity = useProjectStore((s) => s.docIdentity);
+  const framedRef = useRef({ count: deviceCount, projection, sized: false, doc: docIdentity });
   useLayoutEffect(() => {
     if (size.w === 0) return;
     const prev = framedRef.current;
     const arrived = deviceCount >= 3 && (prev.count === 0 || !prev.sized);
     const turned = prev.projection !== projection;
-    framedRef.current = { count: deviceCount, projection, sized: true };
-    if (arrived || turned) frameContent();
+    const opened = prev.doc !== docIdentity;
+    framedRef.current = { count: deviceCount, projection, sized: true, doc: docIdentity };
+    if (opened) setViewport(initialViewport); // for an empty design; the rest is framed
+    if (arrived || turned || opened) frameContent();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deviceCount, projection, size.w > 0]);
+  }, [deviceCount, projection, size.w > 0, docIdentity]);
 
   const zoomToSelection = useCallback(() => {
     const b = selectionBounds(useProjectStore.getState());
@@ -1521,6 +1526,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         store().select([id]);
         store().setMode('select');
         setEditingTextId(id);
+        keepFocusRef.current = true;
         return;
       }
       // MIGRATED: shape / lasso / marquee run on the input machine.
@@ -1653,6 +1659,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const onCanvasDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       if (readOnly || store().flowMode) return;
+      // The press captured the pointer, so the event's own target is the SVG, not the name.
+      const nameCard = document.elementsFromPoint?.(e.clientX, e.clientY)[0]?.closest('[data-name-card]');
+      const named = nameCard?.closest('[data-id]')?.getAttribute('data-id');
+      if (named && store().getDevice(named)) {
+        setEditingDeviceId(named);
+        return;
+      }
       const { sx, sy } = localPoint(e);
       const c = toFlat(sx, sy);
       const hit = store().hitTest(c.x, c.y);
@@ -1709,8 +1722,11 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // The right button's pan has the pointer captured, so the event's own target is the SVG.
       const onLink = (document.elementsFromPoint?.(e.clientX, e.clientY) ?? [e.target as Element])
         .slice(0, 1)
-        .map((el) => el.closest('[data-link], [data-link-label]'))[0];
-      const linkId = onLink?.getAttribute('data-link') ?? onLink?.getAttribute('data-link-label');
+        .map((el) => el.closest('[data-link], [data-link-label], [data-link-handles]'))[0];
+      const linkId =
+        onLink?.getAttribute('data-link') ??
+        onLink?.getAttribute('data-link-label') ??
+        onLink?.getAttribute('data-link-handles');
       const link = linkId ? store().getLink(linkId) : undefined;
       if (link) {
         store().select([link.id]);
@@ -1731,7 +1747,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         ? [
             {
               label: 'Copy',
-              shortcut: '⌘C',
+              shortcut: keys('⌘C'),
               onClick: () => {
                 s.copySelection();
                 if (s.hasClipboard()) markCanvasCopy(s.clipboardDevices());
@@ -1739,7 +1755,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             },
             {
               label: 'Cut',
-              shortcut: '⌘X',
+              shortcut: keys('⌘X'),
               onClick: () => {
                 s.cutSelection();
                 s.runValidation();
@@ -1748,7 +1764,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             },
             {
               label: 'Duplicate',
-              shortcut: '⌘D',
+              shortcut: keys('⌘D'),
               onClick: () => {
                 s.duplicateSelection();
                 s.runValidation();
@@ -1756,7 +1772,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             },
             {
               label: 'Paste',
-              shortcut: '⌘V',
+              shortcut: keys('⌘V'),
               onClick: () => {
                 s.paste();
                 s.runValidation();
@@ -1771,12 +1787,17 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             { label: 'Send to back', onClick: () => s.sendToBack() },
             {
               label: 'Group',
-              shortcut: '⌘G',
+              shortcut: keys('⌘G'),
               onClick: () => s.groupSelection(),
               separatorBefore: true,
               disabled: s.selection.size < 2,
             },
-            { label: 'Ungroup', shortcut: '⌘⇧G', onClick: () => s.ungroupSelection() },
+            {
+              label: 'Ungroup',
+              shortcut: keys('⌘⇧G'),
+              onClick: () => s.ungroupSelection(),
+              disabled: ![...s.selection].some((id) => s.groupMembers(id).length > 1),
+            },
             {
               label: locked ? 'Unlock' : 'Lock',
               onClick: () => s.toggleLockSelection(),
@@ -1784,7 +1805,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             },
             {
               label: 'Delete',
-              shortcut: '⌫',
+              shortcut: keys('⌫'),
               onClick: () => {
                 s.deleteSelection();
                 s.runValidation();
@@ -1794,7 +1815,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         : [
             {
               label: 'Paste',
-              shortcut: '⌘V',
+              shortcut: keys('⌘V'),
               onClick: () => {
                 s.paste();
                 s.runValidation();
@@ -1803,7 +1824,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             },
             {
               label: 'Select all',
-              shortcut: '⌘A',
+              shortcut: keys('⌘A'),
               onClick: () => s.selectAll(),
               separatorBefore: true,
             },
@@ -2034,6 +2055,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           }
         }}
         onPointerLeave={() => setHoveredId(null)}
+        onMouseDown={(e) => {
+          // The press that places a note opens its editor; the mousedown that follows would
+          // move focus to the canvas and close it, sending what's typed to the tool keys.
+          if (keepFocusRef.current) e.preventDefault();
+          keepFocusRef.current = false;
+        }}
         onDoubleClick={onCanvasDoubleClick}
         onContextMenu={onContextMenu}
       >
@@ -2188,7 +2215,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
                 const first = pts[0]!;
                 const last = pts[pts.length - 1]!;
                 return (
-                  <g key={`relink-${l.id}`}>
+                  <g key={`relink-${l.id}`} data-link-handles={l.id}>
                     {(
                       [
                         ['source', first, pts[1] ?? last] as const,
@@ -2233,7 +2260,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               : [alongLine(lineOf(link, a, b), 0.5).p];
             const r = 5 / viewport.scale;
             return (
-              <g>
+              <g data-link-handles={id}>
                 {adds.map((m, i) => (
                   <circle
                     key={`add-${i}`}
@@ -2719,6 +2746,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         />
       )}
 
+      {!editLocked && !quickCreate && deviceCount === 0 && store().objectsAll().length === 0 && (
+        <p className={styles.emptyHint}>
+          Pick a device in the library to add it, or double-click here.
+        </p>
+      )}
+
       {showMiniMap && (
         <MiniMap
           viewRect={
@@ -2906,16 +2939,23 @@ function FlatSelectionToolbar({
   const dist = (axis: 'h' | 'v') => store().distributeSelection(axis);
   const canAlign = movableCount >= 2;
   const canDist = movableCount >= 3;
+  // No room on a phone for buttons that do nothing: only what applies, Delete within reach.
+  const phone = vw < 640;
   const icon = (
     title: string,
     name: Parameters<typeof NexIcon>[0]['name'],
     onClick: () => void,
     disabled = false,
-  ) => (
-    <button title={title} aria-label={title} disabled={disabled} onClick={onClick}>
-      <NexIcon name={name} />
-    </button>
-  );
+  ) =>
+    phone && disabled ? null : (
+      <button title={title} aria-label={title} disabled={disabled} onClick={onClick}>
+        <NexIcon name={name} />
+      </button>
+    );
+  const remove = icon('Delete selection', 'trash', () => {
+    store().deleteSelection();
+    store().runValidation();
+  });
   return (
     <SelectionToolbar
       left={pos.left}
@@ -2931,6 +2971,12 @@ function FlatSelectionToolbar({
         }
       }}
     >
+      {phone && (
+        <>
+          {remove}
+          <ToolbarSep />
+        </>
+      )}
       {calloutId ? (
         <CalloutFormatControls
           id={calloutId}
@@ -2948,7 +2994,7 @@ function FlatSelectionToolbar({
           {icon('Align bottom', 'align-bottom', () => align('bottom'), !canAlign)}
           {icon('Distribute horizontally', 'distribute-h', () => dist('h'), !canDist)}
           {icon('Distribute vertically', 'distribute-v', () => dist('v'), !canDist)}
-          <ToolbarSep />
+          {!phone && <ToolbarSep />}
           {icon('Group', 'group', () => store().groupSelection(), selCount < 2)}
           {icon('Ungroup', 'ungroup', () => store().ungroupSelection(), !canUngroup)}
           {icon(
@@ -2965,14 +3011,15 @@ function FlatSelectionToolbar({
           )}
         </>
       )}
-      <ToolbarSep />
+      {(!phone || calloutId || selCount > 1) && <ToolbarSep />}
       {icon('Bring forward', 'bring-forward', () => store().bringForward())}
       {icon('Send backward', 'send-backward', () => store().sendBackward())}
-      <ToolbarSep />
-      {icon('Delete selection', 'trash', () => {
-        store().deleteSelection();
-        store().runValidation();
-      })}
+      {!phone && (
+        <>
+          <ToolbarSep />
+          {remove}
+        </>
+      )}
     </SelectionToolbar>
   );
 }
@@ -3076,7 +3123,7 @@ function linkMenu(link: Link): MenuItem[] {
     { label: 'Use this look for all connections', separatorBefore: true, onClick: () => s.applyLinkLook(link.id) },
     {
       label: 'Delete',
-      shortcut: '⌫',
+      shortcut: keys('⌫'),
       separatorBefore: true,
       onClick: () => {
         s.deleteSelection();

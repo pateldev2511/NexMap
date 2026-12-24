@@ -106,6 +106,7 @@ import {
   planAddresses,
   planGateways,
   planDeduplicateIps,
+  unresolvedDuplicateIp,
   planCoveringSubnets,
   planInterfaceAddresses,
 } from '@/sim/autoAddress';
@@ -114,6 +115,8 @@ import { planUplink } from '@/sim/uplink';
 import { planTwin } from '@/sim/redundancy';
 import { findSpofs, planHardening } from '@/sim/resilience';
 import { uniqueName, planDeduplicateNames, planNameDevices } from '@/model/naming';
+import { cloneSelection, linksWithin, nextNameLike } from '@/model/cloneSelection';
+import { keys } from '@/lib/platform';
 import { planDeduplicateVlans } from '@/model/vlans';
 import {
   evaluateInvariants,
@@ -224,6 +227,8 @@ let alignGuides: AlignGuide[] = [];
 let resizeOrig: { id: string; box: Box } | null = null;
 /** Clipboard of copied model snapshots. Module-scoped, session-only. */
 let clipboard: Array<Device | CanvasObject> = [];
+/** The links between the copied devices. */
+let clipboardLinks: Link[] = [];
 let pasteOffset = 0;
 /**
  * A pending MOVE (#51): exactly what the last cut removed, so paste can put those
@@ -575,11 +580,12 @@ export interface ProjectStore {
   addDeviceAndConnect(type: DeviceType, x: number, y: number, sourceId: string): string;
   /**
    * Conductor: summon a device where the user is looking. Places it at the visible
-   * viewport center (grid-snapped, nudged clear of overlaps), auto-wires it to the
-   * nearest existing device within reach, selects it — all as ONE undoable entry.
+   * viewport center (grid-snapped, nudged clear of overlaps), connects it to
+   * the selected device when exactly one is selected (unless `connect` is false), selects
+   * it — all as ONE undoable entry.
    * Falls back to below-the-content placement when no canvas camera is known.
    */
-  summonDevice(type: DeviceType): string;
+  summonDevice(type: DeviceType, opts?: { connect?: boolean }): string;
   /**
    * Conductor: scaffold a whole validation-clean topology (see sim/templates.ts)
    * centered on the viewport, as ONE undoable transaction. Selects the new group.
@@ -1184,28 +1190,6 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     return { x: 0, y: 0 };
   }
 
-  /** Nearest existing device to a canvas point by center distance, within maxDist. */
-  function nearestDeviceTo(
-    cx: number,
-    cy: number,
-    maxDist: number,
-    exclude = new Set<string>(),
-  ): Device | null {
-    let best: Device | null = null;
-    let bestD2 = maxDist * maxDist;
-    for (const d of model.devices.values()) {
-      if (exclude.has(d.id)) continue;
-      const dx = d.x + d.width / 2 - cx;
-      const dy = d.y + d.height / 2 - cy;
-      const dist2 = dx * dx + dy * dy;
-      if (dist2 < bestD2) {
-        bestD2 = dist2;
-        best = d;
-      }
-    }
-    return best;
-  }
-
   /**
    * A grid spot near `center` whose device-sized box clears existing devices.
    * Spirals outward on the grid so summoning next to something never stacks two
@@ -1501,6 +1485,50 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return { flash: null };
     }
     return {};
+  }
+
+  /** Put copies of `source` beside the originals, selected, as one undo step. */
+  function addCopies(
+    label: string,
+    source: { movables: Array<Device | CanvasObject>; links: Link[] },
+    offset: number,
+    layerOf: (layerId: string) => string,
+  ): void {
+    const names = [...model.devices.values()].map((d) => d.name);
+    const taken = new Set(names.map((n) => n.trim().toLowerCase()));
+    const made: string[] = [];
+    const copies = cloneSelection(source, {
+      offset,
+      layerOf,
+      clone: cloneMovable,
+      nameOf: (d) => {
+        const free = !taken.has(d.name.trim().toLowerCase());
+        const name = nextNameLike(free ? d.name : nameForNew(d, () => d.name, made), taken);
+        made.push(name);
+        return name;
+      },
+    });
+    const movables = remapCloneGroups(copies.movables);
+    history.dispatch(
+      transaction(label, [
+        ...movables.map((c) => (c.kind === 'device' ? new AddDeviceCommand(c) : new AddObjectCommand(c))),
+        ...copies.links.map((l) => new AddLinkCommand(l)),
+      ]),
+      model,
+    );
+    for (const c of movables) index.insert(c.id, c.kind === 'device' ? deviceBox(c) : objBox(c));
+    history.commitCoalesceBoundary();
+    const n = copies.addressesLeft;
+    set({
+      rev: get().rev + 1,
+      selection: new Set(movables.map((c) => c.id)),
+      canUndo: history.canUndo,
+      canRedo: history.canRedo,
+      dirty: true,
+      ...(n > 0
+        ? { flash: `Copied without IP addresses: ${n === 1 ? 'the copy needs its own' : `${n} copies need their own`}.` }
+        : {}),
+    });
   }
 
   /**
@@ -2261,14 +2289,14 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return device.id;
     },
 
-    summonDevice(type) {
+    summonDevice(type, opts) {
       const layer = firstLayerId();
       const hadCamera = currentViewCenter != null;
       // Intent first: with exactly one device selected, the summon means "add a
       // neighbor to THIS" — place it beside the selection and wire to it. Otherwise
-      // it lands where you're looking and wires to the nearest node within reach.
+      // it lands where you're looking, unconnected: nobody asked for a link.
       const sel = [...get().selection].filter((id) => model.devices.has(id));
-      const anchor = sel.length === 1 ? model.devices.get(sel[0]!) : undefined;
+      const anchor = opts?.connect !== false && sel.length === 1 ? model.devices.get(sel[0]!) : undefined;
       const seed = anchor
         ? { x: anchor.x + anchor.width / 2 + 128, y: anchor.y + anchor.height / 2 }
         : placementCenter();
@@ -2284,13 +2312,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       );
       const device = createDevice(type, center.x - W / 2, center.y - H / 2, layer, { name });
       const cmds: Command[] = [new AddDeviceCommand(device)];
-      // SUMMON_WIRE_RADIUS keeps a nearest-node link local, not flung across the canvas.
-      const SUMMON_WIRE_RADIUS = 520;
-      const neighbor =
-        anchor ?? (hadCamera ? nearestDeviceTo(center.x, center.y, SUMMON_WIRE_RADIUS) : null);
-      if (neighbor) {
-        cmds.push(new AddLinkCommand(newLink(neighbor.id, device.id, layer)));
-      }
+      if (anchor) cmds.push(new AddLinkCommand(newLink(anchor.id, device.id, layer)));
       history.dispatch(transaction(`Summon ${device.name}`, cmds), model);
       index.insert(device.id, deviceBox(device));
       history.commitCoalesceBoundary();
@@ -2304,6 +2326,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         dirty: true,
+        ...(anchor ? { flash: `Added ${device.name}, connected to ${anchor.name || 'the selected device'}.` } : {}),
       });
       get().runValidation();
       return device.id;
@@ -2647,7 +2670,14 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     deduplicateIps() {
       const plan = planDeduplicateIps([...model.devices.values()], [...model.subnets.values()]);
       if (plan.length === 0) {
-        set({ flash: 'No duplicate addresses to resolve.' });
+        const stuck = unresolvedDuplicateIp([...model.devices.values()], [...model.subnets.values()]);
+        set({
+          flash: !stuck
+            ? 'No duplicate addresses to resolve.'
+            : stuck.why === 'no-subnet'
+              ? `Couldn’t change ${stuck.ip}: no subnet in the IP Plan covers it. Add its subnet there, then try again.`
+              : `Couldn’t change ${stuck.ip}: its subnet has no free address left.`,
+        });
         return 0;
       }
       // Group by device so a device whose management IP and/or several ports move
@@ -3268,6 +3298,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     copySelection() {
       const ids = [...get().selection].filter((id) => movable(id));
       clipboard = ids.map((id) => ({ ...movable(id)! }));
+      clipboardLinks = linksWithin(new Set(ids), model.links.values());
       pasteOffset = 0;
       cutPayload = null;
     },
@@ -3287,6 +3318,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       for (const id of deviceIds) for (const lid of model.adjacency.get(id) ?? []) linkSet.add(lid);
       const movables = [...deviceIds, ...objectIds].map((id) => movable(id)!);
       clipboard = movables.map((m) => ({ ...m }));
+      clipboardLinks = linksWithin(cutDevices, model.links.values());
       pasteOffset = 0;
       cutPayload = {
         projectId: model.project.id,
@@ -3311,26 +3343,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       if (cutPayload && pasteCut(cutPayload)) return;
       if (clipboard.length === 0) return;
       pasteOffset += 24;
-      const clones = remapCloneGroups(
-        clipboard.map((item) =>
-          cloneMovable(item, item.x + pasteOffset, item.y + pasteOffset, firstLayerId()),
-        ),
-      );
-      const cmds = clones.map((c) =>
-        c.kind === 'device' ? new AddDeviceCommand(c) : new AddObjectCommand(c),
-      );
-      history.dispatch(transaction('Paste', cmds), model);
-      for (const c of clones) {
-        index.insert(c.id, c.kind === 'device' ? deviceBox(c) : objBox(c));
-      }
-      history.commitCoalesceBoundary();
-      set({
-        rev: get().rev + 1,
-        selection: new Set(clones.map((c) => c.id)),
-        canUndo: history.canUndo,
-        canRedo: history.canRedo,
-        dirty: true,
-      });
+      addCopies('Paste', { movables: clipboard, links: clipboardLinks }, pasteOffset, () => firstLayerId());
     },
 
     toggleLockSelection() {
@@ -3999,31 +4012,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     duplicateSelection() {
       const ids = [...get().selection].filter((id) => movable(id));
       if (ids.length === 0) return;
-      const clones = remapCloneGroups(
-        ids.map((id) => {
-          const m = movable(id)!;
-          return cloneMovable(m, m.x + 24, m.y + 24, m.layerId);
-        }),
-      );
-      history.dispatch(
-        transaction(
-          'Duplicate',
-          clones.map((c) =>
-            c.kind === 'device' ? new AddDeviceCommand(c) : new AddObjectCommand(c),
-          ),
-        ),
-        model,
-      );
-      for (const c of clones)
-        index.insert(c.id, c.kind === 'device' ? deviceBox(c) : objBox(c));
-      history.commitCoalesceBoundary();
-      set({
-        rev: get().rev + 1,
-        selection: new Set(clones.map((c) => c.id)),
-        canUndo: history.canUndo,
-        canRedo: history.canRedo,
-        dirty: true,
-      });
+      const links = linksWithin(new Set(ids), model.links.values());
+      addCopies('Duplicate', { movables: ids.map((id) => movable(id)!), links }, 24, (id) => id);
     },
 
     focusObject(id) {
@@ -4318,7 +4308,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         const id = get().connect(fix.deviceId, fix.targetId);
         get().runValidation();
         if (id && model.links.has(id)) {
-          set({ flash: `Connected ${fix.deviceName} to ${fix.targetName}. ⌘Z takes the link back.` });
+          set({ flash: `Connected ${fix.deviceName} to ${fix.targetName}. ${keys('⌘Z')} takes the link back.` });
         }
         return;
       }
@@ -4326,7 +4316,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       get().select([fix.linkId]);
       get().deleteSelection();
       get().runValidation();
-      if (!model.links.has(fix.linkId)) set({ flash: `Cut ${fix.linkLabel}. ⌘Z puts the link back.` });
+      if (!model.links.has(fix.linkId)) set({ flash: `Cut ${fix.linkLabel}. ${keys('⌘Z')} puts the link back.` });
     },
 
     applyAllRuleFixes() {
@@ -4378,7 +4368,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         set({
           flash: `Applied ${cmds.length} fix${cmds.length === 1 ? '' : 'es'}: ${shown}${more}. ${
             left === 0 ? 'Every declared rule is met.' : `${left} rule${left === 1 ? '' : 's'} still not met.`
-          } ⌘Z undoes all of it.`,
+          } ${keys('⌘Z')} undoes all of it.`,
         });
       }
       return cmds.length;
@@ -5000,7 +4990,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canRedo: history.canRedo,
         dirty: true,
         selection: new Set(made.map((d) => d.id)),
-        flash: `Mounted ${plural(result.placed, 'device')} in ${rack.name}${tail.length ? ` — ${tail.join(', ')}` : ''}. ⌘Z undoes it.`,
+        flash: `Mounted ${plural(result.placed, 'device')} in ${rack.name}${tail.length ? ` — ${tail.join(', ')}` : ''}. ${keys('⌘Z')} undoes it.`,
       });
       get().runValidation();
       return result;
@@ -5241,7 +5231,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         dirty: true,
-        flash: `Patched ${n} link${n === 1 ? '' : 's'} as ${range}${tail.length ? ` — ${tail.join(', ')}` : ''}. ⌘Z undoes it.`,
+        flash: `Patched ${n} link${n === 1 ? '' : 's'} as ${range}${tail.length ? ` — ${tail.join(', ')}` : ''}. ${keys('⌘Z')} undoes it.`,
       });
       return n;
     },
@@ -5275,7 +5265,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         dirty: true,
-        flash: `Filled datasheet depths for ${n} device${n === 1 ? '' : 's'}. ⌘Z undoes it.`,
+        flash: `Filled datasheet depths for ${n} device${n === 1 ? '' : 's'}. ${keys('⌘Z')} undoes it.`,
       });
       return n;
     },

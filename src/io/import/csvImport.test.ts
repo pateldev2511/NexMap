@@ -10,6 +10,7 @@ import {
   detectCsvKind,
   DEVICE_FIELDS,
   LINK_FIELDS,
+  unusedColumns,
 } from './csvImport';
 import { parseCsv } from '@/lib/csv';
 import {
@@ -175,6 +176,41 @@ describe('inventory CSV round trip', () => {
     expect(
       res.links.map((l) => [nameOf.get(l.sourceId), nameOf.get(l.targetId)]),
     ).toEqual(pairs);
+  });
+});
+
+describe('links CSV keeps VLANs and ports', () => {
+  const [a, b] = ['core-01', 'acc-01'].map((name) => createDevice('switch', 0, 0, LAYER, { name })) as [Device, Device];
+  const read = (csv: string) => {
+    const p = parseCsv(csv);
+    const m = autoMap(p.headers, LINK_FIELDS);
+    return { ...p, m, res: buildLinks(p.rows, m, [a, b], LAYER) };
+  };
+
+  it('finds the usual port, VLAN and mode columns', () => {
+    const { res } = read(
+      'Source,Source Port,Target,Target Port,VLAN,Native VLAN,Mode,Speed\ncore-01,Te1/0/2,acc-01,Te1/1/1,"10,20",99,Trunk,10G',
+    );
+    expect(res.links[0]).toMatchObject({
+      sourceInterface: 'Te1/0/2', targetInterface: 'Te1/1/1', vlan: '10,20', nativeVlan: '99', mode: 'trunk', bandwidth: '10G',
+    });
+  });
+
+  it('round-trips what the links export writes', () => {
+    const link = createLink(a.id, b.id, LAYER, { vlan: '10,20', nativeVlan: '99', mode: 'trunk', lacp: 'Po1', circuitId: 'C-1' });
+    const { res } = read(exportLinksCsv([link], [a, b]));
+    expect(res.links[0]).toMatchObject({ vlan: '10,20', nativeVlan: '99', mode: 'trunk', lacp: 'Po1', circuitId: 'C-1' });
+  });
+
+  it('says so about a mode it can’t use and columns it has no field for', () => {
+    const { res, headers, rows, m } = read('Source,Target,Mode,Cable length,Blank\ncore-01,acc-01,routed,3m,');
+    expect(res.links[0]!.mode).toBeUndefined();
+    expect(res.warnings).toEqual(['Row 1: mode "routed" is not access or trunk — left blank.']);
+    expect(unusedColumns(headers, rows, m)).toEqual(['Cable length']);
+  });
+
+  it('reads "Model #" as the model', () => {
+    expect(autoMap(['Hostname', 'Model #'], DEVICE_FIELDS).model).toBe('Model #');
   });
 });
 

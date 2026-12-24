@@ -138,7 +138,8 @@ export function evaluateInvariants(
 
 /* ---------------------------------------------------------------------------
  * Custom rules — parameterized invariants the user authors against device roles.
- * Four kinds, all over the free-text `Device.role` (matched case-insensitively):
+ * Four kinds, all over the free-text `Device.role`, matched case-insensitively; a device
+ * with no role goes by its type (`plays`):
  *  - CONNECTIVITY: "every A connects to ≥N B" (direct neighbors) — e.g. access → ≥2 core.
  *  - ISOLATION:    "no A may reach any B" (any path through links) — e.g. guest ✗ internal.
  *  - PLACEMENT:    "every A lives in subnet S" (management IP in range) — e.g. camera → CCTV.
@@ -360,6 +361,12 @@ export function planNaming(rule: CustomRuleSpec, devices: readonly Device[]): Na
   return { renames };
 }
 
+/** Whether a rule's `term` names this device: its role, or its type when it has no role. */
+export function plays(d: Pick<Device, 'role' | 'type'> | undefined, term: string): boolean {
+  const t = normRole(term);
+  return !!d && !!t && (normRole(d.role) || d.type) === t;
+}
+
 /** Devices a count rule counts: role or type equals the term (case-insensitive). */
 export function countedDevices<D extends Pick<Device, 'role' | 'type'>>(term: string, devices: readonly D[]): D[] {
   const t = normRole(term);
@@ -447,7 +454,7 @@ export function placementTargetProblem(ref: string | undefined, subnets: readonl
 /** Addressable `role` devices whose management IP is missing or outside every `targets` range. */
 function placementOffenders(role: string, targets: readonly Subnet[], devices: readonly Device[]): Device[] {
   return devices.filter((d) => {
-    if (normRole(d.role) !== role || !isAddressable(d.type)) return false;
+    if (!plays(d, role) || !isAddressable(d.type)) return false;
     const ip = d.managementIp?.trim();
     return !ip || !targets.some((s) => ipInCidr(stripPrefix(ip), s.cidr));
   });
@@ -467,7 +474,7 @@ function portOffenders(
 ): string[] {
   if (vlan === null) return [];
   return devices
-    .filter((d) => normRole(d.role) === role && isAddressable(d.type))
+    .filter((d) => plays(d, role) && isAddressable(d.type))
     .filter((d) => wrongPortVlans(d.id, vlan, devices, links, cables).length > 0)
     .map((d) => d.id);
 }
@@ -554,14 +561,14 @@ function buildAdjacency(ctx: InvariantContext): Map<string, Set<string>> {
 }
 
 /**
- * The shortest path from `deviceId` to the nearest device with role `toRole` (not
+ * The shortest path from `deviceId` to the nearest `toRole` device (not
  * itself), as device ids from it to that device — or null when none is reachable.
  * Ties go to the earlier device in the design, so it's stable.
  */
 export function isolationPath(toRole: string, deviceId: string, ctx: InvariantContext): string[] | null {
   const to = normRole(toRole);
   if (!to) return null;
-  const roleOf = new Map(ctx.devices.map((d) => [d.id, normRole(d.role)]));
+  const targets = new Set(ctx.devices.filter((d) => plays(d, to)).map((d) => d.id));
   const neighbors = buildAdjacency(ctx);
   const order = new Map(ctx.devices.map((d, i) => [d.id, i]));
   const parent = new Map<string, string | null>([[deviceId, null]]);
@@ -573,7 +580,7 @@ export function isolationPath(toRole: string, deviceId: string, ctx: InvariantCo
       for (const v of nbrs) {
         if (parent.has(v)) continue;
         parent.set(v, u);
-        if (roleOf.get(v) === to) {
+        if (targets.has(v)) {
           const path = [v];
           for (let p = parent.get(v); p != null; p = parent.get(p)) path.unshift(p);
           return path;
@@ -664,10 +671,10 @@ export function evaluateCustomRules(
     const offenders: string[] = [];
     if (r.kind === 'connectivity') {
       for (const d of ctx.devices) {
-        if (normRole(d.role) !== from) continue;
+        if (!plays(d, from)) continue;
         let count = 0;
         for (const nId of neighbors.get(d.id) ?? []) {
-          if (normRole(byId.get(nId)?.role) === to) count++;
+          if (plays(byId.get(nId), to)) count++;
         }
         if (count < r.min) offenders.push(d.id);
       }
@@ -677,15 +684,15 @@ export function evaluateCustomRules(
       // a core") doesn't flag a lone device for "reaching" only itself.
       const toPerComponent = new Map<number, number>();
       for (const d of ctx.devices) {
-        if (normRole(d.role) === to) {
+        if (plays(d, to)) {
           const c = comp.get(d.id)!;
           toPerComponent.set(c, (toPerComponent.get(c) ?? 0) + 1);
         }
       }
       for (const d of ctx.devices) {
-        if (normRole(d.role) !== from) continue;
+        if (!plays(d, from)) continue;
         const inComponent = toPerComponent.get(comp.get(d.id)!) ?? 0;
-        const self = normRole(d.role) === to ? 1 : 0; // exclude d itself if roles coincide
+        const self = plays(d, to) ? 1 : 0; // exclude d itself if roles coincide
         if (inComponent - self > 0) offenders.push(d.id);
       }
     } else {
@@ -767,7 +774,7 @@ function reasonFor(
     const neighbors = buildAdjacency(ctx);
     return (id) => {
       let n = 0;
-      for (const nId of neighbors.get(id) ?? []) if (normRole(byId.get(nId)?.role) === to) n++;
+      for (const nId of neighbors.get(id) ?? []) if (plays(byId.get(nId), to)) n++;
       return `links to ${n} of ≥${rule.min} “${rule.toRole.trim()}”`;
     };
   }

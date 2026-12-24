@@ -30,6 +30,33 @@ the cables down to the hardware, with a user control to dial the motion.
 - Files with absurd sizes or wrongly typed fields open with a repair notice instead of freezing.
 - Exported documentation pages forbid scripts and network access.
 
+### Fixed
+
+- **Stress-test tells the truth about the internet.** Where an ISP, modem or internet gateway is
+  drawn, only that counts as a way out. Failing the only ISP used to read "Holding".
+- **Copies keep their cabling.** Duplicate and copy-paste bring the links between the copied devices,
+  with ports and bends, give each copy the next free name, and leave IP addresses behind.
+- Double-clicking a device's name renames it again.
+- "Resolve" on a duplicate IP says when it needs a subnet first, instead of "no duplicates".
+- Opening a second file fits it to the screen.
+- NexText `A - B` draws no arrow.
+- "Add router" in the command palette connects only to a device you selected, and says so.
+- Right-clicking a selected link always opens the link menu.
+- The HTML viewer opens with the whole diagram in view.
+- Printed documentation no longer splits short words, skips empty columns and turns wide tables
+  sideways. Its VLAN table counts the connections that carry each VLAN.
+- Shortcut hints show Ctrl instead of ⌘ outside a Mac.
+
+### Changed
+
+- Click a library device to add it. The double-click picker filters as you type, and a new text note
+  takes your typing straight away.
+- NexText places new devices with the internet or firewall on top and one row per hop.
+- Links CSV reads and writes VLANs, mode, port-channel and circuit ID, and the import preview names
+  columns it can't use.
+- Rules match a device's type when it has no role: "every switch connects to at least 2 routers".
+- On a phone the selection toolbar shows only what applies, Delete first.
+
 ### Added
 
 - **Edit many at once.** Select several devices or connections and set vendor, model, role, status,

@@ -35,9 +35,6 @@ const FRAMES = 12;
 
 /** A design with 4 on-screen devices (2 linked) plus `offscreen` devices far away. */
 function seed(offscreen: number): string {
-  s().newProject(NOW);
-  s().setFlowMode(false);
-  s().setProjection('flat');
   const moving = s().addDeviceAt('router', 200, 200);
   const a = s().addDeviceAt('switch', 400, 200);
   s().addDeviceAt('server', 300, 400);
@@ -65,6 +62,8 @@ function spies() {
 /** Opening a design frames all of it; these tests need most of it to stay out of view. */
 function startWithOneDevice() {
   s().newProject(NOW);
+  s().setFlowMode(false);
+  s().setProjection('flat');
   s().addDeviceAt('router', 0, 0);
 }
 
