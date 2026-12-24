@@ -65,7 +65,7 @@ describe('analyzeHealth — critical links (bridges)', () => {
   });
   it('exposes conflict link ids', () => {
     const devices = ['A', 'B'].map(dev);
-    const r = analyzeHealth(devices, [link('A', 'B', { vlan: '10' }), link('A', 'B', { vlan: '20' })]);
+    const r = analyzeHealth(devices, [link('A', 'B', { vlan: '10', lacp: 'Po1' }), link('A', 'B', { vlan: '20', lacp: 'Po1' })]);
     expect(r.conflictLinkIds.length).toBe(2);
   });
 });
@@ -103,13 +103,18 @@ describe('analyzeHealth — fragmentation', () => {
 });
 
 describe('analyzeHealth — conflicting parallel links', () => {
-  it('flags parallel links with differing VLANs', () => {
-    const devices = ['A', 'B'].map(dev);
-    const r = analyzeHealth(devices, [
-      link('A', 'B', { vlan: '10' }),
-      link('A', 'B', { vlan: '20' }),
-    ]);
-    expect(r.issues.some((i) => i.code === 'conflicting-parallel-links')).toBe(true);
+  const conflict = (...links: Link[]) =>
+    analyzeHealth(['A', 'B'].map(dev), links).issues.some((i) => i.code === 'conflicting-parallel-links');
+
+  it('flags members of one port-channel with differing VLANs or modes', () => {
+    expect(conflict(link('A', 'B', { vlan: '10', lacp: 'Po1' }), link('B', 'A', { vlan: '20', lacp: 'po1' }))).toBe(true);
+    expect(conflict(link('A', 'B', { mode: 'access', lacp: 'Po1' }), link('A', 'B', { mode: 'trunk', lacp: 'Po1' }))).toBe(true);
+    expect(conflict(link('A', 'B', { vlan: '10, 20', lacp: 'Po1' }), link('A', 'B', { vlan: '10,20', lacp: 'Po1' }))).toBe(false);
+  });
+
+  it('a VLAN per link between a firewall and a switch is a design, not a conflict', () => {
+    expect(conflict(link('A', 'B', { vlan: '10' }), link('A', 'B', { vlan: '20' }))).toBe(false);
+    expect(conflict(link('A', 'B', { vlan: '10', lacp: 'Po1' }), link('A', 'B', { vlan: '20', lacp: 'Po2' }))).toBe(false);
   });
 
   it('does not flag matching parallel links', () => {

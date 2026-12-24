@@ -97,7 +97,7 @@ export function packageTextFiles(input: PackageInput, diagramSvg?: string): Reco
 export function packageSvg(input: PackageInput, render: DiagramRenderOptions): string {
   const { doc } = input;
   return buildDiagramSvg(
-    { devices: doc.devices, links: doc.links, objects: doc.objects, projectName: input.projectName },
+    { devices: doc.devices, links: doc.links, objects: doc.objects, vlans: doc.vlans, projectName: input.projectName },
     render,
   );
 }

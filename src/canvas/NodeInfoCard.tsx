@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { sanitizeHtml, hasRichText } from '@/lib/sanitizeHtml';
 import { useCardOptions } from '@/lib/settings';
+import { CARD_WIDTH, PLAIN_H, cardIp, plainCard } from './nameCard';
 import { clampLabelHeight } from './nodeCard';
 import styles from './Canvas.module.css';
 
@@ -16,36 +17,9 @@ import styles from './Canvas.module.css';
  * drags; only the name accepts a double-click for inline rename.
  */
 
-const CARD_WIDTH = 200;
 /** foreignObject viewport height; the card is bottom-aligned within it so its
  *  bottom edge meets the leader regardless of how much description text wraps. */
 const CARD_BOX_HEIGHT = 260;
-
-/** Height of a one-line card: 12px text plus the HTML card's padding and border. */
-const PLAIN_H = 29;
-/** Extra height for the management IP line, and the width of one of its characters. */
-const IP_H = 13;
-const IP_CHAR_W = 6.1;
-/** The longest an IPv6 address with a prefix gets; anything longer isn't one. */
-const IP_MAX = 49;
-
-const NAME_FONT = "700 12px 'Inter Variable', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
-const widths = new Map<string, number>();
-let pen: CanvasRenderingContext2D | null | undefined;
-/** Width of a name at card size, measured once per distinct name. */
-function textWidth(text: string): number {
-  let w = widths.get(text);
-  if (w === undefined) {
-    pen ??= document.createElement('canvas').getContext?.('2d') ?? null;
-    if (pen) pen.font = NAME_FONT;
-    w = pen ? pen.measureText(text).width : text.length * 7;
-    if (widths.size > 5000) widths.clear();
-    widths.set(text, w);
-  }
-  return w;
-}
-// Anything measured before the font arrived used a fallback's widths.
-void document.fonts?.ready.then(() => widths.clear());
 
 interface NodeInfoCardProps {
   name: string;
@@ -74,8 +48,9 @@ function NodeInfoCardImpl({
 }: NodeInfoCardProps) {
   const lh = clampLabelHeight(labelHeight);
   const cardBottomY = anchorY - lh;
-  const { scale, descriptions, ips } = useCardOptions();
-  const ip = ips ? (address ?? '').trim().slice(0, IP_MAX) : '';
+  const options = useCardOptions();
+  const { scale, descriptions } = options;
+  const ip = cardIp(address, options);
   // Grow from the point the leader meets the card, so the card stays put over its device.
   const sized =
     scale === 1
@@ -84,10 +59,9 @@ function NodeInfoCardImpl({
   const desc = descriptions && hasRichText(descriptionHtml) ? sanitizeHtml(descriptionHtml) : '';
   // Most cards are just a short name. Those are drawn as plain SVG: a <foreignObject> embeds a
   // whole HTML layout per device, which dominated painting on large diagrams.
-  const nameW = textWidth(name);
-  if (!desc && nameW <= CARD_WIDTH - 22 && ip.length <= 28) {
-    const w = Math.max(24, nameW + 22, ip ? ip.length * IP_CHAR_W + 18 : 0);
-    const h = PLAIN_H + (ip ? IP_H : 0);
+  const plain = desc ? null : plainCard(name, address, options);
+  if (plain) {
+    const { w, h } = plain;
     const y = cardBottomY - h;
     return (
       <g className={styles.infoCard}>

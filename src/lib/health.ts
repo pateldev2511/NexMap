@@ -159,25 +159,30 @@ function countComponents(devices: Device[], adj: Map<string, Set<string>>): numb
   return components;
 }
 
-/** Detect parallel links between the same pair that disagree on VLAN or access/trunk mode. */
+/**
+ * Links in one port-channel that disagree on their VLANs or mode: such a bundle won't come
+ * up, or drops traffic. Links side by side WITHOUT a port-channel in common may well carry a
+ * VLAN each — that is a design, not a mistake.
+ */
 function conflictingParallelLinks(links: Link[]): ValidationIssue[] {
-  const groups = new Map<string, Link[]>();
+  const groups = new Map<string, { name: string; links: Link[] }>();
   for (const l of links) {
-    if (l.sourceId === l.targetId) continue;
-    const key = [l.sourceId, l.targetId].sort().join('|');
-    (groups.get(key) ?? groups.set(key, []).get(key)!).push(l);
+    const name = String(l.lacp ?? '').trim();
+    if (l.sourceId === l.targetId || !name) continue;
+    const key = JSON.stringify([[l.sourceId, l.targetId].sort(), name.toLowerCase()]);
+    (groups.get(key) ?? groups.set(key, { name, links: [] }).get(key)!).links.push(l);
   }
   const issues: ValidationIssue[] = [];
-  for (const group of groups.values()) {
+  for (const { name, links: group } of groups.values()) {
     if (group.length < 2) continue;
-    const vlans = new Set(group.map((l) => l.vlan ?? '').filter(Boolean));
+    const vlans = new Set(group.map((l) => String(l.vlan ?? '').replace(/\s+/g, '')).filter(Boolean));
     const modes = new Set(group.map((l) => l.mode ?? '').filter(Boolean));
     if (vlans.size > 1 || modes.size > 1) {
       issues.push({
         id: hid(),
         severity: 'warn',
         code: 'conflicting-parallel-links',
-        message: `Parallel links between the same devices disagree on ${
+        message: `The links in port-channel ${name} disagree on ${
           vlans.size > 1 ? 'VLAN' : 'access/trunk mode'
         }.`,
         objectIds: group.map((l) => l.id),

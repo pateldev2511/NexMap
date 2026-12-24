@@ -55,6 +55,7 @@
   --chrome-border-strong: #d2d9e3;
   --chrome-fg: #131822;
   --chrome-fg-muted: #586475;
+  --link-ink: #4a5a72; /* a cable without a colour of its own */
   --chrome-fg-subtle: #8a95a6;
 
   /* ── Brand / accent ────────────────────────────────────────────────── */
@@ -171,6 +172,7 @@
   --chrome-border-strong: #324255;
   --chrome-fg: #e9eef6;
   --chrome-fg-muted: #9aa7ba;
+  --link-ink: #8a9bb5;
   --chrome-fg-subtle: #697688;
 
   /* Brand / accent */

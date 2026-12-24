@@ -31,21 +31,18 @@ async function exportedSvg(page: Page): Promise<string> {
 
 test('flat export carries the link arrows shown on the canvas', async ({ page }) => {
   await openBranchOffice(page);
-  // The canvas draws links with the #nexmap-arrow marker; the export must too.
-  // (SVG stroke-only paths report "hidden" to Playwright's visibility heuristic,
-  // so assert on presence, not visibility.)
-  await expect(page.locator('path[marker-end="url(#nexmap-arrow)"]').first()).toBeAttached();
+  const heads = page.locator('[data-link] path[class*="linkHead"]');
+  await expect(heads.first()).toBeAttached();
+  const shown = await heads.count();
 
   const svg = await exportedSvg(page);
-  expect(svg).toContain('<marker id="nexmap-arrow"');
-  expect(svg).toContain('marker-end="url(#nexmap-arrow)"');
-  expect(svg).toContain('fill="#6b7785"'); // literal color, no CSS var leaked
+  expect(svg.split('data-arrow=').length - 1).toBe(shown);
+  expect(svg).not.toContain('var(--'); // literal colors, no CSS var leaked
 });
 
 test('iso export also carries arrows', async ({ page }) => {
   await openBranchOffice(page);
   await page.getByRole('button', { name: 'Toggle isometric view' }).click();
   const svg = await exportedSvg(page);
-  expect(svg).toContain('<marker id="nexmap-arrow"');
-  expect(svg).toContain('marker-end="url(#nexmap-arrow)"');
+  expect(svg).toContain('data-arrow=');
 });

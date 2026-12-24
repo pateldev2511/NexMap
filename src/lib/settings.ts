@@ -75,7 +75,7 @@ const DEFS = {
   showDescriptions: flag('canvas', 'nexmap.showDescriptions', true),
   showIps: flag('canvas', 'nexmap.showIps', false),
   showInterfaces: flag('canvas', 'nexmap.showInterfaces', true),
-  linkStyle: choice('canvas', 'nexmap.linkStyle', ['straight', 'orthogonal'], 'straight'),
+  linkStyle: choice('canvas', 'nexmap.linkStyle', ['straight', 'orthogonal', 'curved'], 'straight'),
   linkArrow: choice('canvas', 'nexmap.linkArrow', ['none', 'end', 'both'], 'end'),
   // Mouse & touchpad
   connectMode: choice('input', 'nexmap.connectMode', ['both', 'drag', 'click'], 'both'),
@@ -219,7 +219,7 @@ export interface CardOptions {
   ips: boolean;
 }
 let card: CardOptions | null = null;
-function cardOptions(): CardOptions {
+export function cardOptions(): CardOptions {
   const next: CardOptions = {
     scale: LABEL_SCALE[getSetting('labelSize')],
     descriptions: getSetting('showDescriptions'),
@@ -240,10 +240,11 @@ export function getZoomOptions(): { speed: number; invert: boolean } {
 }
 
 /** Style for a link the user draws. Empty at the defaults, so files don't grow. */
-export function newLinkStyle(): { routing?: 'orthogonal'; arrow?: 'none' | 'both' } {
+export function newLinkStyle(): { routing?: 'orthogonal' | 'curved'; arrow?: 'none' | 'both' } {
   const arrow = getSetting('linkArrow');
+  const routing = getSetting('linkStyle');
   return {
-    ...(getSetting('linkStyle') === 'orthogonal' ? { routing: 'orthogonal' as const } : {}),
+    ...(routing !== 'straight' ? { routing } : {}),
     ...(arrow !== 'end' ? { arrow } : {}),
   };
 }

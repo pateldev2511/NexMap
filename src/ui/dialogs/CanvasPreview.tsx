@@ -34,7 +34,7 @@ function Device({ x, y, name, ip, note }: { x: number; y: number; name: string; 
 /** The canvas settings, shown on a tiny diagram: the real one is behind this dialog. */
 export function CanvasPreview() {
   const grid = useSetting('grid');
-  const orthogonal = useSetting('linkStyle') === 'orthogonal';
+  const routing = useSetting('linkStyle');
   const arrow = useSetting('linkArrow');
   const interfaces = useSetting('showInterfaces');
   const a = { x: 96, y: 84 };
@@ -62,9 +62,11 @@ export function CanvasPreview() {
       <path
         className={styles.pvLink}
         d={
-          orthogonal
-            ? `M${a.x + 26} ${a.y}H256V${b.y}H${b.x - 26}`
-            : `M${a.x + 26} ${a.y}L${b.x - 26} ${b.y}`
+          routing === 'orthogonal'
+            ? `M${a.x + 26} ${a.y}H245Q256 ${a.y} 256 ${a.y + 11}V${b.y - 11}Q256 ${b.y} 267 ${b.y}H${b.x - 26}`
+            : routing === 'curved'
+              ? `M${a.x + 26} ${a.y}C256 ${a.y} 256 ${b.y} ${b.x - 26} ${b.y}`
+              : `M${a.x + 26} ${a.y}L${b.x - 26} ${b.y}`
         }
         markerEnd={arrow === 'none' ? undefined : 'url(#pv-arrow)'}
         markerStart={arrow === 'both' ? 'url(#pv-arrow)' : undefined}
@@ -74,7 +76,7 @@ export function CanvasPreview() {
           <text className={styles.pvIface} x={148} y={a.y - 4}>
             gi0/1
           </text>
-          <text className={styles.pvIface} x={364} y={b.y - (orthogonal ? 4 : 8)} textAnchor="end">
+          <text className={styles.pvIface} x={364} y={b.y - (routing === 'straight' ? 8 : 4)} textAnchor="end">
             eth0
           </text>
         </>
