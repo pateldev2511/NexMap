@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
+import { keys } from '@/lib/platform';
 
 const s = () => useProjectStore.getState();
 beforeEach(() => {
@@ -35,7 +36,7 @@ describe('rule guard', () => {
     s().runValidation(); // the debounced pass while the field still has focus
     expect(s().flash).toBeNull();
     s().endEdit(); // blur
-    expect(s().flash).toBe('That edit broke Every “camera” is on VLAN 20. ⌘Z puts it back.');
+    expect(s().flash).toBe(`That edit broke Every “camera” is on VLAN 20. ${keys('⌘Z')} puts it back.`);
   });
 
   it('retracts its banner when the rule holds again', () => {
@@ -60,7 +61,7 @@ describe('rule guard', () => {
     useProjectStore.setState({ flash: null });
     s().undo(); // back to 10.10.0.50
     s().runValidation();
-    expect(s().flash).toBe('That undo broke Every “camera” is on VLAN 20. ⌘⇧Z puts it back.');
+    expect(s().flash).toBe(`That undo broke Every “camera” is on VLAN 20. ${keys('⌘⇧Z')} puts it back.`);
   });
 
   it('declaring a broken rule is not an edit that broke it', () => {

@@ -133,6 +133,7 @@ test('the menu works from the keyboard and the command palette, and colours step
   await expect(row(page, /^Cisco: 3 devices/)).toBeVisible();
 
   await page.keyboard.press('Control+k');
+  await expect(page.getByRole('combobox', { name: /command/i })).toBeFocused();
   await page.keyboard.type('color by subnet');
   await page.keyboard.press('Enter');
   await expect(row(page, /^10\.0\.10\.0\/24 · Staff: 4 devices/)).toBeVisible();

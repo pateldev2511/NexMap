@@ -112,6 +112,6 @@ describe('Inspector · Rules · quick fix', () => {
     render(<Inspector />);
     fireEvent.click(within(screen.getByLabelText('Declared rules')).getByRole('button', { name: 'Connect to C2' }));
     expect(s().linksAll()).toHaveLength(2);
-    expect(s().flash).toBe('Connected A1 to C2. ⌘Z takes the link back.');
+    expect(s().flash).toBe('Connected A1 to C2. Ctrl+Z takes the link back.');
   });
 });

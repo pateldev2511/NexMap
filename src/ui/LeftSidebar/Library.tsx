@@ -3,6 +3,7 @@ import type { DeviceType } from '@/model/types';
 import { DeviceThumb } from '@/canvas/DeviceSprite';
 import { BlueprintIcon } from '@/canvas/BlueprintIcon';
 import { useProjectStore, type Projection } from '@/store/projectStore';
+import { playFx } from '@/fx/fx';
 import { defaultDeviceName } from '@/model/schema';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import styles from './Library.module.css';
@@ -54,16 +55,34 @@ const GROUPS: Group[] = [
   },
 ];
 
+/** Put one in the middle of what's on screen, connected to nothing. */
+function addToView(type: DeviceType) {
+  const s = useProjectStore.getState();
+  if (s.flowMode) return;
+  s.summonDevice(type, { connect: false });
+  playFx('place');
+}
+
 function LibraryItem({ type, projection }: { type: DeviceType; projection: Projection }) {
   return (
     <div
       className={styles.item}
       draggable
+      role="button"
+      tabIndex={0}
+      data-library-item
+      onClick={() => addToView(type)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        addToView(type);
+      }}
       onDragStart={(e) => {
         e.dataTransfer.setData('application/nexmap-device', type);
         e.dataTransfer.effectAllowed = 'copy';
       }}
-      title={`Drag to add ${defaultDeviceName(type)}`}
+      title={`Click or drag to add ${defaultDeviceName(type)}`}
     >
       <span className={styles.swatch}>
         {/* Same view as the canvas it will land on. */}

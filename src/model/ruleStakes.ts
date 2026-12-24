@@ -15,12 +15,14 @@ import {
   evaluateCustomRules,
   evaluateInvariants,
   explainOffenders,
+  plays,
   violationTodo,
   type InvariantContext,
   type InvariantViolation,
 } from './invariants';
 import type { CustomRuleSpec, Link } from './types';
 import { spofCountsWithout } from '@/sim/resilience';
+import { keys } from '@/lib/platform';
 
 export interface DeclaredRules {
   invariants: ReadonlySet<string>;
@@ -147,13 +149,13 @@ export function ruleSupports(
       // How many `to` neighbors each `from` device has now.
       const have = new Map<string, number>();
       for (const d of ctx.devices) {
-        if (norm(d.role) !== from) continue;
+        if (!plays(d, from)) continue;
         let n = 0;
-        for (const x of neighbors.get(d.id)!) if (norm(byId.get(x)?.role) === to) n++;
+        for (const x of neighbors.get(d.id)!) if (plays(byId.get(x), to)) n++;
         have.set(d.id, n);
       }
       for (const d of ctx.devices) {
-        if (norm(d.role) !== to) continue;
+        if (!plays(d, to)) continue;
         let left = 0; // from-neighbors this delete would drop below min
         for (const x of neighbors.get(d.id)!) if (x !== d.id && have.get(x) === r.min) left++;
         if (left > 0) add(r.id, d.id, violationTodo({ id: r.id, label: '', objectIds: Array(left).fill('') }));
@@ -240,7 +242,7 @@ export function brokeMessage(
         : /^(delete|remove)\b/i.test(step.label)
           ? 'That delete'
           : 'That edit';
-  return `${what} broke ${names}${more}. ${step.kind === 'undo' ? '⌘⇧Z' : '⌘Z'} puts it back.`;
+  return `${what} broke ${names}${more}. ${keys(step.kind === 'undo' ? '⌘⇧Z' : '⌘Z')} puts it back.`;
 }
 
 /**
@@ -276,7 +278,7 @@ export function suggestUplinks(
   const from = norm(rule.fromRole);
   const to = norm(rule.toRole);
   const self = ctx.devices.find((d) => d.id === deviceId);
-  if (!from || !to || !self || norm(self.role) !== from) return [];
+  if (!from || !to || !self || !plays(self, from)) return [];
   const neighbors = new Map<string, Set<string>>();
   for (const d of ctx.devices) neighbors.set(d.id, new Set());
   for (const l of ctx.links) {
@@ -286,13 +288,13 @@ export function suggestUplinks(
   }
   const mine = neighbors.get(deviceId)!;
   const byId = new Map(ctx.devices.map((d) => [d.id, d]));
-  const have = [...mine].filter((id) => norm(byId.get(id)?.role) === to).length;
+  const have = [...mine].filter((id) => plays(byId.get(id), to)).length;
   const need = rule.min - have;
   if (need <= 0) return [];
-  const load = (id: string) => [...neighbors.get(id)!].filter((n) => norm(byId.get(n)?.role) === from).length;
+  const load = (id: string) => [...neighbors.get(id)!].filter((n) => plays(byId.get(n), from)).length;
   const nameOf = (id: string) => byId.get(id)!.name.trim() || byId.get(id)!.type;
   const candidates = ctx.devices
-    .filter((d) => d.id !== deviceId && norm(d.role) === to && !mine.has(d.id))
+    .filter((d) => d.id !== deviceId && plays(d, to) && !mine.has(d.id))
     .sort((a, b) => load(a.id) - load(b.id) || nameOf(a.id).localeCompare(nameOf(b.id), undefined, { numeric: true }));
   const others: DeclaredRules = {
     invariants: rules.invariants,
@@ -341,7 +343,6 @@ export function suggestCuts(
   const now = evaluateDeclared(ctx, others);
   // An uplink a "connects to ≥N" rule is counting on (its switch has no spare) is
   // never the cut — even when that rule is already broken, cutting would deepen it.
-  const norm = (x: string | undefined) => (x ?? '').trim().toLowerCase();
   const nbrs = new Map<string, Set<string>>();
   for (const l of ctx.links) {
     if (l.sourceId === l.targetId) continue;
@@ -350,9 +351,9 @@ export function suggestCuts(
   }
   const needed = (x: string, y: string) =>
     rules.customRules.some((r) => {
-      if (r.kind !== 'connectivity' || norm(byId.get(x)?.role) !== norm(r.fromRole)) return false;
-      if (norm(byId.get(y)?.role) !== norm(r.toRole)) return false;
-      const have = [...(nbrs.get(x) ?? [])].filter((n) => norm(byId.get(n)?.role) === norm(r.toRole)).length;
+      if (r.kind !== 'connectivity' || !plays(byId.get(x), r.fromRole)) return false;
+      if (!plays(byId.get(y), r.toRole)) return false;
+      const have = [...(nbrs.get(x) ?? [])].filter((n) => plays(byId.get(n), r.toRole)).length;
       return have <= r.min;
     });
   const out: { linkId: string; label: string }[] = [];

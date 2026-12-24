@@ -32,7 +32,8 @@ shows you the object on the canvas. Everything works from the keyboard too:
 Many findings have a button that fixes them, such as **Name it**, **Resolve**,
 **Add subnet**, **Assign** or **Prune**. When several can be fixed safely,
 **Fix all safe issues** does them all at once. Each fix is a separate step
-you can undo.
+you can undo. **Resolve** on a duplicate address needs the subnet to be in your IP Plan, so
+NexMap knows which addresses are free.
 
 ### What NexMap checks
 
@@ -128,6 +129,9 @@ Turn on **Enforce** for a rule and NexMap undoes any edit that would break it.
 Rules are saved with your project, and you can **Save rules as file** to
 reuse them in other projects.
 
+A rule names devices by their role. A device with no role goes by its type, so
+"every *switch* connects to at least 2 *routers*" works before you fill in any roles.
+
 ## Path check: can A reach B?
 
 Open the **Path check** tab at the bottom, pick a **From** and a **To** device,
@@ -179,8 +183,9 @@ bottom tells you what's being measured.
   network turns red, and backup paths light up.
 - **Click it again** to bring it back. **reset** restores everything.
 - **reach to** chooses what "connected" means: *any exit* (the default:
-  any way out, such as the internet), or one specific device, like the ISP or
-  a server.
+  any way out), or one specific device, like the ISP or
+  a server. Where the internet is drawn, only that counts as a way
+  out: a firewall behind a failed ISP doesn't.
 
 <p align="center">
   <img src="../assets/screens/stress-test.jpg" alt="Stress-test mode with the core switch failed: seven devices below it turn red and the message says seven devices are isolated" width="90%">

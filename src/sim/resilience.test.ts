@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { findSpofs, planHardening, spofCountsWithout } from './resilience';
-import { blastRadius } from './blastRadius';
+import { blastRadius, egressNodes } from './blastRadius';
 import { createDevice, createLink } from '@/model/schema';
 import type { Device, DeviceType } from '@/model/types';
 
@@ -101,7 +101,7 @@ describe('findSpofs agrees with a blast per device', () => {
     const out: { deviceId: string; isolates: number }[] = [];
     for (const d of devices) {
       if (!links.some((l) => l.sourceId !== l.targetId && (l.sourceId === d.id || l.targetId === d.id))) continue;
-      const n = blastRadius(devices, links, [d.id]).isolated.size;
+      const n = blastRadius(devices, links, [d.id], { targets: egressNodes(devices, links) }).isolated.size;
       if (n > 0) out.push({ deviceId: d.id, isolates: n });
     }
     return out.sort((a, b) => b.isolates - a.isolates || (a.deviceId < b.deviceId ? -1 : 1));

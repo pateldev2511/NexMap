@@ -93,7 +93,7 @@ describe('Rules tab · why-list quick fix', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect to C2' }));
     expect(s().linksAll()).toHaveLength(2);
     expect(s().invariantViolations).toEqual([]);
-    expect(s().flash).toBe('Connected A1 to C2. ⌘Z takes the link back.');
+    expect(s().flash).toBe('Connected A1 to C2. Ctrl+Z takes the link back.');
   });
 });
 
@@ -117,7 +117,7 @@ describe('Rules tab · why-list cut', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cut G–C' }));
     expect(s().linksAll()).toHaveLength(1);
     expect(s().invariantViolations).toEqual([]);
-    expect(s().flash).toBe('Cut G–C. ⌘Z puts the link back.');
+    expect(s().flash).toBe('Cut G–C. Ctrl+Z puts the link back.');
   });
 });
 

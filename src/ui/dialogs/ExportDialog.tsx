@@ -18,6 +18,7 @@ import { loadSpriteData, type SpriteData } from '@/canvas/sprites';
 import { currentColourView, useColourStore } from '@/canvas/colour/colourStore';
 import { COLOUR_BY, type ColourBy } from '@/model/colourBy';
 import { lockForCopy } from '@/persistence/passwordPrompt';
+import { keys } from '@/lib/platform';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -550,7 +551,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 } · whole design${format === 'doc-html' ? ' · diagram embedded, opens offline' : ''}`
               : format === 'csv-rules'
               ? declaredRules === 0
-                ? 'No rules declared yet — declare some in the Rules tab (or type one in ⌘K).'
+                ? `No rules declared yet — declare some in the Rules tab (or type one in ${keys('⌘K')}).`
                 : `Exports ${declaredRules} declared rule${declaredRules === 1 ? '' : 's'} with status and, for each broken one, every offender and why — checked against the whole design.`
               : isCsv
               ? `Exports the ${format === 'csv-inventory' ? 'device inventory' : 'link list'} as CSV.`

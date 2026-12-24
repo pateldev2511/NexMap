@@ -285,11 +285,11 @@ describe('buildNetworkDoc sections', () => {
     expect(ip.subsections?.map((s) => s.title)).toEqual(['Outside any subnet']);
   });
 
-  it('lists VLANs by id with subnets and tagged port counts', () => {
+  it('lists VLANs by id with subnets and port and connection counts', () => {
     const rows = tableOf(find(built, 'VLANs')).rows;
     expect(rows).toEqual([
-      ['10', 'Servers', 'Servers (10.1.0.0/24)', '1'],
-      ['20', 'Voice', '', '1'],
+      ['10', 'Servers', 'Servers (10.1.0.0/24)', '1', '1'],
+      ['20', 'Voice', '', '1', '0'],
     ]);
   });
 
@@ -506,6 +506,23 @@ describe('networkDocToMarkdown', () => {
 });
 
 describe('networkDocToHtml', () => {
+  it('counts link VLANs, and prints only filled columns without cutting short words', () => {
+    const d = realistic();
+    for (const x of d.devices) x.interfaces = [];
+    d.links[0]!.vlan = '10,20';
+    d.links[1]!.vlan = '10';
+    d.links[1]!.name = undefined;
+    d.devices[0]!.serial = 'X'.repeat(40);
+    for (const x of d.devices) x.assetTag = undefined;
+    const doc = buildNetworkDoc({ doc: d, date: DATE });
+    expect(tableOf(find(doc, 'VLANs')).rows.map((r) => r.slice(-2))).toEqual([['0', '2'], ['0', '1']]);
+    const out = networkDocToHtml(doc);
+    expect(out).not.toContain('<th scope="col">Asset tag</th>');
+    expect(out).toContain(`<td class="long">${'X'.repeat(40)}</td>`);
+    expect(out).toContain('overflow-wrap:break-word');
+    expect(out).toContain('size:landscape');
+  });
+
   it('carries a policy that allows no script and no network', () => {
     const html = networkDocToHtml({ title: 't', subtitle: 's', sections: [] });
     const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)![1]!;
@@ -527,7 +544,7 @@ describe('networkDocToHtml', () => {
     expect(html).toContain('break-inside:avoid');
     expect(html).toContain('<nav aria-label="Contents">');
     expect(html).toContain('<a href="#device-inventory">');
-    expect(html).toContain('<section id="ip-plan" class="top">');
+    expect(html).toContain('<section id="ip-plan" class="top wide">');
   });
 
   it('has no script and no external reference at all', () => {

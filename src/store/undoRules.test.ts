@@ -1,6 +1,6 @@
 /**
  * Rule changes are undoable like any edit: declare, retract, tighten, lock in —
- * ⌘Z puts the rules back, ⌘⇧Z re-applies, and the banner says which step it was
+ * Ctrl+Z puts the rules back, ⌘⇧Z re-applies, and the banner says which step it was
  * (nothing on the canvas changes, so it would otherwise be invisible).
  */
 import { describe, it, expect, beforeEach } from 'vitest';
