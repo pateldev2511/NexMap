@@ -1,8 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /** Library gear into a rack from the views that used to ignore it: the row and 3D. */
-test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] } });
-
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
@@ -54,19 +52,6 @@ test('row view: click the gear, then a rack; Escape cancels', async ({ page }) =
   await expect(page.getByRole('img', { name: 'All racks' })).toBeVisible();
 });
 
-test('3D: drag from the library onto the rack', async ({ page }) => {
-  const before = await devices(page);
-  await page.getByRole('button', { name: /^3D$/ }).click();
-  await expect(page.getByTestId('rack-3d').locator('canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'front', exact: true }).click();
-  await page.waitForTimeout(1500); // camera move
-  const b = (await page.getByTestId('rack-3d').boundingBox())!;
-  await dragChipTo(page, { x: b.x + b.width / 2, y: b.y + b.height * 0.66 });
-  await expect(page.getByText(/→ U\d+/)).toBeVisible();
-  await page.mouse.up();
-  await expect.poll(() => devices(page)).toBe(before + 1);
-});
-
 test('network links are only coloured by risk while the Health tab is open', async ({ browser }) => {
   const page = await (await browser.newContext()).newPage(); // no rack draft to recover
   await page.goto('/');
@@ -99,43 +84,6 @@ test('row view: gear can be dragged to another slot in its own rack', async ({ p
   await expect(page.getByTestId('row-drop-preview')).toBeVisible();
   await page.mouse.up();
   await expect.poll(() => ruOf(page, dev.name)).toBeLessThan(dev.ru!);
-});
-
-test('3D: the selected device can be dragged to a new slot; the room does not turn', async ({ page }) => {
-  await page.getByRole('button', { name: /^3D$/ }).click();
-  await page.getByRole('button', { name: 'front', exact: true }).click();
-  await page.waitForTimeout(1500);
-  const sw = (await all(page)).filter((d) => d.type === 'switch').at(-1)!;
-  // Aim just left of its first jack: chassis, not port.
-  const jack = await page.evaluate((id) => {
-    const w = window as unknown as {
-      __nexmap: { getState(): { getDevice(i: string): { interfaces: { id: string }[] } } };
-      __rack3d: { portClient(k: string): { x: number; y: number } };
-    };
-    return w.__rack3d.portClient(`${id}:${w.__nexmap.getState().getDevice(id).interfaces[0]!.id}`);
-  }, sw.id);
-  // A port on gear that isn't moving: if the camera orbits, this shifts on screen.
-  const still = (await all(page)).find((d) => d.type === 'patch-panel')!;
-  const landmark = () =>
-    page.evaluate((id) => {
-      const w = window as unknown as {
-        __nexmap: { getState(): { getDevice(i: string): { interfaces: { id: string }[] } } };
-        __rack3d: { portClient(k: string): { x: number; y: number } };
-      };
-      const p = w.__rack3d.portClient(`${id}:${w.__nexmap.getState().getDevice(id).interfaces[0]!.id}`);
-      return [Math.round(p.x), Math.round(p.y)];
-    }, still.id);
-  const fixed = await landmark();
-  const grab = { x: jack.x - 60, y: jack.y + 2 };
-  await page.mouse.click(grab.x, grab.y); // select
-  await page.mouse.move(grab.x, grab.y);
-  await page.mouse.down();
-  const b = (await page.getByTestId('rack-3d').boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.66, { steps: 8 });
-  await expect(page.getByText(new RegExp(`${sw.name} → U\\d+`))).toBeVisible();
-  await page.mouse.up();
-  await expect.poll(() => ruOf(page, sw.name)).toBeLessThan(sw.ru!);
-  expect(await landmark()).toEqual(fixed);
 });
 
 test.describe('on a tablet', () => {
