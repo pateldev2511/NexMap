@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -40,6 +40,10 @@ export interface Host {
   dispose(): Promise<void>;
 }
 
+/** The script the page itself loads. Other chunks may be called index-… too. */
+const mainBundle = (root: string) =>
+  /src="\/assets\/(index-[^"]+\.js)"/.exec(readFileSync(join(root, 'index.html'), 'utf8'))![1]!;
+
 export async function startHost(): Promise<Host> {
   const root = mkdtempSync(join(tmpdir(), 'nexmap-host-'));
   cpSync('dist', root, { recursive: true });
@@ -58,7 +62,7 @@ export async function startHost(): Promise<Host> {
           res.writeHead(500).end('boom');
           return;
         }
-        if (/^\/assets\/index-[^/]+\.js$/.test(path)) {
+        if (path === `/assets/${mainBundle(root)}`) {
           asked++;
           if (early > 0) {
             early--;
@@ -110,7 +114,7 @@ export async function startHost(): Promise<Host> {
     },
     deploy() {
       const assets = join(root, 'assets');
-      const oldBundle = readdirSync(assets).find((f) => /^index-.*\.js$/.test(f))!;
+      const oldBundle = mainBundle(root);
       const newBundle = oldBundle.replace(/^index-/, 'index-next');
       renameSync(join(assets, oldBundle), join(assets, newBundle));
       for (const f of ['index.html', 'sw.js']) {
