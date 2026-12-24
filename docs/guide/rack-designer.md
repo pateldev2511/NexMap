@@ -98,10 +98,28 @@ covers **this rack** or **all racks**:
 | **Cable schedule** (CSV) | Every cable: from, to, colour, label, length |
 | **Power cords** / **Power strips** (CSV) | Which device plugs into which outlet |
 | **Bill of materials** (CSV) | A parts list for ordering |
-| **Labels** (PNG) | Printable labels |
+| **Labels** (PDF or print) | Labels for cables, devices and patch panels, see below |
 | **Rack elevation** (PDF or PNG) | The drawing on its own |
 
 Each file is named after what it covers, and a rack export includes cables
 that run to other racks, with the far rack named. If an export fails (for
 example, a huge drawing the browser can't render), NexMap says why and offers
 **Retry**.
+
+### Printing labels
+
+Open **Export handoff → Print labels…**, or type "labels" in the command
+palette (`Ctrl`/`⌘` + `K`).
+
+- **What to label:** every cable at both ends, devices, or patch-panel ports,
+  for one rack, all racks, or the devices you have selected.
+- **Label stock:** common Avery sheets (A4 and Letter), 9 to 24 mm label-printer
+  tape, or **My own sheet**, where you type in its measurements.
+- **Flag** folds a cable label round the cable so the text shows on both faces.
+  Set the cable's thickness and NexMap leaves that strip blank.
+- **Part-used sheet?** Click the first free label in the preview.
+- Choose what each label shows. The optional **QR code** holds the full path as
+  plain text, such as `HQ/28/RK001/SW01/Gi1/0/13`. It is not a web link.
+
+Print at **100%**, not "fit to page". If the print lands slightly off, use
+**Printer alignment** to shift it.
