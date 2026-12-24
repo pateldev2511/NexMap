@@ -63,3 +63,19 @@ export function fit(contentW: number, contentH: number, viewW: number, viewH: nu
 export function toWorld(vp: Viewport, px: number, py: number): { x: number; y: number } {
   return { x: (px - vp.tx) / vp.scale, y: (py - vp.ty) / vp.scale };
 }
+
+/** Bring a scene box into view: unchanged if it already is and reads at `minScale`, else centred on it. */
+export function reveal(
+  vp: Viewport,
+  box: { x: number; y: number; w: number; h: number },
+  viewW: number,
+  viewH: number,
+  minScale = 0,
+): Viewport {
+  const scale = Math.max(vp.scale, minScale);
+  const x = box.x * vp.scale + vp.tx;
+  const y = box.y * vp.scale + vp.ty;
+  const inView = x >= 0 && y >= 0 && x + box.w * vp.scale <= viewW && y + box.h * vp.scale <= viewH;
+  if (inView && scale === vp.scale) return vp;
+  return { scale, tx: viewW / 2 - (box.x + box.w / 2) * scale, ty: viewH / 2 - (box.y + box.h / 2) * scale };
+}

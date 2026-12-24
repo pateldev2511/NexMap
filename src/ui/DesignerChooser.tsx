@@ -18,14 +18,12 @@ import { stageAt, storyProgress } from './home/storyStage';
 import { useHomeMotion } from './home/useHomeMotion';
 import { useSmoothScroll } from './home/useSmoothScroll';
 import type { SiteSceneHandle, SiteSceneStatus } from './home/scene/SiteScene';
+import { IS_MAC } from '@/lib/platform';
 import styles from './DesignerChooser.module.css';
 
 export type DesignerMode = 'network' | 'rack';
 
 // The 3D model is its own chunk: the entry buttons paint and work before it arrives.
-const IS_MAC =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
-
 const SiteScene = lazy(() =>
   import('./home/scene/SiteScene').catch(() => ({ default: NoScene })),
 );

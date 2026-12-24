@@ -834,7 +834,7 @@ export function planNexText(
     const curArrow = cur.arrow === 'none' ? undefined : cur.arrow;
     if (curArrow !== pl.props.arrow && (canWriteArrow(cur) || pl.props.arrow !== undefined)) {
       before.arrow = cur.arrow;
-      after.arrow = pl.props.arrow;
+      after.arrow = pl.props.arrow ?? 'none';
     }
     diffTextKeys(cur, pl.props, LINK_TEXT_KEYS, before, after, canWriteMode(cur) ? [] : ['mode']);
     diffExplicit(cur, pl.props, 'name', before, after);
@@ -869,7 +869,8 @@ export function planNexText(
   for (const pl of parsedLinks) {
     const cur = linkMatch.get(pl);
     if (!cur) {
-      addLinks.push(createLink(pl.sourceId, pl.targetId, opts.layerId, { ...pl.props, id: idGen() }));
+      // Said outright: an absent arrow is drawn as one.
+      addLinks.push(createLink(pl.sourceId, pl.targetId, opts.layerId, { arrow: 'none', ...pl.props, id: idGen() }));
       continue;
     }
     const d = diffLink(cur, pl);
@@ -890,7 +891,7 @@ export function planNexText(
 
   // ── New devices: laid out together, then set down beside the existing diagram ──
   const pos = autoLayoutPositions(
-    addDevices.map((d) => ({ id: d.id, width: d.width, height: d.height })),
+    addDevices.map((d) => ({ id: d.id, type: d.type, width: d.width, height: d.height })),
     addLinks.map((l) => ({ sourceId: l.sourceId, targetId: l.targetId })),
   );
   for (const d of addDevices) {

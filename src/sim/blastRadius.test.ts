@@ -4,6 +4,7 @@ import {
   blastVerdict,
   networkAnchor,
   egressNodes,
+  exitNodes,
   baseAdjacency,
   prepareBlastGraph,
   type BlastResult,
@@ -168,17 +169,44 @@ describe('blastRadius — a chosen destination (#46)', () => {
   }
   const names = (devices: Device[]) => (id: string) => devices.find((d) => d.id === id)!.name;
 
-  it('by default measures against every exit, so losing the ISP holds via the router', () => {
-    const { isp, router, devices, links } = chain();
+  it('by default losing the only way to the internet cuts everyone off, firewall or router included', () => {
+    const { isp, router, sw, client, devices, links } = chain();
     const r = blastRadius(devices, links, [isp.id]);
-    expect(r.destinations).toEqual([isp.id, router.id]);
-    expect(r.isolated.size).toBe(0);
+    expect(r.destinations).toEqual([isp.id]);
+    expect(r.isolated).toEqual(new Set([router.id, sw.id, client.id]));
     expect(blastVerdict(r, names(devices), false)).toEqual({
-      tone: 'safe',
-      verdict: 'Holding — nothing lost its path to the network.',
-      counts: '1 failed · 0 newly unreachable',
-      destination: 'any exit: ISP, R1',
+      tone: 'danger',
+      verdict: 'Every exit is down — 3 devices lost their way out.',
+      counts: '1 failed · 3 newly unreachable',
+      destination: 'any exit: ISP',
     });
+  });
+
+  it('a second ISP still counts as a way out', () => {
+    const { isp, router, devices, links } = chain();
+    const isp2 = dev('isp', 'ISP2');
+    const r = blastRadius([...devices, isp2], [...links, link(isp2, router)], [isp.id]);
+    expect(r.isolated.size).toBe(0);
+  });
+
+  it('a modem handing off to a drawn ISP is not an exit; one on its own is', () => {
+    const isp = dev('isp', 'ISP');
+    const modem = dev('modem', 'ONT');
+    const lte = dev('modem', 'LTE');
+    const fw = dev('firewall', 'FW');
+    const ds = [isp, modem, lte, fw];
+    const r = blastRadius(ds, [link(isp, modem), link(modem, fw), link(lte, fw)], []);
+    expect(new Set(r.destinations)).toEqual(new Set([isp.id, lte.id]));
+  });
+
+  it('a part of the design with no internet drawn keeps its router as the exit', () => {
+    const { isp, devices, links } = chain();
+    const r2 = dev('router', 'R2');
+    const nas = dev('nas', 'NAS');
+    const all = [...devices, r2, nas];
+    const r = blastRadius(all, [...links, link(r2, nas)], [r2.id]);
+    expect(r.destinations).toEqual([isp.id, r2.id]);
+    expect(r.isolated).toEqual(new Set([nas.id]));
   });
 
   it('asked about the ISP, the same failure cuts everyone off', () => {
@@ -242,9 +270,9 @@ describe('blastRadius — a chosen destination (#46)', () => {
   });
 
   it('ignores a target that is no longer in the diagram', () => {
-    const { isp, router, devices, links } = chain();
+    const { isp, devices, links } = chain();
     const r = blastRadius(devices, links, [isp.id], { targets: ['gone'] });
-    expect(r.destinations).toEqual([isp.id, router.id]);
+    expect(r.destinations).toEqual([isp.id]);
   });
 });
 
@@ -323,8 +351,8 @@ describe('shared adjacency gives identical results (#80)', () => {
 
   it.each(scenarios)('%s: reachability matches the reference, default egress', (_name, failed) => {
     const r = blastRadius(devices, links, failed);
-    const ref = reference(failed, egressNodes(devices, links));
-    expect(r.destinations).toEqual(egressNodes(devices, links));
+    const ref = reference(failed, exitNodes(devices, links));
+    expect(r.destinations).toEqual(exitNodes(devices, links));
     expect(new Set(r.survived)).toEqual(ref.survived);
     expect(new Set(r.isolated)).toEqual(ref.isolated);
     expect(new Set(r.alreadyCut)).toEqual(ref.alreadyCut);

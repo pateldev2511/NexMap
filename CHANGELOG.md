@@ -30,13 +30,53 @@ the cables down to the hardware, with a user control to dial the motion.
 - Files with absurd sizes or wrongly typed fields open with a repair notice instead of freezing.
 - Exported documentation pages forbid scripts and network access.
 
+### Fixed
+
+- The command palette runs the highlighted command, always. Pressing Enter right after typing, or
+  just as an autosave finished, could run a different one or nothing.
+- Copies of a device keep everything about the hardware (power, depth, description, size) and no
+  longer take the original's rack slot, serial number or asset tag.
+- **Stress-test tells the truth about the internet.** Where an ISP, modem or internet gateway is
+  drawn, only that counts as a way out. Failing the only ISP used to read "Holding".
+- **Copies keep their cabling.** Duplicate and copy-paste bring the links between the copied devices,
+  with ports and bends, give each copy the next free name, and leave IP addresses behind.
+- Double-clicking a device's name renames it again.
+- "Resolve" on a duplicate IP says when it needs a subnet first, instead of "no duplicates".
+- Opening a second file fits it to the screen.
+- NexText `A - B` draws no arrow.
+- "Add router" in the command palette connects only to a device you selected, and says so.
+- Right-clicking a selected link always opens the link menu.
+- The HTML viewer opens with the whole diagram in view.
+- Printed documentation no longer splits short words, skips empty columns and turns wide tables
+  sideways. Its VLAN table counts the connections that carry each VLAN.
+- Shortcut hints show Ctrl instead of ⌘ outside a Mac.
+
+### Changed
+
+- Click a library device to add it. The double-click picker filters as you type, and a new text note
+  takes your typing straight away.
+- NexText places new devices with the internet or firewall on top and one row per hop.
+- Links CSV reads and writes VLANs, mode, port-channel and circuit ID, and the import preview names
+  columns it can't use.
+- Rules match a device's type when it has no role: "every switch connects to at least 2 routers".
+- On a phone the selection toolbar shows only what applies, Delete first.
+
 ### Added
 
+- **Edit many at once.** Select several devices or connections and set vendor, model, role, status,
+  location, owner, VLANs, bandwidth or routing on all of them, in one undo step.
 - **An install packet you can build from.** Rack PDFs give each rack face a page of its own, then the
   cable and power tables at a readable size, rack by rack, with headings on every page.
 - **PDFs you can read.** A big design can print at a readable size over several sheets with an
   index, or as one page for each zone or site, listing which page every outgoing connection
   continues on. NexMap picks what suits the design. A4, Letter and A3, portrait or landscape.
+- **Unplaced gear** in the rack library: gear you unmount, or that a deleted rack leaves behind,
+  stays listed and can be placed, dragged back in or deleted.
+- **Rename, cap or delete a rack** in the rack designer: select nothing and the inspector shows the
+  rack. Deleting one keeps its gear, and one undo restores both.
+- **Find** in the rack designer counts its matches ("1 of 3") and jumps with Enter and Shift+Enter,
+  in the row and the single rack.
+- The command palette has the rack toolbar's actions, such as Export handoff and Cable tool.
 - **A line per VLAN.** Pick the VLANs a connection carries from your own list, tick "One line per
   VLAN", and a firewall-to-switch trunk becomes one colored, named line for each. Lines stay side
   by side and labels never overlap; every label sits on its line or points to it with a dot, so
@@ -1020,6 +1060,18 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
 
 ### Fixed
 
+- Rack: a nudge could move a device into another rack, and with several devices selected Delete,
+  Unmount and the arrow keys acted on only one. Each is one undo for the whole selection now.
+- Rack: Delete with a cable picked in the Cabling tab removed the device instead of the cable, and
+  clicking a cable in the schedule deselected it.
+- The cable schedule CSV names the rack and U at both ends, and the color in words, so racks with
+  the same hostnames no longer give identical rows.
+- Rack faces print the hostname first and the model under it, and an exported elevation names its rack.
+- A pasted parts list no longer mounts patch cords as patch panels or a rail kit as a server, and
+  reads "blanking panel, 4" and "Part No. … Qty: 2".
+- A title block on a project never saved was dated 1970.
+- Rack: watts and weight can't be negative, Escape closes the Export and Parts list panels, and a
+  heading's button no longer squeezes the suggestion cards.
 - The 3D network view pans and zooms as smoothly as the flat one: about ten times faster on a
   400-device design.
 - Exports now print connection names, speeds and VLANs, and keep parallel connections apart.

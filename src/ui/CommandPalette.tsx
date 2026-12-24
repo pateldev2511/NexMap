@@ -48,7 +48,6 @@ export function CommandPalette({
   onClose: () => void;
 }) {
   const [q, setQ] = useState('');
-  const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const optionId = (i: number) => `${listId}-opt-${i}`;
@@ -100,7 +99,14 @@ export function CommandPalette({
     return { ordered: ord, sections: secs };
   }, [q, filtered]);
 
-  useEffect(() => setActive(firstSelectable(ordered)), [ordered]);
+  // The highlight belongs to the results it was moved in: other results start at their first
+  // command in the same render. Moved there by an effect, Enter right after typing could still
+  // act on the old position, and run a different command or none. Compared by content, since
+  // the app rebuilds the same commands whenever it re-renders behind the palette.
+  const results = useMemo(() => `${q}\n${ordered.map((c) => c.id).join('\n')}`, [q, ordered]);
+  const [moved, setMoved] = useState<{ results: string; at: number } | null>(null);
+  const active = moved?.results === results ? moved.at : firstSelectable(ordered);
+  const setActive = (at: number) => setMoved({ results, at });
 
   // Keep the highlighted row visible as the arrows move it (jsdom has no scrollIntoView).
   useEffect(() => {
@@ -118,10 +124,10 @@ export function CommandPalette({
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((a) => nextSelectable(ordered, a, 1));
+      setActive(nextSelectable(ordered, active, 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((a) => nextSelectable(ordered, a, -1));
+      setActive(nextSelectable(ordered, active, -1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       run(ordered[active]);

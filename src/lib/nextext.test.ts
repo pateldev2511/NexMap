@@ -480,10 +480,17 @@ describe('planNexText (#85)', () => {
     const p = plan(text.replace('SW1 -> FW', 'SW1 - FW').replace(' mode=trunk', ''));
     expect(p.linkUpdates).toEqual([
       { id: l1.id, before: { mode: 'trunk' }, after: { mode: undefined } },
-      { id: l3.id, before: { arrow: 'end' }, after: { arrow: undefined } },
+      { id: l3.id, before: { arrow: 'end' }, after: { arrow: 'none' } },
     ]);
     expect(p.addLinks).toEqual([]);
     expect(p.removeLinkIds).toEqual([]);
+  });
+
+  it('stores a new `-` link as having no arrow, since an absent one is drawn with it', () => {
+    const p = planNexText(parseNexText('switch A\nswitch B\nswitch C\nA - B\nB -> C'), { devices: [], links: [] });
+    expect(p.addLinks.map((l) => l.arrow)).toEqual(['none', 'end']);
+    const again = serializeNexText({ devices: p.addDevices, links: p.addLinks });
+    expect(planNexText(parseNexText(again), { devices: p.addDevices, links: p.addLinks }).isEmpty).toBe(true);
   });
 
   it('names exactly what a removed device takes with it', () => {

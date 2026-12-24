@@ -1,0 +1,45 @@
+/**
+ * The rack toolbar's actions, offered in the command palette (which App owns). The palette
+ * asks; the mounted designer, which owns the state behind each button, answers.
+ */
+const ACTIONS = [
+  ['add-rack', 'Add a rack', 'Rack'],
+  ['templates', 'Insert a rack template…', 'Rack'],
+  ['parts-list', 'Paste a parts list into the rack…', 'Rack'],
+  ['clone', 'Clone this rack', 'Rack'],
+  ['connect', 'Connect ports…', 'Rack'],
+  ['cable-tool', 'Cable tool', 'Rack'],
+  ['find', 'Find a device in the racks', 'Rack'],
+  ['export', 'Export handoff (install packet, cable schedule, BOM, rack elevation)…', 'File'],
+  ['view-row', 'Rack row view', 'View'],
+  ['view-single', 'Single rack view', 'View'],
+  ['view-3d', '3D rack view', 'View'],
+  ['flip-face', 'Show the other face of the rack (front / rear)', 'View'],
+  ['toggle-names', 'Show or hide device names on the rack', 'View'],
+  ['annotate', 'Annotate all devices in the rack', 'Rack'],
+  ['title-block', 'Add a title block to the rack', 'Rack'],
+  ['legend', 'Add a cable legend to the rack', 'Rack'],
+] as const;
+
+export type RackAction = (typeof ACTIONS)[number][0];
+
+type Listener = (action: RackAction) => void;
+const listeners = new Set<Listener>();
+
+/** The palette's entries. Without a rack yet, only the ones that make one. */
+export function rackPaletteCommands(hasRacks: boolean) {
+  return ACTIONS.filter(([id]) => hasRacks || id === 'add-rack').map(([id, label, group]) => ({
+    id: `rack-${id}`,
+    label,
+    group,
+    ...(id === 'cable-tool' ? { hint: 'C' } : {}),
+    run: () => listeners.forEach((l) => l(id)),
+  }));
+}
+
+export function onRackAction(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
