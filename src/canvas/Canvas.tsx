@@ -3006,7 +3006,7 @@ const DeviceLayer = memo(function DeviceLayer({
   holdsEnforced: ReadonlySet<string>;
   /** Set only in Flow: the pulled devices. */
   flowFailed?: ReadonlySet<string>;
-  /** "Colour by" only: each device's groups, and which devices are picked out. */
+  /** "Color by" only: each device's groups, and which devices are picked out. */
   tags?: ReadonlyMap<string, GroupTag>;
   lit?: ReadonlySet<string>;
   blueprint?: boolean;
@@ -3116,7 +3116,7 @@ const LinkView = memo(function LinkView({
   flows: boolean;
   health: StrokeHealth | null;
   projection: Projection;
-  /** "Colour by" only: the groups it is in. It replaces the link's own colour, not a health one. */
+  /** "Color by" only: the groups it is in. It replaces the link's own colour, not a health one. */
   tag?: GroupTag;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
 }) {
@@ -3274,7 +3274,7 @@ const LinkLayer = memo(function LinkLayer({
             count={group.length}
             sel={sel}
             dimmed={!sel && ((selection.size > 0 && !lit) || (!!litLinks && !litLinks.has(l.id)))}
-            // Moving packets have a colour of their own, which a colour view can't share.
+            // Moving packets have a colour of their own, which a color view can't share.
             flows={!tags && (flowsAll || (flowsSelected && lit))}
             tag={tags && (tags.get(l.id) ?? NO_TAG)}
             health={health}

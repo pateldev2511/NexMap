@@ -24,7 +24,7 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
-- **Colour by VLAN, subnet, site, status or vendor.** Tints the network diagram, with a legend you
+- **Color by VLAN, subnet, site, status or vendor.** Tints the network diagram, with a legend you
   can point at or click to pick out groups. Works in flat, 3D and blueprint views, can be included
   in exports, and never changes the project.
 - **Path check on the canvas.** Pick both ends by clicking devices and see the route drawn with
@@ -43,12 +43,12 @@ the cables down to the hardware, with a user control to dial the motion.
   the devices and shows what is new, changed or in conflict before anything is applied.
 - **Import Visio drawings (`.vsdx`).** Choose pages, check what each shape becomes, and keep the
   layout, links, frames and notes.
-- **Settings, reorganised and much larger.** System theme, accent colour with guaranteed contrast,
+- **Settings, reorganised and much larger.** System theme, accent color with guaranteed contrast,
   density, text size, grid style, snap, label size, what device cards show, default link style,
   minimap, zoom speed and direction, volume; export and import as a file. Opens with Ctrl/Cmd+comma.
 - **Dedicated faceplates** for spine switches, GPU servers, blade chassis, NAS, tape libraries,
   console servers, PSU shelves, KVM drawers, fibre, brush and blank panels, and shelves, in 2D, 3D
-  and exports. SFP, QSFP and 10G+ ports draw as cages; fibre panels show coloured LC couplers.
+  and exports. SFP, QSFP and 10G+ ports draw as cages; fibre panels show colored LC couplers.
 - Ports have a Notes field in the inspector.
 - **Hands-on cabling.** Ports are magnetic: let go near one, or anywhere on a device,
   and the cable lands. Taken ports look taken before you drop, and refuse out loud. Pull
@@ -193,8 +193,8 @@ the cables down to the hardware, with a user control to dial the motion.
   of the real hardware: anodized and brushed metal, glass screens, RJ45 jacks with
   link lights, drive caddies, rubber antennas, lit from one direction. Cloud
   objects get physical stand-ins in the same light (a frosted-glass VPC, a chrome
-  padlock, a steel bucket). The family colour survives as a bezel stripe, LED ring
-  or badge, so diagrams stay colour-coded. The 3D view uses the same finishes. The
+  padlock, a steel bucket). The family color survives as a bezel stripe, LED ring
+  or badge, so diagrams stay color-coded. The 3D view uses the same finishes. The
   icons share their gradients per document, so a 1,000-node diagram carries one
   set of definitions, not a thousand.
 - **Five new node types:** laptop, IP phone, mobile, modem and NAS, with art in
@@ -922,7 +922,7 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
 
 - Pinch-to-zoom is about 7x faster per finger movement (one pinch roughly doubles the size). A
   mouse wheel notch is unchanged. In 3D, zoom follows the pointer and a sideways swipe turns.
-- Links are coloured by risk only while the Health tab is open; conflicts still always show
+- Links are colored by risk only while the Health tab is open; conflicts still always show
   red. Exports follow the same default.
 - Device names sit closer to their device; exports give them a halo so links don't cross them.
 - The rack designer's four stacked bars are now one, giving the space to the canvas.

@@ -1,5 +1,5 @@
 /**
- * "Colour by" in exported diagrams: plates, link bands and the legend as SVG text. Uses the
+ * "Color by" in exported diagrams: plates, link bands and the legend as SVG text. Uses the
  * canvas's own geometry (tagArt). Every name comes from the design, so it is escaped here.
  */
 import { CHIP_H, PLATE_PAD, PLATE_RADIUS, chips, ellipseOutline, rectOutline, stripes } from '@/canvas/colour/tagArt';

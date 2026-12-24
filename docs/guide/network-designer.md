@@ -58,7 +58,7 @@ At the bottom, **Layers** let you split a big design into parts (say,
 | 3D view | | Switch between the flat view and the 3D isometric view |
 | Blueprint | | Show the diagram as a technical drawing on blue paper |
 | Auto-layout | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tidy up the arrangement automatically |
-| Colour by | | [Colour the diagram](#colour-by-vlan-subnet-site) by VLAN, subnet, site, location, status or vendor |
+| Color by | | [Color the diagram](#color-by-vlan-subnet-site) by VLAN, subnet, site, location, status or vendor |
 | TEST | | [Stress-test](checking-your-design.md#stress-test-what-if-something-breaks) your design |
 
 When you select something, a small **selection toolbar** appears next to it
@@ -82,10 +82,10 @@ Your diagram lives here.
   <img src="../assets/screens/isometric.jpg" alt="The same branch-office network shown in the 3D isometric view" width="90%">
 </p>
 
-### Colour by VLAN, subnet, site…
+### Color by VLAN, subnet, site…
 
-Press **Colour by** on the toolbar (or type "colour by" in the command palette)
-and pick what the colours mean. Each device gets a tinted plate and a label,
+Press **Color by** on the toolbar (or type "color by" in the command palette)
+and pick what the colors mean. Each device gets a tinted plate and a label,
 links get a matching band, and a legend lists every group with its device count.
 
 - Point at a group in the legend to pick it out. Click it to keep only that
@@ -93,10 +93,10 @@ links get a matching band, and a legend lists every group with its device count.
 - A device in several groups, such as a switch carrying three VLANs, has a
   striped outline and a label for each. Gear with nothing recorded stays grey
   and has its own line in the legend, which is a quick way to find gaps.
-- A link is coloured when both its ends share a group. In the VLAN view, the
+- A link is colored when both its ends share a group. In the VLAN view, the
   VLANs recorded on the link and its ports come first. A trunk with no VLAN
   list stays plain.
-- While a view is on, it replaces colours you gave links yourself. Nothing in
+- While a view is on, it replaces colors you gave links yourself. Nothing in
   your project changes, and exports can [include it](import-export.md).
 
 ## 5 · The Inspector
@@ -119,7 +119,7 @@ Shows and edits whatever you've selected.
   depend on this device.
 
 **For a link:** its name, type and speed; how the line looks (solid or dashed,
-arrows, straight or right-angled, colour, thickness); which port it uses at
+arrows, straight or right-angled, color, thickness); which port it uses at
 each end; and [VLAN / trunk](glossary.md#trunk) settings.
 
 **With nothing selected:** the project's name.
@@ -188,8 +188,8 @@ diagram (NexMap asks first, and you can undo it).
 ## Notes, zones and pictures
 
 - **Text notes** (<kbd>T</kbd>) can have a heading, subheading, formatted text
-  and a coloured pointer line to any device.
-- **Zones** (<kbd>R</kbd>) are coloured rectangles or ellipses to mark areas.
+  and a colored pointer line to any device.
+- **Zones** (<kbd>R</kbd>) are colored rectangles or ellipses to mark areas.
 - **Pictures:** import or paste an image (a floor plan, say) to draw on top of
   it. Adjust its transparency in the Inspector.
 

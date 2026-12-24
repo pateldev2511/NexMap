@@ -61,7 +61,7 @@ export interface ExportSvgOptions {
    * Off by default so plain exports + canvas parity are untouched.
    */
   modern?: boolean;
-  /** "Colour by" view to draw, with its legend. Null = the plain diagram. */
+  /** "Color by" view to draw, with its legend. Null = the plain diagram. */
   colour?: ColourView | null;
 }
 
@@ -256,7 +256,7 @@ function linkStrokeAttrs(
   health: StrokeHealth | null,
   sole: boolean,
   defaultStroke: string = EXPORT_DEFAULT_STROKE,
-  /** A "Colour by" view is on: the group's colour stands in for the link's own. */
+  /** A "Color by" view is on: the group's colour stands in for the link's own. */
   group?: { hue: string | undefined },
 ): string {
   const s = deriveLinkStroke(group ? { ...l, color: undefined } : l, health, sole);

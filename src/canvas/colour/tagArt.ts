@@ -1,5 +1,5 @@
 /**
- * Geometry for "Colour by" plates, labels and link stripes. Pure, and shared by the canvas
+ * Geometry for "Color by" plates, labels and link stripes. Pure, and shared by the canvas
  * and the SVG export so both draw the same thing.
  */
 import type { GroupMark, GroupTag } from '@/model/colourBy';

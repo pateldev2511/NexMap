@@ -98,7 +98,7 @@ export function isFibrePort(p: PortText): boolean {
   return /^(lc|sc|mpo|mtp)\b|^(lc|sc|mpo|mtp)[-\s]?\d/i.test(p.name.trim()) || (!!p.kind && OPTIC_MEDIA.test(p.kind));
 }
 
-/** Adapter plastic, by the industry colour code: blue OS2, green angled, lime OM5, aqua the rest. */
+/** Adapter plastic, by the industry color code: blue OS2, green angled, lime OM5, aqua the rest. */
 export function couplerColor(p: PortText, device: Pick<Device, 'model' | 'name'>): string {
   const t = `${p.kind ?? ''} ${p.name} ${device.model ?? ''} ${device.name}`.toLowerCase();
   if (/\bapc\b/.test(t)) return '#2f9e56';

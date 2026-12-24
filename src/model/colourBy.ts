@@ -1,5 +1,5 @@
 /**
- * "Colour by" — which devices and links belong together, seen by VLAN, subnet, site,
+ * "Color by" — which devices and links belong together, seen by VLAN, subnet, site,
  * location, status or vendor. Pure: it reads what the design records and nothing else,
  * so a device with no evidence is ungrouped, and one in several groups is in all of them.
  *
@@ -393,7 +393,7 @@ const sameMap = <V>(a: ReadonlyMap<string, V>, b: ReadonlyMap<string, V>) => {
 };
 
 /**
- * Work out a view. Pass the previous one to keep its colours and, wherever nothing
+ * Work out a view. Pass the previous one to keep its colors and, wherever nothing
  * changed, its very objects — the canvas is memoized on them.
  */
 export function computeColourView(input: ColourInput, by: ColourBy, prev?: ColourView | null): ColourView {

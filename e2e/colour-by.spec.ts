@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 /**
- * "Colour by" views and the path check on the canvas, through the real UI: the legend
+ * "Color by" views and the path check on the canvas, through the real UI: the legend
  * filters, Escape clears, edits show up, exports carry the legend, and a path's ends can
  * be picked by clicking devices.
  */
@@ -73,14 +73,14 @@ async function office(page: Page) {
 }
 
 const node = (page: Page, name: string) => page.locator(`g[role="button"][aria-label^="${name}"]`);
-const legend = (page: Page) => page.getByRole('region', { name: /^Colour by/ });
+const legend = (page: Page) => page.getByRole('region', { name: /^Color by/ });
 const row = (page: Page, name: RegExp) => legend(page).getByRole('button', { name });
 async function colourBy(page: Page, what: string) {
-  await page.getByRole('button', { name: 'Colour by', exact: true }).click();
+  await page.getByRole('button', { name: 'Color by', exact: true }).click();
   await page.getByRole('menuitemradio', { name: what, exact: true }).click();
 }
 
-test('colour by VLAN: legend counts, isolate, multi-select, Escape', async ({ page }) => {
+test('color by VLAN: legend counts, isolate, multi-select, Escape', async ({ page }) => {
   await office(page);
   await colourBy(page, 'VLAN');
   await expect(row(page, /^VLAN 20 · Voice: 3 devices/)).toBeVisible();
@@ -123,7 +123,7 @@ test('the menu works from the keyboard and the command palette, and colours step
   page,
 }) => {
   await office(page);
-  await page.getByRole('button', { name: 'Colour by', exact: true }).focus();
+  await page.getByRole('button', { name: 'Color by', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitemradio', { name: 'Off' })).toBeFocused();
   await page.keyboard.press('ArrowUp');
@@ -133,7 +133,7 @@ test('the menu works from the keyboard and the command palette, and colours step
   await expect(row(page, /^Cisco: 3 devices/)).toBeVisible();
 
   await page.keyboard.press('Control+k');
-  await page.keyboard.type('colour by subnet');
+  await page.keyboard.type('color by subnet');
   await page.keyboard.press('Enter');
   await expect(row(page, /^10\.0\.10\.0\/24 · Staff: 4 devices/)).toBeVisible();
 
@@ -142,7 +142,7 @@ test('the menu works from the keyboard and the command palette, and colours step
   await expect(page.locator('[data-groups]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(legend(page)).toBeVisible();
-  await legend(page).getByRole('button', { name: 'Turn colours off' }).click();
+  await legend(page).getByRole('button', { name: 'Turn colors off' }).click();
   await expect(page.locator('[data-groups]')).toHaveCount(0);
 });
 
@@ -152,7 +152,7 @@ test('exports carry the view and its legend, and can leave it out', async ({ pag
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export' });
   await dialog.getByRole('button', { name: 'SVG', exact: true }).click();
-  await expect(dialog.getByLabel('Colour by')).toHaveValue('vlan');
+  await expect(dialog.getByLabel('Color by')).toHaveValue('vlan');
   const save = async () => {
     const [dl] = await Promise.all([
       page.waitForEvent('download'),
@@ -164,7 +164,7 @@ test('exports carry the view and its legend, and can leave it out', async ({ pag
   expect(svg).toContain('data-legend="vlan"');
   expect(svg).toContain('No VLAN recorded');
   expect(svg.replace(/data:[^"]*/g, '')).not.toMatch(/NaN|undefined/);
-  await dialog.getByLabel('Colour by').selectOption('');
+  await dialog.getByLabel('Color by').selectOption('');
   expect(await save()).not.toContain('data-legend');
 });
 

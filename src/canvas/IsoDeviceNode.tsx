@@ -34,7 +34,7 @@ interface IsoDeviceNodeProps {
    * is a "fail this device" toggle and reports that as its pressed state (#87).
    */
   flowFailed?: boolean;
-  /** "Colour by" only: the groups it is in (none = neutral). Absent = no view on. */
+  /** "Color by" only: the groups it is in (none = neutral). Absent = no view on. */
   tag?: GroupTag;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onLabelDoubleClick?: (e: React.MouseEvent, id: string) => void;

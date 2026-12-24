@@ -27,7 +27,7 @@ Racks are measured in **U** ([rack units](glossary.md#u-rack-unit)); one U is
 
 - **Row view** shows all your racks side by side, like walking down a server
   room aisle. Drag equipment between racks, search across them, show the rear,
-  and colour everything by **status**, **owner**, or what happens **if power
+  and color everything by **status**, **owner**, or what happens **if power
   feed A or B fails**. A summary strip adds up space, power and weight.
 - **Single rack** shows one rack up close. Flip between **Front** and **Rear**;
   equipment mounted at the back doesn't clash with equipment at the front.
@@ -56,7 +56,7 @@ give them consecutive asset tags.
 ## Cable it
 
 - **Drag from one port to another**, or click **+ Connect ports…** to pick
-  them from a list with a colour, label and length.
+  them from a list with a color, label and length.
 - **Patch from topology**: if you've drawn the network in the Network
   Designer, one click cables every connection between racked equipment, using
   the exact ports you named, labelling the cables and estimating their length.
@@ -76,7 +76,7 @@ and strips running past 80% of their rating.
 
 ## The health score
 
-The coloured score near the top (for example **75 / 100**) rates the rack on
+The colored score near the top (for example **75 / 100**) rates the rack on
 **capacity**, **redundancy**, **cabling** and **inventory**. Hover over it to
 see the biggest risk. **Smart suggestions** on the right list what to fix,
 grouped by urgency, and **Fix all safe** applies the safe ones.
@@ -84,7 +84,7 @@ grouped by urgency, and **Fix all safe** applies the safe ones.
 ## Make it look finished
 
 - **Annotate all** moves device names into a clean column beside the rack.
-- **Title block** and **Legend** add a drawing frame and a colour key.
+- **Title block** and **Legend** add a drawing frame and a color key.
 - **Hide names** for a cleaner picture.
 
 ## Hand it over: Export handoff
@@ -95,7 +95,7 @@ covers **this rack** or **all racks**:
 | Export | What you get |
 | --- | --- |
 | **Install packet** (PDF or PNG) | The rack drawing plus tables of every cable, power cord and power-strip outlet |
-| **Cable schedule** (CSV) | Every cable: from, to, colour, label, length |
+| **Cable schedule** (CSV) | Every cable: from, to, color, label, length |
 | **Power cords** / **Power strips** (CSV) | Which device plugs into which outlet |
 | **Bill of materials** (CSV) | A parts list for ordering |
 | **Labels** (PDF or print) | Labels for cables, devices and patch panels, see below |

@@ -1,5 +1,5 @@
 /**
- * The "Colour by" view: which one is on, and which groups are picked out in the legend.
+ * The "Color by" view: which one is on, and which groups are picked out in the legend.
  * A way of looking at the design, so it lives here and never in the document or its undo.
  */
 import { useMemo } from 'react';

@@ -110,10 +110,10 @@ the preview shows exactly what you'll get.
 
 - **Scope**: the whole diagram or just what you've selected.
 - **Scale**: how sharp a picture is (higher is sharper and bigger).
-- **Background**: transparent or a colour.
+- **Background**: transparent or a color.
 - **Labels**: include device names or not.
 - **Projection**: flat, 3D isometric, or a blueprint sheet with a title block.
-- **Colour by**: draw the diagram coloured by VLAN, subnet, site, location,
+- **Color by**: draw the diagram colored by VLAN, subnet, site, location,
   status or vendor, with a legend. Starts on whatever the canvas is showing.
 - **Style**: plain, or modern with cards and shadows.
 - **Highlight risks**: tint single points of failure and conflicts.
