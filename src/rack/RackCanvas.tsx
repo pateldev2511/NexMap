@@ -40,6 +40,7 @@ import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport'
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
 import { useGestureLayer } from '@/input/useGestureLayer';
 import { getWheelAction, getConnectMode } from '@/lib/prefs';
+import { getZoomOptions } from '@/lib/settings';
 import { consumeRackWheelHint, RACK_WHEEL_HINT_EVENT } from './wheelHint';
 import { markGestureComplete } from '@/input/quiet';
 import { SelectionToolbar, ToolbarSep, toolbarStyles } from '@/ui/SelectionToolbar';
@@ -455,7 +456,7 @@ export function RackCanvas({
       if (consumeRackWheelHint()) window.dispatchEvent(new CustomEvent(RACK_WHEEL_HINT_EVENT));
       userAdjusted.current = true;
       const n = normalizeWheel(e);
-      const intent = resolveWheel(n, getWheelAction());
+      const intent = resolveWheel(n, getWheelAction(), getZoomOptions());
       if (intent.kind === 'zoom') {
         const r = el.getBoundingClientRect();
         setVp((v) => zoomAt(v, intent.factor, e.clientX - r.left, e.clientY - r.top));

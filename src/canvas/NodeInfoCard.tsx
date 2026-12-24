@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { sanitizeHtml, hasRichText } from '@/lib/sanitizeHtml';
+import { useCardOptions } from '@/lib/settings';
 import { clampLabelHeight } from './nodeCard';
 import styles from './Canvas.module.css';
 
@@ -22,6 +23,11 @@ const CARD_BOX_HEIGHT = 260;
 
 /** Height of a one-line card: 12px text plus the HTML card's padding and border. */
 const PLAIN_H = 29;
+/** Extra height for the management IP line, and the width of one of its characters. */
+const IP_H = 13;
+const IP_CHAR_W = 6.1;
+/** The longest an IPv6 address with a prefix gets; anything longer isn't one. */
+const IP_MAX = 49;
 
 const NAME_FONT = "700 12px 'Inter Variable', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
 const widths = new Map<string, number>();
@@ -44,6 +50,8 @@ void document.fonts?.ready.then(() => widths.clear());
 interface NodeInfoCardProps {
   name: string;
   descriptionHtml?: string;
+  /** Management address, drawn when Settings asks for it. */
+  ip?: string;
   /** Card center, in the node's local SVG coordinate space. */
   cx: number;
   /** Y where the leader attaches to the node (top of the icon). */
@@ -57,6 +65,7 @@ interface NodeInfoCardProps {
 function NodeInfoCardImpl({
   name,
   descriptionHtml,
+  ip: address,
   cx,
   anchorY,
   labelHeight,
@@ -65,31 +74,46 @@ function NodeInfoCardImpl({
 }: NodeInfoCardProps) {
   const lh = clampLabelHeight(labelHeight);
   const cardBottomY = anchorY - lh;
-  const desc = hasRichText(descriptionHtml) ? sanitizeHtml(descriptionHtml) : '';
+  const { scale, descriptions, ips } = useCardOptions();
+  const ip = ips ? (address ?? '').trim().slice(0, IP_MAX) : '';
+  // Grow from the point the leader meets the card, so the card stays put over its device.
+  const sized =
+    scale === 1
+      ? undefined
+      : `translate(${cx} ${cardBottomY}) scale(${scale}) translate(${-cx} ${-cardBottomY})`;
+  const desc = descriptions && hasRichText(descriptionHtml) ? sanitizeHtml(descriptionHtml) : '';
   // Most cards are just a short name. Those are drawn as plain SVG: a <foreignObject> embeds a
   // whole HTML layout per device, which dominated painting on large diagrams.
   const nameW = textWidth(name);
-  if (!desc && nameW <= CARD_WIDTH - 22) {
-    const w = Math.max(24, nameW + 22);
-    const y = cardBottomY - PLAIN_H;
+  if (!desc && nameW <= CARD_WIDTH - 22 && ip.length <= 28) {
+    const w = Math.max(24, nameW + 22, ip ? ip.length * IP_CHAR_W + 18 : 0);
+    const h = PLAIN_H + (ip ? IP_H : 0);
+    const y = cardBottomY - h;
     return (
       <g className={styles.infoCard}>
         {lh > 2 && (
           <line className={styles.infoLeader} x1={cx} y1={anchorY} x2={cx} y2={cardBottomY} />
         )}
-        <rect className={styles.plainShadow} x={cx - w / 2} y={y + 2} width={w} height={PLAIN_H} rx={8} />
-        <g className={styles.plainCard} onDoubleClick={onDoubleClickName}>
-          <rect
-            className={selected ? styles.plainSelected : undefined}
-            x={cx - w / 2}
-            y={y}
-            width={w}
-            height={PLAIN_H}
-            rx={8}
-          />
-          <text x={cx} y={y + PLAIN_H / 2 + 4.3}>
-            {name}
-          </text>
+        <g transform={sized}>
+          <rect className={styles.plainShadow} x={cx - w / 2} y={y + 2} width={w} height={h} rx={8} />
+          <g className={styles.plainCard} onDoubleClick={onDoubleClickName}>
+            <rect
+              className={selected ? styles.plainSelected : undefined}
+              x={cx - w / 2}
+              y={y}
+              width={w}
+              height={h}
+              rx={8}
+            />
+            <text x={cx} y={y + PLAIN_H / 2 + 4.3}>
+              {name}
+            </text>
+            {ip && (
+              <text className={styles.cardIp} x={cx} y={y + PLAIN_H + 5}>
+                {ip}
+              </text>
+            )}
+          </g>
         </g>
       </g>
     );
@@ -109,6 +133,7 @@ function NodeInfoCardImpl({
         />
       )}
       <foreignObject
+        transform={sized}
         x={boxX}
         y={boxY}
         width={CARD_WIDTH}
@@ -125,6 +150,7 @@ function NodeInfoCardImpl({
             <div className={styles.infoCardName} onDoubleClick={onDoubleClickName}>
               {name}
             </div>
+            {ip && <div className={styles.cardIp}>{ip}</div>}
             {desc && (
               <div
                 className={styles.infoCardDesc}

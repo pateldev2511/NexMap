@@ -128,6 +128,7 @@ function IsoDeviceNodeImpl({
         <NodeInfoCard
           name={device.name}
           descriptionHtml={device.descriptionHtml}
+          ip={device.managementIp}
           cx={c.x}
           anchorY={ay}
           labelHeight={device.labelHeight ?? DEFAULT_LABEL_HEIGHT}

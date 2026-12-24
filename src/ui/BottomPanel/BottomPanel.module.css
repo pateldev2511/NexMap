@@ -17,6 +17,7 @@
   color: var(--chrome-fg-muted);
   font-size: 11px;
   padding: 4px 10px;
+  white-space: nowrap;
   border-radius: 5px;
   display: flex;
   align-items: center;
@@ -93,6 +94,13 @@
   padding: 5px 10px;
   border-bottom: 1px solid var(--chrome-border);
   white-space: nowrap;
+}
+
+:global(:root[data-density='compact']) .tabs {
+  height: 26px;
+}
+:global(:root[data-density='compact']) .table :is(th, td) {
+  padding-block: 2px;
 }
 
 .row {

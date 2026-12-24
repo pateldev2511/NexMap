@@ -17,6 +17,13 @@
 
 export type WheelAction = 'pan' | 'zoom';
 
+/** The user's zoom settings. Speed is a multiplier; invert flips scrolling, not pinching. */
+export interface ZoomOptions {
+  speed: number;
+  invert: boolean;
+}
+const PLAIN_ZOOM: ZoomOptions = { speed: 1, invert: false };
+
 /** Informational device class — never used to pick pan-vs-zoom. */
 export type WheelClass = 'pinch' | 'trackpad' | 'wheel-notch';
 
@@ -90,22 +97,38 @@ export type WheelIntent =
   | { kind: 'pan'; dx: number; dy: number };
 
 /**
+ * Whether the invert setting applies. A pinch arrives looking like Ctrl+scroll, and
+ * spreading two fingers must always zoom in. Pinch steps are a few px each; a wheel
+ * notch with Ctrl held is a big vertical one, so only that is treated as scrolling.
+ */
+const PINCH_MAX_PX = 40;
+export function zoomInverted(n: NormalizedWheel, invert: boolean): boolean {
+  return invert && (!n.ctrl || (n.dx === 0 && Math.abs(n.dy) >= PINCH_MAX_PX));
+}
+
+/**
  * Contract table (docs/designs/pointer-native-canvas.md — Wheel contract):
  *   ctrl/pinch        → zoom at cursor, both prefs
  *   shift + wheel     → horizontal pan, both prefs
  *   plain wheel       → the wheelAction pref decides ('pan' is the default)
  */
-export function resolveWheel(n: NormalizedWheel, pref: WheelAction): WheelIntent {
+export function resolveWheel(
+  n: NormalizedWheel,
+  pref: WheelAction,
+  zoom: ZoomOptions = PLAIN_ZOOM,
+): WheelIntent {
+  const delta = n.zoomDelta * zoom.speed * (zoomInverted(n, zoom.invert) ? -1 : 1);
   if (n.ctrl) {
-    const factor = Math.pow(PINCH_ZOOM_PER_PX, -n.zoomDelta);
-    return { kind: 'zoom', factor: Math.max(1 / ZOOM_STEP_CAP, Math.min(ZOOM_STEP_CAP, factor)) };
+    const factor = Math.pow(PINCH_ZOOM_PER_PX, -delta);
+    const cap = Math.pow(ZOOM_STEP_CAP, zoom.speed);
+    return { kind: 'zoom', factor: Math.max(1 / cap, Math.min(cap, factor)) };
   }
   if (n.shift) {
     // Browsers with native shift-wheel support already swap into deltaX.
     const dx = n.dx !== 0 ? n.dx : n.dy;
     return { kind: 'pan', dx, dy: 0 };
   }
-  if (pref === 'zoom') return { kind: 'zoom', factor: Math.pow(ZOOM_PER_PX, -n.zoomDelta) };
+  if (pref === 'zoom') return { kind: 'zoom', factor: Math.pow(ZOOM_PER_PX, -delta) };
   return { kind: 'pan', dx: n.dx, dy: n.dy };
 }
 

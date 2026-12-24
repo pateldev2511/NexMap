@@ -58,6 +58,10 @@
   cursor: default;
 }
 
+:global(:root:not([data-text-size='normal'])) .bar > * {
+  zoom: var(--ui-zoom, 1);
+}
+
 .sep {
   width: 1px;
   height: 18px;
