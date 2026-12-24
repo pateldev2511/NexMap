@@ -32,6 +32,8 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
+- **Edit many at once.** Select several devices or connections and set vendor, model, role, status,
+  location, owner, VLANs, bandwidth or routing on all of them, in one undo step.
 - **An install packet you can build from.** Rack PDFs give each rack face a page of its own, then the
   cable and power tables at a readable size, rack by rack, with headings on every page.
 - **PDFs you can read.** A big design can print at a readable size over several sheets with an
