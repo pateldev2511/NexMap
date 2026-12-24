@@ -104,7 +104,7 @@ export const FACE_PART_DEFS = [
 export function platePart(p: Rect, fill: string, stroke = '#0a0e12'): string[] {
   const at = `x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="1.6"`;
   const out = [
-    `<rect ${at} fill="#020617" fill-opacity="0.36" transform="translate(0 1.2)" filter="url(#rkDeviceShadow)"/>`,
+    `<rect ${at} fill="#020617" fill-opacity="0.5" transform="translate(0 1.6)"/>`,
     ...[p.x - 10, p.x + p.w].map((x) => earPart(x, p)),
     `<rect ${at} fill="${fill}" stroke="${stroke}" stroke-width="1"/>`,
     `<rect ${at} fill="url(#rkGrain)"/>`,

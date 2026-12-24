@@ -30,7 +30,6 @@ export const EAR_HOLE = 11;
 const FLAT: Record<string, string> = { rkMetal: '#2b2f34', rkBrushed: '#3d4248', rkPatch: '#9ca2a8' };
 export const FACE_DEFS = [
   '<defs>',
-  ...['rkSoftShadow', 'rkDeviceShadow', 'rkCableShadow'].map((id) => `<filter id="${id}" x="0" y="0" width="1" height="1"><feOffset/></filter>`),
   ...Object.entries({ ...FLAT, rkRackFrame: '#14181d', rkRackBay: '#111418', rkRail: '#20262d', rkLCD: '#06201f' }).map(
     ([id, c]) => `<linearGradient id="${id}"><stop stop-color="${c}"/></linearGradient>`,
   ),

@@ -178,8 +178,10 @@ export function App() {
   }
 
   async function handleOpen() {
-    if (canOpenPicker) await persistence.open();
-    else fileInputRef.current?.click();
+    // Dismiss the welcome screen too, or the project loads invisibly behind it.
+    if (canOpenPicker) {
+      if (await persistence.open()) setFirstRunDone(true);
+    } else fileInputRef.current?.click();
   }
 
   const actions = (
@@ -542,7 +544,7 @@ export function App() {
             style={{ display: 'none' }}
             onChange={async (e) => {
               const file = e.target.files?.[0];
-              if (file) persistence.openText(await file.text());
+              if (file && persistence.openText(await file.text())) setFirstRunDone(true);
               e.target.value = '';
             }}
           />

@@ -174,6 +174,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.09;
+  controls.zoomToCursor = true; // like every other canvas here
   controls.maxPolarAngle = Math.PI * 0.495;
   // Zooming stops just off the faceplates: past them there is only the inside of a cabinet.
   controls.minDistance = (DEPTH / 2) * SCALE + 1.6;
@@ -202,8 +203,59 @@ export function createRackScene(container: HTMLElement): RackScene {
   const invalidate = () => {
     if (!raf && !disposed) raf = requestAnimationFrame(frame);
   };
+  /**
+   * Resolution follows what the machine can do. While frames keep coming slower than ~42 fps,
+   * drop it a notch; when the view comes to rest, draw one full-resolution frame. Motion hides
+   * the softness, and a still picture is always sharp.
+   */
+  const FULL_RATIO = Math.min(2, window.devicePixelRatio || 1);
+  let ratio = FULL_RATIO;
+  let lastFrame = 0;
+  let pace = 16;
+  let sharpen = 0;
+  function setRatio(next: number) {
+    ratio = next;
+    renderer.setPixelRatio(ratio); // re-allocates the buffer; the caller renders right after
+  }
+  function adapt(now: number) {
+    const dt = now - lastFrame;
+    lastFrame = now;
+    // Only consecutive frames say anything about speed; gaps are just idleness.
+    if (dt > 0 && dt < 400) {
+      pace += (Math.min(dt, 120) - pace) * 0.25;
+      if (pace > 24 && ratio > 0.6) {
+        setRatio(Math.max(0.6, ratio * 0.8));
+        pace = 16;
+      }
+    } else {
+      pace = 16;
+    }
+    window.clearTimeout(sharpen);
+    if (ratio < FULL_RATIO) {
+      sharpen = window.setTimeout(() => {
+        if (disposed || press?.dragging) return;
+        const learned = ratio;
+        setRatio(FULL_RATIO);
+        renderer.render(scene, camera);
+        // Start the next movement at the speed we already know this machine manages.
+        ratio = learned;
+        settled = true;
+      }, 180);
+    }
+  }
+  let settled = false;
+  /** The view itself moved. Blinking LEDs also draw frames, and must not touch resolution. */
+  let inMotion = false;
   function frame(now: number) {
     raf = 0;
+    if (inMotion || anims.size) {
+      inMotion = false;
+      if (settled) {
+        settled = false;
+        renderer.setPixelRatio(ratio);
+      }
+      adapt(now);
+    }
     for (const a of [...anims]) if (!a(now)) anims.delete(a);
     controls.update(); // fires 'change' (→ invalidate) for as long as damping coasts
     renderer.render(scene, camera);
@@ -245,7 +297,10 @@ export function createRackScene(container: HTMLElement): RackScene {
     if (!document.hidden) invalidate();
   };
   document.addEventListener('visibilitychange', onVisible);
-  controls.addEventListener('change', invalidate);
+  controls.addEventListener('change', () => {
+    inMotion = true;
+    invalidate();
+  });
   controls.addEventListener('start', () => anims.delete(flight!));
 
   // ── Textures ──────────────────────────────────────────────────────────────
@@ -803,12 +858,24 @@ export function createRackScene(container: HTMLElement): RackScene {
     setGrip(null);
     return true;
   };
+  /** Two-finger sideways swipe turns the room; up/down and pinch keep zooming (OrbitControls). */
+  const onWheel = (e: WheelEvent) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (flight) anims.delete(flight);
+    const arm = camera.position.clone().sub(controls.target);
+    arm.applyAxisAngle(camera.up, THREE.MathUtils.clamp(e.deltaX, -80, 80) * 0.0035);
+    camera.position.copy(controls.target).add(arm);
+    invalidate();
+  };
   const onLeave = () => {
     if (slotGhost.visible) showSlot(null);
     if (!grip) props?.onHint(null);
   };
   // Capture phase: `controls.enabled` must be settled before OrbitControls sees the press.
   canvas.addEventListener('pointerdown', onDown, { capture: true });
+  canvas.addEventListener('wheel', onWheel, { capture: true, passive: false });
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', cancel);
@@ -917,6 +984,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      window.clearTimeout(sharpen);
       window.clearTimeout(blinkTimer);
       document.removeEventListener('visibilitychange', onVisible);
       ro.disconnect();

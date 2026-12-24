@@ -20,6 +20,27 @@ const CARD_WIDTH = 200;
  *  bottom edge meets the leader regardless of how much description text wraps. */
 const CARD_BOX_HEIGHT = 260;
 
+/** Height of a one-line card: 12px text plus the HTML card's padding and border. */
+const PLAIN_H = 29;
+
+const NAME_FONT = "700 12px 'Inter Variable', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
+const widths = new Map<string, number>();
+let pen: CanvasRenderingContext2D | null | undefined;
+/** Width of a name at card size, measured once per distinct name. */
+function textWidth(text: string): number {
+  let w = widths.get(text);
+  if (w === undefined) {
+    pen ??= document.createElement('canvas').getContext?.('2d') ?? null;
+    if (pen) pen.font = NAME_FONT;
+    w = pen ? pen.measureText(text).width : text.length * 7;
+    if (widths.size > 5000) widths.clear();
+    widths.set(text, w);
+  }
+  return w;
+}
+// Anything measured before the font arrived used a fallback's widths.
+void document.fonts?.ready.then(() => widths.clear());
+
 interface NodeInfoCardProps {
   name: string;
   descriptionHtml?: string;
@@ -45,6 +66,34 @@ function NodeInfoCardImpl({
   const lh = clampLabelHeight(labelHeight);
   const cardBottomY = anchorY - lh;
   const desc = hasRichText(descriptionHtml) ? sanitizeHtml(descriptionHtml) : '';
+  // Most cards are just a short name. Those are drawn as plain SVG: a <foreignObject> embeds a
+  // whole HTML layout per device, which dominated painting on large diagrams.
+  const nameW = textWidth(name);
+  if (!desc && nameW <= CARD_WIDTH - 22) {
+    const w = Math.max(24, nameW + 22);
+    const y = cardBottomY - PLAIN_H;
+    return (
+      <g className={styles.infoCard}>
+        {lh > 2 && (
+          <line className={styles.infoLeader} x1={cx} y1={anchorY} x2={cx} y2={cardBottomY} />
+        )}
+        <rect className={styles.plainShadow} x={cx - w / 2} y={y + 2} width={w} height={PLAIN_H} rx={8} />
+        <g className={styles.plainCard} onDoubleClick={onDoubleClickName}>
+          <rect
+            className={selected ? styles.plainSelected : undefined}
+            x={cx - w / 2}
+            y={y}
+            width={w}
+            height={PLAIN_H}
+            rx={8}
+          />
+          <text x={cx} y={y + PLAIN_H / 2 + 4.3}>
+            {name}
+          </text>
+        </g>
+      </g>
+    );
+  }
   const boxX = cx - CARD_WIDTH / 2;
   const boxY = cardBottomY - CARD_BOX_HEIGHT;
 

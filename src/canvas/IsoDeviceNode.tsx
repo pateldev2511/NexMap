@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { Device } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { defaultDeviceName } from '@/model/schema';
-import { deviceVisual, LOD_GLYPH_ONLY, LOD_LABEL_HIDE } from './deviceVisuals';
+import { deviceVisual, LODS, type NodeLod } from './deviceVisuals';
 import { DeviceSprite } from './DeviceSprite';
 import { placeDevice } from './sprites';
 import { isoProjectPx, type IsoTile } from './iso';
@@ -15,7 +15,7 @@ interface IsoDeviceNodeProps {
   selected: boolean;
   /** Demoted because something else is selected (focus dimming). */
   dimmed?: boolean;
-  scale: number;
+  lod: NodeLod;
   gridSize: number;
   tile: IsoTile;
   validTarget?: boolean;
@@ -34,7 +34,7 @@ function IsoDeviceNodeImpl({
   device,
   selected,
   dimmed,
-  scale,
+  lod,
   gridSize,
   tile,
   validTarget,
@@ -48,8 +48,7 @@ function IsoDeviceNodeImpl({
   const ariaLabel = `${device.name || typeName}, ${typeName}${
     device.managementIp ? `, ${device.managementIp}` : ''
   }${device.locked ? ', locked' : ''}`;
-  const showLabel = scale >= LOD_LABEL_HIDE;
-  const detailed = scale >= LOD_GLYPH_ONLY;
+  const { label: showLabel, art: detailed } = LODS[lod];
   const { x, y, width, height } = device;
 
   const p = (px: number, py: number) => isoProjectPx(px, py, gridSize, tile);

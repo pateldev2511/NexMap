@@ -24,7 +24,7 @@
  * rowScene.perf.test.tsx pins this: wheel-panning must not call the art
  * generators again.
  */
-import { useRef, useState, useEffect, useMemo, useCallback, memo } from 'react';
+import { useRef, useState, useEffect, useMemo, useCallback, useDeferredValue, memo } from 'react';
 import type { Device, DeviceType, Rack, RackCable } from '@/model/types';
 import { panelKindFor, type PanelKind } from './panelKind';
 import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
@@ -37,6 +37,7 @@ import {
   type LodTier,
 } from './lod';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
+import { useGestureLayer } from '@/input/useGestureLayer';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
 import {
   reduce,
@@ -412,7 +413,7 @@ const RowScene = memo(function RowScene({
             onPointerDown={(e) => onCableDown(e, c.id)}
           >
             <path d={d} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
-            <path d={d} fill="none" stroke="#020617" strokeWidth={w + 4} strokeLinecap="round" opacity={0.22} filter="url(#rkCableShadow)" pointerEvents="none" />
+            <path d={d} fill="none" stroke="#020617" strokeWidth={w + 4} strokeLinecap="round" opacity={0.26} transform="translate(0.6 2.2)" pointerEvents="none" />
             <path d={d} fill="none" stroke="#f8fafc" strokeWidth={w + 2.2} strokeLinecap="round" opacity={0.82} pointerEvents="none" />
             <path d={d} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" pointerEvents="none" />
             <path d={d} fill="none" stroke="#ffffff" strokeWidth={0.8} strokeLinecap="round" opacity={0.45} pointerEvents="none" />
@@ -453,7 +454,15 @@ export function RackRow({
   // ── Pan / zoom viewport ─────────────────────────────────────────────────────
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const [vp, setVp] = useState<Viewport>(IDENTITY);
+  const [vp, setVpState] = useState<Viewport>(IDENTITY);
+  const moving = useGestureLayer(svgRef);
+  const setVp = useCallback(
+    (next: Viewport | ((v: Viewport) => Viewport)) => {
+      moving();
+      setVpState(next);
+    },
+    [moving],
+  );
   const vpRef = useRef(vp);
   vpRef.current = vp;
 
@@ -468,6 +477,8 @@ export function RackRow({
   const tierRef = useRef<LodTier>(initialLodTier(IDENTITY.scale));
   const tier = lodTier(vp.scale, tierRef.current);
   tierRef.current = tier;
+  // Drawing a new tier mounts thousands of nodes; let that yield to the zoom in progress.
+  const sceneTier = useDeferredValue(tier);
 
   /**
    * Every visible port, in row-SVG space. ONE array feeds both the drawn jacks
@@ -881,6 +892,7 @@ export function RackRow({
     // would capture the pointer and retarget those clicks away from them.
     if (t.closest('[data-canvas-chrome]') || t.closest('g[role="button"]')) return;
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault(); // Windows would start its autoscroll
     const faceAttr = t.closest('[data-rack-face]')?.getAttribute('data-rack-face') ?? null;
     dispatchRef.current({
       type: 'arm',
@@ -1034,7 +1046,7 @@ export function RackRow({
         width={width}
         height={height + 18}
         className={styles.svg}
-        style={{ transformOrigin: '0 0', transform: `translate(${vp.tx}px, ${vp.ty}px) scale(${vp.scale})` }}
+        style={{ transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
         role="img"
         aria-label="All racks"
       >
@@ -1046,7 +1058,7 @@ export function RackRow({
           activeRackId={activeRackId}
           selectedId={selectedId}
           selectedIds={selectedIds}
-          tier={tier}
+          tier={sceneTier}
           portsByDevice={portsByDevice}
           searchHits={searchHits}
           showRear={showRear}

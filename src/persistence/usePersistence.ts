@@ -32,8 +32,9 @@ export interface Persistence {
   recoverable: DraftRecord | null;
   save(): Promise<void>;
   saveAs(): Promise<void>;
-  open(): Promise<void>;
-  openText(text: string): void;
+  /** Both resolve true when a project was actually loaded. */
+  open(): Promise<boolean>;
+  openText(text: string): boolean;
   recover(): void;
   discardDraft(): void;
 }
@@ -167,6 +168,7 @@ export function usePersistence(): Persistence {
       } else {
         setError(result.message);
       }
+      return result.ok;
     },
     [store],
   );
@@ -174,7 +176,7 @@ export function usePersistence(): Persistence {
   const open = useCallback(async () => {
     try {
       const opened = await openWithPicker();
-      if (!opened) return; // caller falls back to a file input
+      if (!opened) return false; // caller falls back to a file input
       const result = loadDocument(opened.text);
       if (result.ok) {
         store().loadDoc(result.doc);
@@ -185,10 +187,12 @@ export function usePersistence(): Persistence {
       } else {
         setError(result.message);
       }
+      return result.ok;
     } catch (e) {
       if ((e as DOMException)?.name !== 'AbortError') {
         setError((e as Error).message ?? 'Open failed.');
       }
+      return false;
     }
   }, [store]);
 

@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { Device } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { defaultDeviceName } from '@/model/schema';
-import { deviceVisual, LOD_GLYPH_ONLY, LOD_LABEL_HIDE } from './deviceVisuals';
+import { deviceVisual, LODS, type NodeLod } from './deviceVisuals';
 import { DeviceSprite } from './DeviceSprite';
 import { placeDevice } from './sprites';
 import { NodeInfoCard } from './NodeInfoCard';
@@ -14,8 +14,9 @@ interface DeviceNodeProps {
   selected: boolean;
   /** Demoted because something else is selected (focus dimming). */
   dimmed?: boolean;
-  /** Current zoom — drives level-of-detail (DA-DES-3.4). */
-  scale: number;
+  /** Level of detail (DA-DES-3.4), not the raw zoom: a number that changes every frame would
+   *  re-render every node on every zoom step. */
+  lod: NodeLod;
   /** Highlighted as a valid drop target while connecting. */
   validTarget?: boolean;
   /** Carries an error/critical validation issue → badge. */
@@ -36,7 +37,7 @@ function DeviceNodeImpl({
   device,
   selected,
   dimmed,
-  scale,
+  lod,
   validTarget,
   hasIssue,
   onPointerDown,
@@ -52,8 +53,7 @@ function DeviceNodeImpl({
   const ariaLabel = `${device.name || typeName}, ${typeName}${
     device.managementIp ? `, ${device.managementIp}` : ''
   }${device.locked ? ', locked' : ''}`;
-  const showLabel = scale >= LOD_LABEL_HIDE;
-  const detailed = scale >= LOD_GLYPH_ONLY;
+  const { label: showLabel, art: detailed } = LODS[lod];
   const { width, height } = device;
   const cx = width / 2;
   const cy = height / 2;

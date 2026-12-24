@@ -49,12 +49,6 @@ export { devicePortLayout };
 /** Shared gradient defs. Include ONCE per SVG document (root). */
 export const RACK_ART_DEFS = [
   '<defs>',
-  '<filter id="rkSoftShadow" x="-20%" y="-20%" width="140%" height="145%">',
-  '<feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.22"/></filter>',
-  '<filter id="rkDeviceShadow" x="-8%" y="-35%" width="116%" height="170%">',
-  '<feDropShadow dx="0" dy="1.4" stdDeviation="1.2" flood-color="#020617" flood-opacity="0.52"/></filter>',
-  '<filter id="rkCableShadow" x="-18%" y="-60%" width="136%" height="220%">',
-  '<feDropShadow dx="0" dy="2.2" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.34"/></filter>',
   '<linearGradient id="rkRackFrame" x1="0" y1="0" x2="0" y2="1">',
   '<stop offset="0" stop-color="#202832"/><stop offset="0.18" stop-color="#111821"/>',
   '<stop offset="0.72" stop-color="#0c1118"/><stop offset="1" stop-color="#252d37"/></linearGradient>',
@@ -148,8 +142,13 @@ export function rackShellParts({
   if (title) {
     out.push(`<text x="${n(bayX)}" y="${n(Math.max(10, y - 5))}" font-family="ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="800" fill="#111827">${escapeXml(rackName)} · ${ruHeight}U · ${face}</text>`);
   }
+  // Shadows are stacked translucent shapes, never SVG filters: a blur is recomputed on every
+  // repaint, and a row of racks had hundreds of them — panning ran at single-digit fps.
+  for (const [grow, o] of [[9, 0.05], [5, 0.07], [2, 0.1]] as const) {
+    out.push(`<rect x="${n(x - grow + 2)}" y="${n(y - grow + 9)}" width="${n(width + grow * 2 - 4)}" height="${n(height + grow * 2 - 6)}" rx="${12 + grow}" fill="#0f172a" fill-opacity="${o}"/>`);
+  }
   out.push(`<rect x="${n(x + 10)}" y="${n(y + height - 9)}" width="${n(width - 20)}" height="11" rx="5.5" fill="#020617" fill-opacity="0.16"/>`);
-  out.push(`<rect x="${n(x + 1)}" y="${n(y + 1)}" width="${n(width - 2)}" height="${n(height - 2)}" rx="12" fill="url(#rkRackFrame)" stroke="${active ? '#2563eb' : '#243142'}" stroke-width="${active ? '2.4' : '1.6'}" filter="url(#rkSoftShadow)"/>`);
+  out.push(`<rect x="${n(x + 1)}" y="${n(y + 1)}" width="${n(width - 2)}" height="${n(height - 2)}" rx="12" fill="url(#rkRackFrame)" stroke="${active ? '#2563eb' : '#243142'}" stroke-width="${active ? '2.4' : '1.6'}"/>`);
   out.push(`<rect x="${n(x + 8)}" y="${n(y + 9)}" width="${n(width - 16)}" height="${n(height - 18)}" rx="8" fill="#05080c" opacity="0.72"/>`);
   out.push(`<rect x="${n(bayX)}" y="${n(bayY)}" width="${n(bayW)}" height="${n(bayH)}" rx="4" fill="url(#rkRackBay)" stroke="#283442" stroke-width="1"/>`);
 

@@ -41,8 +41,21 @@ Plan: `docs/designs/spatial-model-and-tracing.md`. Suite 757 → 1070 unit tests
 - **Detailed 3D racks.** Recessed jacks with contacts, SFP cages, drive caddies, handles,
   square-hole rails, dressed cables, and link lights that follow the cabling.
 
+### Performance
+
+Measured on production builds with the CPU slowed 4x: five full racks with 480 cables, and a
+400-device network.
+
+- Panning five racks: 33 -> 60 fps with a graphics card, 3 -> 60 without one. Views move as a
+  finished picture on the GPU and re-sharpen when they settle; rack art no longer uses SVG blur.
+- Network panning creates no per-device work, simple name cards are plain SVG, and off-screen
+  devices load in larger, rarer steps.
+- 3D lowers its resolution while moving if the machine can't keep up, and is sharp at rest.
+
 ### Changed
 
+- Pinch-to-zoom is about 7x faster per finger movement (one pinch roughly doubles the size). A
+  mouse wheel notch is unchanged. In 3D, zoom follows the pointer and a sideways swipe turns.
 - Links are coloured by risk only while the Health tab is open; conflicts still always show
   red. Exports follow the same default.
 - Device names sit closer to their device; exports give them a halo so links don't cross them.
@@ -55,6 +68,8 @@ Plan: `docs/designs/spatial-model-and-tracing.md`. Suite 757 → 1070 unit tests
 
 ### Fixed
 
+- Opening a file from the welcome screen loaded it behind the welcome screen.
+- A sideways two-finger swipe could trigger the browser's Back and leave the project.
 - Escape during a cable drag could leave text selected, which killed every later drag.
 - Placing a device took three undos, and one undo left an invisible orphan behind.
 - Exported cable schedules printed every other row black on black.

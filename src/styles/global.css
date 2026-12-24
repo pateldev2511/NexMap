@@ -67,6 +67,8 @@ body,
   height: 100%;
   width: 100%;
   overflow: hidden;
+  /* A sideways two-finger swipe must never become "back" and lose the project. */
+  overscroll-behavior: none;
 }
 
 body {
