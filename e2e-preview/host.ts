@@ -7,9 +7,9 @@ import { extname, join } from 'node:path';
 /**
  * A stand-in for the production host (Cloudflare Workers static assets) serving a
  * private copy of the real `dist/` build, so a test can deploy a new build, break a
- * file or take the host down without touching the shared build. Like the real host
- * it answers an unknown path with index.html and status 200 (SPA fallback), which is
- * exactly the response the service worker must never cache as a script.
+ * file or take the host down without touching the shared build. It answers an unknown
+ * path with index.html and status 200, as production did until late 2026 and many hosts
+ * still do: exactly the response the service worker must never cache as a script.
  */
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -27,6 +27,11 @@ export interface Host {
   url: string;
   /** Answer this path with a 500 until cleared. */
   fail(path: string | null): void;
+  /**
+   * Mid-deploy: answer the next `times` requests for the main bundle with the page's HTML,
+   * cacheable for a year like everything under /assets/. Returns a request counter.
+   */
+  notYet(times: number): () => number;
   /** Ship a new build: renames the main bundle and rewrites the page and worker. */
   deploy(): { oldBundle: string; newBundle: string };
   /** Take the host down (connections refused), or bring it back on the same port. */
@@ -39,6 +44,8 @@ export async function startHost(): Promise<Host> {
   const root = mkdtempSync(join(tmpdir(), 'nexmap-host-'));
   cpSync('dist', root, { recursive: true });
   let failing: string | null = null;
+  let early = 0;
+  let asked = 0;
   let server: Server | null = null;
   const sockets = new Set<Socket>();
   let port = 0;
@@ -50,6 +57,15 @@ export async function startHost(): Promise<Host> {
         if (path === failing) {
           res.writeHead(500).end('boom');
           return;
+        }
+        if (/^\/assets\/index-[^/]+\.js$/.test(path)) {
+          asked++;
+          if (early > 0) {
+            early--;
+            res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'public, max-age=31536000, immutable' });
+            res.end('<!doctype html><title>not a script</title>');
+            return;
+          }
         }
         let file = join(root, path === '/' ? 'index.html' : path);
         let body: Buffer;
@@ -87,6 +103,11 @@ export async function startHost(): Promise<Host> {
   return {
     url: `http://localhost:${port}`,
     fail: (p) => (failing = p),
+    notYet(times) {
+      early = times;
+      asked = 0;
+      return () => asked;
+    },
     deploy() {
       const assets = join(root, 'assets');
       const oldBundle = readdirSync(assets).find((f) => /^index-.*\.js$/.test(f))!;
