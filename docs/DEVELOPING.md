@@ -62,7 +62,7 @@ flowchart LR
   Store --> Model["Typed model\n.nexmap document"]
   Model --> Validate["Validation engine"]
   Model --> Render["SVG renderer\nflat · isometric · blueprint"]
-  Import["Import parsers\nCSV / GraphML / draw.io / JSON / Nmap / media"] --> Store
+  Import["Import parsers\nCSV / Visio / GraphML / draw.io / CLI output / JSON / Nmap / media"] --> Store
   Model --> Export["Export pipeline\nPNG / JPG / SVG / HTML / PDF / CSV / ZIP"]
   Store --> Persistence["Local persistence\nIndexedDB / File System Access / Web Locks"]
   Persistence --> Files["Local .nexmap files"]
