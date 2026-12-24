@@ -15,7 +15,7 @@ const NAMES: Record<string, string> = {
 /** A name for any `#rrggbb`: the palette's own, else the nearest everyday one. Anything else comes back as is. */
 export function cableColorName(hex: string): string {
   const key = hex.trim().toLowerCase();
-  const known = NAMES[key];
+  const known = Object.hasOwn(NAMES, key) ? NAMES[key] : undefined;
   if (known) return known;
   if (!/^#[0-9a-f]{6}$/.test(key)) return hex;
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(key.slice(i, i + 2), 16) / 255) as [number, number, number];

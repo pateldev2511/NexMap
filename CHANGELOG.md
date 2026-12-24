@@ -11,8 +11,45 @@ entry experience with a dark-first design-system restyle — and the **living
 canvas**, where the diagram itself now reads as a live, breathing network from
 the cables down to the hardware, with a user control to dial the motion.
 
+### Security
+
+- A crafted project file could place a script in an exported SVG. Device types are now checked on
+  open and escaped in every export.
+- Cable, power-cord and power-strip CSVs no longer let a name run as a spreadsheet formula.
+- A damaged file that fails to open leaves the open project and its file untouched. Before, the
+  next Save could write the damaged content over it.
+- Opening another copy of a project with unsaved work from last time asks about that work first.
+- Files with absurd sizes or wrongly typed fields open with a repair notice instead of freezing.
+- Exported documentation pages forbid scripts and network access.
+
 ### Added
 
+- **Colour by VLAN, subnet, site, status or vendor.** Tints the network diagram, with a legend you
+  can point at or click to pick out groups. Works in flat, 3D and blueprint views, can be included
+  in exports, and never changes the project.
+- **Path check on the canvas.** Pick both ends by clicking devices and see the route drawn with
+  numbered hops.
+- **Version history** (More menu or Alt/Option+H). Name versions, see what changed, compare,
+  restore, or save one as a file. NexMap also keeps automatic versions while you edit and before
+  big changes. Restoring keeps your current design first and can be undone. Versions stay in this
+  browser, never in the file.
+- **Device configs.** Starter configurations from the design for Cisco IOS/IOS-XE, Arista EOS,
+  Junos, Aruba AOS-CX, MikroTik RouterOS and Linux netplan. Missing data is marked TODO, never
+  invented. Copy one, or download all as a ZIP. Review before use.
+- **Print labels** for cables (both ends), devices and patch-panel ports: Avery sheets, 9-24 mm
+  tape or your own measured sheet, fold-around flags, optional plain-text QR codes, true-size PDF.
+- **Paste switch output into an existing design.** Interface status, VLANs, addresses, MAC tables,
+  inventory, version and running configuration (Cisco IOS, IOS-XE, NX-OS, Arista). NexMap matches
+  the devices and shows what is new, changed or in conflict before anything is applied.
+- **Import Visio drawings (`.vsdx`).** Choose pages, check what each shape becomes, and keep the
+  layout, links, frames and notes.
+- **Settings, reorganised and much larger.** System theme, accent colour with guaranteed contrast,
+  density, text size, grid style, snap, label size, what device cards show, default link style,
+  minimap, zoom speed and direction, volume; export and import as a file. Opens with Ctrl/Cmd+comma.
+- **Dedicated faceplates** for spine switches, GPU servers, blade chassis, NAS, tape libraries,
+  console servers, PSU shelves, KVM drawers, fibre, brush and blank panels, and shelves, in 2D, 3D
+  and exports. SFP, QSFP and 10G+ ports draw as cages; fibre panels show coloured LC couplers.
+- Ports have a Notes field in the inspector.
 - **Hands-on cabling.** Ports are magnetic: let go near one, or anywhere on a device,
   and the cable lands. Taken ports look taken before you drop, and refuse out loud. Pull
   a plug out of a taken port to move it, or drop it in open space to unplug. One pure
@@ -953,6 +990,7 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
 
 ### Fixed
 
+- A dark page no longer flashes light while loading.
 - Opening a file from the welcome screen loaded it behind the welcome screen.
 - A sideways two-finger swipe could trigger the browser's Back and leave the project.
 - Escape during a cable drag could leave text selected, which killed every later drag.

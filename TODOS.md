@@ -27,25 +27,25 @@ network access:
 | Change history, snapshots | **Compare with another version**: `model/designDiff.ts` | Shipped |
 | Documentation generation | **Documentation export** (HTML, Markdown, in the ZIP): `io/export/networkDoc.ts` | Shipped |
 
-Next, in order of value (none started):
+Next, in order of value:
 
-- [ ] **More to paste.** `show interfaces status`, `show vlan brief`,
+- [x] **More to paste.** `show interfaces status`, `show vlan brief`,
       `show ip interface brief` and `show mac address-table`, to fill ports,
       VLANs and addresses on devices already drawn (merge by name, with a
       preview). Today a re-import adds duplicates and says so.
-- [ ] **Layer 2 and layer 3 views.** Colour or filter the canvas by VLAN and by
+- [x] **Layer 2 and layer 3 views.** Colour or filter the canvas by VLAN and by
       subnet; the data is already there (`portVlan.ts`, subnets).
-- [ ] **Path check on the canvas.** Pick From and To by clicking devices, and
+- [x] **Path check on the canvas.** Pick From and To by clicking devices, and
       draw the route as an overlay instead of a selection.
 - [ ] **Firewall intent.** Optional "allow / deny between zones" notes on a
       firewall that the path check reads. Wording stays "by your notes".
-- [ ] **Cable and port labels to print.** A label sheet (PDF) from the cable
+- [x] **Cable and port labels to print.** A label sheet (PDF) from the cable
       schedule.
-- [ ] **Visio (.vsdx) import.** The most-asked migration path from paid tools.
+- [x] **Visio (.vsdx) import.** The most-asked migration path from paid tools.
       A `.vsdx` is a ZIP of XML, and `fflate` is already a dependency.
-- [ ] **Config starters.** Per-device VLAN and interface snippets generated
+- [x] **Config starters.** Per-device VLAN and interface snippets generated
       from the design, clearly marked as a starting point.
-- [ ] **Snapshots inside a project.** Named restore points to compare against
+- [x] **Snapshots inside a project.** Named restore points to compare against
       without keeping separate files (needs a schema decision).
 
 Out of scope by design: live scanning, monitoring, cloud-account sync and

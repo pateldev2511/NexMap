@@ -68,7 +68,7 @@ function modelLabel(device: Device): string {
 }
 
 function safeText(value: string): string {
-  return escapeXml(value).slice(0, 120);
+  return escapeXml(value.slice(0, 120)); // cut first: half an entity is not XML
 }
 
 function fitText(value: string, maxChars: number): string {

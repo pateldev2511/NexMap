@@ -10,6 +10,7 @@
 import type { Device, Location, Rack, RackCable, RackCableEnd, TextObject } from '@/model/types';
 import { safeColor } from '@/model/schema';
 import { escapeXml, safeTextObject, svgNum } from '@/io/export/buildSvg';
+import { csvQuoted } from '@/lib/csv';
 import { portPath } from '@/model/location';
 import { calloutRowsOrPlaceholder, rowAnchor } from '@/model/callout';
 import { DEFAULT_LEADER, leaderDashArray, leaderGeometry, type LeaderRect } from '@/model/leader';
@@ -370,15 +371,14 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
   });
 }
 
-/** CSV patch list. Reuses the simple quoting convention of the existing CSV exports. */
+/** CSV patch list, every cell quoted and guarded against formula injection. */
 export function cableScheduleCsv(devices: Device[], cables: RackCable[], opts: CableScheduleOptions = {}): string {
-  const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const rows = cableScheduleRows(devices, cables, opts);
   // Qualified paths only exist once the design has a location tree.
   const withPaths = rows.some((r) => r.fromPath !== '' || r.toPath !== '');
   const header = ['Color', 'Label', 'From', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
   const body = rows.map((r) =>
-    [r.color, r.label, r.from, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(q).join(','),
+    [r.color, r.label, r.from, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(csvQuoted).join(','),
   );
   return [header.join(','), ...body].join('\n');
 }

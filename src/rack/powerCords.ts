@@ -5,6 +5,7 @@
  * so cords run short and sideways. Derived, never stored; deterministic. A cord with no
  * free outlet left on its feed is reported, never doubled up.
  */
+import { csvQuoted } from '@/lib/csv';
 import type { Device, Rack } from '@/model/types';
 import { cordsIntoPdu, isPdu, isRackUps } from './rackPower';
 
@@ -423,22 +424,20 @@ export function powerStripRows(racks: readonly Rack[], devices: readonly Device[
 
 /** One CSV row per PDU and per UPS-backed feed: rating, load, and load if the other feed fails. */
 export function powerStripCsv(racks: readonly Rack[], devices: readonly Device[]): string {
-  const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const rows = ['Rack,PDU / UPS,Feed,Rating,Load,If other feed fails,Status'];
-  for (const r of powerStripRows(racks, devices)) rows.push([r.rack, r.pdu, r.feed, r.rating, r.normal, r.failover, r.status].map(q).join(','));
+  for (const r of powerStripRows(racks, devices)) rows.push([r.rack, r.pdu, r.feed, r.rating, r.normal, r.failover, r.status].map(csvQuoted).join(','));
   return rows.join('\n');
 }
 
 /** One CSV row per cord across every rack: where each unit plugs in. */
 export function powerCordCsv(racks: readonly Rack[], devices: readonly Device[]): string {
-  const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const byId = new Map(devices.map((d) => [d.id, d]));
   const rows = ['Rack,Device,U,Feed,PDU,Outlet'];
   for (const rack of racks) {
     for (const c of planPowerCords(rack, devices)) {
       const d = byId.get(c.deviceId)!;
       const pdu = c.pduId ? byId.get(c.pduId)?.name ?? c.pduId : 'no free outlet';
-      rows.push([q(rack.name), q(d.name), q(`U${d.ru}`), q(c.feed), q(pdu), q(c.outlet ?? '')].join(','));
+      rows.push([rack.name, d.name, `U${d.ru}`, c.feed, pdu, c.outlet ?? ''].map(csvQuoted).join(','));
     }
   }
   return rows.join('\n');

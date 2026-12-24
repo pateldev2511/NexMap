@@ -123,3 +123,16 @@ export function parseCsv(raw: string): ParsedCsv {
   }
   return { headers, rows, delimiter };
 }
+
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+
+/** Cell text a spreadsheet won't run: one that would start a formula gets a leading quote mark. */
+export function csvInert(value: string | undefined | null): string {
+  const v = value == null ? '' : String(value);
+  return FORMULA_TRIGGER.test(v) ? `'${v}` : v;
+}
+
+/** An always-quoted CSV cell, guarded against formula injection. */
+export function csvQuoted(value: string | undefined | null): string {
+  return `"${csvInert(value).replace(/"/g, '""')}"`;
+}

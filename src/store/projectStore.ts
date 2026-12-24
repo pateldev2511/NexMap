@@ -1509,12 +1509,12 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
   }
 
   /** The design the rules are checked against (see `ruleContext`). */
-  function ruleCtx(): InvariantContext {
+  function ruleCtx(of: ModelState = model): InvariantContext {
     return {
-      devices: [...model.devices.values()],
-      links: [...model.links.values()],
-      subnets: [...model.subnets.values()],
-      rackCables: [...model.rackCables.values()],
+      devices: [...of.devices.values()],
+      links: [...of.links.values()],
+      subnets: [...of.subnets.values()],
+      rackCables: [...of.rackCables.values()],
     };
   }
 
@@ -4402,39 +4402,43 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           /* a listener's failure must not block the load */
         }
       }
-      model = fromDocument(doc);
+      // Check the new model BEFORE adopting it. A throw after the swap would leave the
+      // new document under the old one's identity, and Save would write it into the
+      // previous project's file.
+      const next = fromDocument(doc);
+      resetIssueIds();
+      const nextIssues = validate({
+        devices: [...next.devices.values()],
+        links: [...next.links.values()],
+        vlans: [...next.vlans.values()],
+        subnets: [...next.subnets.values()],
+        racks: [...next.racks.values()],
+        locations: [...next.locations.values()],
+        rackCables: [...next.rackCables.values()],
+      });
+      const nextCtx = ruleCtx(next);
+      // Declared rules travel with the file (built-in v6 + custom v7): adopt the
+      // design's own and evaluate them against the just-loaded model.
+      const nextViolations = [
+        ...evaluateInvariants(nextCtx, loadedInvariants),
+        ...evaluateCustomRules(loadedCustomRules, nextCtx),
+      ];
+      model = next;
       baseDoc = doc;
       history.clear();
       rebuildIndex();
-      resetIssueIds();
       activeViewHiddenLayers = null;
       pendingCamera = null;
       set({
         rev: get().rev + 1,
         selection: new Set(),
-        issues: validate({
-          devices: [...model.devices.values()],
-          links: [...model.links.values()],
-          vlans: [...model.vlans.values()],
-          subnets: [...model.subnets.values()],
-          racks: [...model.racks.values()],
-          locations: [...model.locations.values()],
-          rackCables: [...model.rackCables.values()],
-        }),
-        // Declared rules travel with the file (built-in v6 + custom v7): adopt the
-        // design's own and evaluate them against the just-loaded model.
+        issues: nextIssues,
         invariantsEnabled: loadedInvariants,
         customRules: loadedCustomRules,
         rulesEnforced: new Set(
           loadedEnforced.filter((id) => loadedInvariants.has(id) || loadedCustomRules.some((r) => r.id === id)),
         ),
-        invariantViolations: (() => {
-          const ctx = ruleCtx();
-          return [
-            ...evaluateInvariants(ctx, loadedInvariants),
-            ...evaluateCustomRules(loadedCustomRules, ctx),
-          ];
-        })(),
+        invariantViolations: nextViolations,
         canUndo: false,
         canRedo: false,
         dirty: false,

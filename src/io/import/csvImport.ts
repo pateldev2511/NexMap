@@ -389,13 +389,18 @@ export function deviceNameResolver(devices: Device[]): (name: string) => NameMat
   };
 }
 
+const MAX_LISTED = 5;
+
 /** `"core" matches 2 devices: core (Router, HQ, 10.0.0.1); CORE (Switch)` */
 export function describeAmbiguous(name: string, matches: Device[]): string {
-  const each = matches.map((d) => {
+  // A few are enough to tell them apart; listing them all repeats a crafted file's
+  // whole device list once per link.
+  const each = matches.slice(0, MAX_LISTED).map((d) => {
     const detail = [defaultDeviceName(d.type), d.location, d.managementIp];
     return `${d.name} (${detail.filter(Boolean).join(', ')})`;
   });
-  return `"${name}" matches ${matches.length} devices: ${each.join('; ')}`;
+  const more = matches.length - each.length;
+  return `"${name}" matches ${matches.length} devices: ${each.join('; ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
 /**

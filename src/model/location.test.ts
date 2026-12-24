@@ -511,3 +511,13 @@ describe('property: traversal is total on ARBITRARY (possibly corrupt) trees', (
     }
   });
 });
+
+it('a long child-first chain is walked once, not once per level', () => {
+  const n = 30_000;
+  const chain = Array.from({ length: n }, (_, i): Location => ({
+    id: `l${i}`, name: `l${i}`, kind: 'room', ...(i < n - 1 ? { parentId: `l${i + 1}` } : {}),
+  }));
+  const t0 = performance.now();
+  expect(displayRoots(chain).map((l) => l.id)).toEqual([`l${n - 1}`]);
+  expect(performance.now() - t0).toBeLessThan(1000);
+});
