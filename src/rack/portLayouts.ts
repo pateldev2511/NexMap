@@ -13,6 +13,8 @@
 import { portLayout, PATCH_PORT_OPTS, type Rect, type PortRect } from './rackLayout';
 import { panelKindFor } from './panelKind';
 import { slotOf } from './rackModel';
+import { faceStyleFor, isFibrePort, isOpticalPort, isQuadPort } from './faceStyle';
+import { gearZones, isThumb, opticBlock, pduHeadHeight } from './gearZones';
 import {
   applianceFaceZones,
   patchPanelRows,
@@ -22,15 +24,50 @@ import {
 } from './faceZones';
 import type { Device } from '@/model/types';
 
+/** A cage or coupler is wider than it is tall; a copper jack is square. */
+const squash = (r: PortRect, aspect: number): PortRect => {
+  const h = Math.min(r.h, r.w / aspect);
+  return { ...r, y: r.y + (r.h - h) / 2, h };
+};
+const COUPLER = 1.4;
+
+/** `portLayout` keeps 4px clear above and below; a zone that already did would lose it twice. */
+const bare = (z: Rect): Rect => ({ ...z, y: z.y - 4, h: z.h + 8 });
+
 export function devicePortLayout(device: Device, panel: Rect): PortRect[] {
-  const ports = (device.interfaces ?? []).map((i) => ({ id: i.id, name: i.name }));
+  const ifaces = device.interfaces ?? [];
+  const ports = ifaces.map((i) => ({ id: i.id, name: i.name }));
+  const optics = new Map<string, number>();
+  for (const i of ifaces) if (isOpticalPort(i, device.type)) optics.set(i.id, isQuadPort(i) ? 2.1 : 1.45);
+  // The shape belongs to the port, so the drawing, the click target and the cable end agree.
+  const shaped = (rects: PortRect[]) => rects.map((r) => (optics.has(r.ifaceId) ? squash(r, optics.get(r.ifaceId)!) : r));
   const kind = panelKindFor(device.type);
   if (ports.length === 0) return [];
+  const style = slotOf(device).mount === 'rail' ? null : faceStyleFor(device);
+  if (style === 'console') {
+    // One numbered row up to 16 lines, as the real thing is built; two for a 32 or 48.
+    const z = gearZones(style, panel, ports.length);
+    return portLayout(bare(z.ports), ports, { rows: ports.length <= 16 ? 1 : 2, groupEvery: 8, groupGap: 8, nameZone: 0, rightInset: 0, maxJack: 16 });
+  }
+  if (style === 'psu') {
+    const z = gearZones(style, panel, ports.length);
+    return portLayout(z.ports, ports, { rows: ports.length <= 8 ? 1 : 2, nameZone: 0, rightInset: 0, maxJack: 14 });
+  }
+  if (style === 'fiber') {
+    // Cassettes of twelve: the wider gaps hold their push-pins.
+    return portLayout(panel, ports, { ...PATCH_PORT_OPTS, groupGap: isThumb(panel) ? 3 : 12, gap: 2.5, rows: patchPanelRows(ports.length) })
+      .map((r) => squash(r, COUPLER));
+  }
+  if (style && style !== 'blank' && style !== 'brush' && style !== 'shelf') {
+    const z = gearZones(style, panel, ports.length);
+    const rows = style === 'gpu' || style === 'blade' || ports.length <= 6 ? 1 : 2;
+    return shaped(portLayout(bare(z.ports), ports, { rows, nameZone: 0, rightInset: 0, maxJack: 12 }));
+  }
   if (kind === 'server') {
     // Laid out INSIDE the reserved port band, so vents/fans/drives — which derive
     // from the same zones — cannot collide with a jack. See faceZones.ts.
     const z = serverFaceZones(panel);
-    return portLayout(z.ports, ports, { gap: 3, nameZone: 0, rightInset: 0, maxJack: 12 });
+    return shaped(portLayout(z.ports, ports, { gap: 3, nameZone: 0, rightInset: 0, maxJack: 12 }));
   }
   if (kind === 'ups') {
     // Outlets are REAL cablable ports (user decision 2026-08-09): documenting which
@@ -39,9 +76,9 @@ export function devicePortLayout(device: Device, panel: Rect): PortRect[] {
     // drawn from this same result so a click always lands where the outlet is.
     if (slotOf(device).mount === 'rail') {
       // A 0U vertical PDU: one column down the strip.
-      // Below the breaker, LED and feed letter. A strip too short for every outlet (a library
+      // Below the breaker, meter and feed letter. A strip too short for every outlet (a library
       // thumbnail) shows the ones that fit.
-      const top = panel.h >= 60 ? 33 : 20;
+      const top = pduHeadHeight(panel);
       const column = { ...panel, y: panel.y + top, h: Math.max(6, panel.h - top - 4) };
       const fits = ports.slice(0, Math.max(1, Math.floor(column.h / 3.5)));
       // Spread down the whole strip, as on the real thing, not bunched in the middle.
@@ -60,30 +97,46 @@ export function devicePortLayout(device: Device, panel: Rect): PortRect[] {
     const z = upsFaceZones(panel);
     return portLayout(z.outlets, ports, { rows: 1, nameZone: 0, rightInset: 0, maxJack: 14 });
   }
-  // A PSU shelf, cable manager and blanking panel genuinely have nothing to cable.
+  // A cable manager or blanking panel genuinely has nothing to cable.
   if (kind === 'psu' || kind === 'cable-mgr' || kind === 'blank') return [];
   if (kind === 'patch') {
     // Rows derive from PHYSICAL DENSITY (24 keystones per 19" row), so a 24-port
     // panel is 1×24 and a 48-port panel is 2×24 — one row of 48 would need ~744mm
     // of a ~450mm panel and does not exist as hardware. Shared opts with the photo
     // skin so drawn ports and hit markers always align.
+    const fibre = new Set((device.interfaces ?? []).filter(isFibrePort).map((i) => i.id));
     return portLayout(panel, ports, {
       ...PATCH_PORT_OPTS,
       rows: patchPanelRows(ports.length),
-    });
+    }).map((r) => (fibre.has(r.ifaceId) ? squash(r, COUPLER) : r));
   }
   if (kind === 'switch' || kind === 'firewall') {
     // Switches DO stack 24/48 ports in two staggered rows (odd top / even
     // bottom via the column-major fill), separated into banks of 6. Laid out in
     // the reserved band so vents and SFP cages can't sit on a jack.
     const z = switchFaceZones(panel);
-    return portLayout(z.ports, ports, { groupEvery: 6, groupGap: 6, nameZone: 0, rightInset: 0 });
+    // On a 1U front the row height decides: anything wider than this would be a letterbox.
+    const rj45 = { groupEvery: 6, groupGap: 6, nameZone: 0, rightInset: 0, maxJack: panel.h < 44 ? 16 : 20 };
+    if (optics.size > 0) {
+      // Pluggable ports fill an all-optical face, or form the uplink block of a copper one.
+      const quad = ports.some((q) => (optics.get(q.id) ?? 0) > 2);
+      const { block } = opticBlock(panel, ports.length, optics.size, quad);
+      const all = optics.size === ports.length;
+      const slots = portLayout(bare(block), ports.filter((q) => optics.has(q.id)), {
+        rows: optics.size > (all ? 8 : 1) ? 2 : 1,
+        gap: all ? 3 : 2, groupEvery: all ? (quad ? 4 : 6) : 0, groupGap: 6, nameZone: 0, rightInset: 0, maxJack: quad ? 25 : panel.h < 44 ? 20 : 26,
+      });
+      const copper = portLayout(bare({ ...z.ports, w: Math.max(20, block.x - 8 - z.ports.x) }), ports.filter((q) => !optics.has(q.id)), rj45);
+      const at = new Map([...shaped(slots), ...copper].map((r) => [r.ifaceId, r]));
+      return ports.flatMap((q) => at.get(q.id) ?? []);
+    }
+    return portLayout(bare(z.ports), ports, rj45);
   }
   if (kind === 'appliance') {
     // Router / LB / WLC: a sparse row of interface ports. Console/mgmt live in the
     // aux zone and are drawn by the art, not modelled as interfaces.
     const z = applianceFaceZones(panel);
-    return portLayout(z.ports, ports, { rows: 1, nameZone: 0, rightInset: 0, maxJack: 13 });
+    return shaped(portLayout(z.ports, ports, { rows: 1, nameZone: 0, rightInset: 0, maxJack: optics.size ? 17 : 13 }));
   }
   return portLayout(panel, ports);
 }

@@ -81,23 +81,23 @@ const PRESET_THUMB_CATALOG: Record<string, string> = {
   firewall: 'forti-100f',
   lb: 'f5-i2800',
   wlc: 'cisco-c9800-40',
-  console: 'juniper-ex4300-48t',
   'server-2u': 'dell-r750',
   'server-1u': 'dell-r650',
-  blade: 'hpe-dl380-g11',
   storage: 'dell-me5024',
   ups: 'apc-srt2200',
-  psu: 'apc-srt2200',
   'patch-24': 'panduit-24',
   'patch-48': 'panduit-48',
-  fiber: 'panduit-24',
 };
 
 function GearThumb({ preset, device }: { preset?: RackDevicePreset; device?: Device }) {
-  const panelH = preset ? Math.max(22, Math.min(34, preset.span * 13)) : 28;
-  const panel = { x: 5, y: 5, w: 112, h: panelH };
+  // 0U gear is a tall strip: its thumbnail lies on its side.
+  const rail = (preset?.mount ?? device?.mount) === 'rail';
+  const span = (preset ? preset.span : device?.ruSpan) ?? 1;
+  // Half-width at real scale, so ports and bays keep their true proportions; the name is beside it.
+  const panel = rail ? { x: 0, y: 5, w: 16, h: 112 } : { x: 12, y: 5, w: 300, h: span <= 1 ? 42 : Math.min(132, 30 * span + 8) };
+  const [vw, vh] = rail ? [122, 26] : [324, panel.h + 12];
   const thumbModel = preset ? catalogById(PRESET_THUMB_CATALOG[preset.key] ?? '') : undefined;
-  const source: Device = device ?? {
+  const source: Device = (rail && device ? { ...device, ruSpan: 6 } : device) ?? {
     id: `thumb-${preset?.key ?? 'device'}`,
     kind: 'device',
     type: preset?.type ?? 'generic',
@@ -108,12 +108,14 @@ function GearThumb({ preset, device }: { preset?: RackDevicePreset; device?: Dev
     width: 56,
     height: 40,
     layerId: 'thumb',
+    ruSpan: rail ? 6 : span,
+    ...(rail ? { mount: 'rail' as const } : {}),
     ...(preset?.accessory ? { rackAccessory: preset.accessory } : {}),
     interfaces: Array.from({ length: Math.min(preset?.ports ?? 0, 48) }, (_, i) => ({ id: `p${i}`, name: preset?.portName(i) ?? `p${i}` })),
   };
   return (
-    <svg className={styles.gearThumb} viewBox={`0 0 122 ${panelH + 10}`} aria-hidden="true">
-      <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS + deviceFaceParts(source, panel, 'front').join('') }} />
+    <svg className={styles.gearThumb} viewBox={`0 0 ${vw} ${vh}`} aria-hidden="true">
+      <g transform={rail ? 'translate(0 21) rotate(-90)' : undefined} dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS + deviceFaceParts(source, panel, 'front', true).join('') }} />
     </svg>
   );
 }
