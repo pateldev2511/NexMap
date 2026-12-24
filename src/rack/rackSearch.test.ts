@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deviceMatchesQuery, searchDevices } from './rackSearch';
+import { deviceMatchesQuery, rackHits, searchDevices, stepHit } from './rackSearch';
 import type { Device } from '@/model/types';
 
 let n = 0;
@@ -44,5 +44,25 @@ describe('searchDevices', () => {
     const c = dev({ name: 'c', owner: 'Sam' });
     expect(searchDevices([a, b, c], 'sam').map((d) => d.id)).toEqual([a.id, c.id]);
     expect(searchDevices([a, b, c], '')).toEqual([]);
+  });
+});
+
+describe('rackHits / stepHit', () => {
+  const racks = [{ id: 'r1', name: 'A', ruHeight: 42 }, { id: 'r2', name: 'B', ruHeight: 42 }];
+  it('walks the racks in row order, top down, and skips gear in no rack', () => {
+    const list = [
+      dev({ name: 'web-b', rackId: 'r2', ru: 40 }),
+      dev({ name: 'web-low', rackId: 'r1', ru: 3 }),
+      dev({ name: 'web-top', rackId: 'r1', ru: 30 }),
+      dev({ name: 'web-loose' }),
+    ];
+    expect(rackHits(list, racks, 'web').map((d) => d.name)).toEqual(['web-top', 'web-low', 'web-b']);
+    expect(rackHits(list, racks, ' ')).toEqual([]);
+  });
+  it('steps both ways and wraps', () => {
+    expect(stepHit(null, 3, 1)).toBe(0);
+    expect(stepHit(null, 3, -1)).toBe(2);
+    expect(stepHit(2, 3, 1)).toBe(0);
+    expect(stepHit(0, 3, -1)).toBe(2);
   });
 });

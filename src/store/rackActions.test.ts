@@ -497,3 +497,34 @@ describe('title block + legend (W3f)', () => {
     expect(s().objectsAll().length).toBe(before);
   });
 });
+
+describe('gear leaving a rack', () => {
+  it('unmount keeps the unit’s own height and mount, for several units in one undo', () => {
+    const r = s().addRack('MDF');
+    const pdu = s().mountNewDevice('ups', { name: 'pdu' }, r, slot({ ru: 1, ruSpan: 42, mount: 'rail' }))!;
+    const srv = s().mountNewDevice('server', { name: 'srv' }, r, slot({ ru: 1, ruSpan: 2 }))!;
+    s().unmountFromRack([pdu, srv]);
+    expect(s().getDevice(pdu)).toMatchObject({ rackId: undefined, ru: undefined, ruSpan: 42, mount: 'rail' });
+    expect(s().getDevice(srv)!.ruSpan).toBe(2);
+    s().undo();
+    expect([pdu, srv].map((id) => s().getDevice(id)!.rackId)).toEqual([r, r]);
+  });
+
+  it('deleting a rack unmounts its gear, and one undo puts both back', () => {
+    const r = s().addRack('MDF');
+    const d = s().mountNewDevice('switch', { name: 'sw' }, r, slot({ ru: 7 }))!;
+    s().deleteRack(r);
+    expect(s().getDevice(d)!.rackId).toBeUndefined();
+    s().undo();
+    expect(s().getDevice(d)).toMatchObject({ rackId: r, ru: 7 });
+    expect(s().racksAll()).toHaveLength(1);
+  });
+});
+
+it('a title block on a project never saved carries today’s date, not 1970', () => {
+  s().newProject('1970-01-01T00:00:00.000Z');
+  const o = s().getObject(s().addTitleBlock(s().addRack('MDF')))!;
+  const text = JSON.stringify(o);
+  expect(text).not.toContain('1970');
+  expect(text).toContain(new Date().toISOString().slice(0, 10));
+});

@@ -24,6 +24,13 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
+- **Unplaced gear** in the rack library: gear you unmount, or that a deleted rack leaves behind,
+  stays listed and can be placed, dragged back in or deleted.
+- **Rename, cap or delete a rack** in the rack designer: select nothing and the inspector shows the
+  rack. Deleting one keeps its gear, and one undo restores both.
+- **Find** in the rack designer counts its matches ("1 of 3") and jumps with Enter and Shift+Enter,
+  in the row and the single rack.
+- The command palette has the rack toolbar's actions, such as Export handoff and Cable tool.
 - **A line per VLAN.** Pick the VLANs a connection carries from your own list, tick "One line per
   VLAN", and a firewall-to-switch trunk becomes one colored, named line for each. Lines stay side
   by side and labels never overlap; every label sits on its line or points to it with a dot, so
@@ -1007,6 +1014,18 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
 
 ### Fixed
 
+- Rack: a nudge could move a device into another rack, and with several devices selected Delete,
+  Unmount and the arrow keys acted on only one. Each is one undo for the whole selection now.
+- Rack: Delete with a cable picked in the Cabling tab removed the device instead of the cable, and
+  clicking a cable in the schedule deselected it.
+- The cable schedule CSV names the rack and U at both ends, and the color in words, so racks with
+  the same hostnames no longer give identical rows.
+- Rack faces print the hostname first and the model under it, and an exported elevation names its rack.
+- A pasted parts list no longer mounts patch cords as patch panels or a rail kit as a server, and
+  reads "blanking panel, 4" and "Part No. … Qty: 2".
+- A title block on a project never saved was dated 1970.
+- Rack: watts and weight can't be negative, Escape closes the Export and Parts list panels, and a
+  heading's button no longer squeezes the suggestion cards.
 - The 3D network view pans and zooms as smoothly as the flat one: about ten times faster on a
   400-device design.
 - Exports now print connection names, speeds and VLANs, and keep parallel connections apart.
