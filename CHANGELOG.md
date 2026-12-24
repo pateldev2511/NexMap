@@ -13,6 +13,14 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Security
 
+- **Password-protected files** (More, Protect with password). The saved `.nexmap` is encrypted on
+  your computer with AES-256-GCM and a key stretched from your password (PBKDF2, 600,000 rounds).
+  Saving keeps the protection. There is no recovery for a lost password.
+- **Share a safe copy** (More menu). The same network with its identity removed: names, IP
+  addresses, serials, owners, circuit IDs, notes and pictures. Subnets still match up, so a vendor
+  can still help. As a NexMap file, a picture or a PDF.
+- NexMap asks the browser to keep its autosaves and version history. Until now a browser was free
+  to delete them when the disk ran low. Settings shows whether it agreed.
 - A crafted project file could place a script in an exported SVG. Device types are now checked on
   open and escaped in every export.
 - Cable, power-cord and power-strip CSVs no longer let a name run as a spreadsheet formula.
@@ -24,6 +32,11 @@ the cables down to the hardware, with a user control to dial the motion.
 
 ### Added
 
+- **An install packet you can build from.** Rack PDFs give each rack face a page of its own, then the
+  cable and power tables at a readable size, rack by rack, with headings on every page.
+- **PDFs you can read.** A big design can print at a readable size over several sheets with an
+  index, or as one page for each zone or site, listing which page every outgoing connection
+  continues on. NexMap picks what suits the design. A4, Letter and A3, portrait or landscape.
 - **A line per VLAN.** Pick the VLANs a connection carries from your own list, tick "One line per
   VLAN", and a firewall-to-switch trunk becomes one colored, named line for each. Lines stay side
   by side and labels never overlap; every label sits on its line or points to it with a dot, so

@@ -37,6 +37,7 @@ export type NexIconName =
   | 'help'
   | 'warning'
   | 'lock'
+  | 'share-safe'
   | 'unlock'
   | 'eye'
   | 'eye-off'
@@ -275,6 +276,12 @@ const ICONS: Record<NexIconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="3" />
       <path d="M12 2v3.2M12 18.8V22M2 12h3.2M18.8 12H22M5.1 5.1l2.3 2.3M16.6 16.6l2.3 2.3M18.9 5.1l-2.3 2.3M7.4 16.6l-2.3 2.3" />
+    </>
+  ),
+  'share-safe': (
+    <>
+      <path d="M12 3.5l7 2.7v5.3c0 4.4-3 7.3-7 8.8-4-1.5-7-4.4-7-8.8V6.2z" />
+      <path d="M12 15.5V9M9.3 11.5 12 8.8l2.7 2.7" />
     </>
   ),
   tidy: (
