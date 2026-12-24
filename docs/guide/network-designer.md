@@ -57,7 +57,7 @@ At the bottom, **Layers** let you split a big design into parts (say,
 | Zone / shape | <kbd>R</kbd> | Draw a rectangle or ellipse to group an area (e.g. "Server room") |
 | 3D view | | Switch between the flat view and the 3D isometric view |
 | Blueprint | | Show the diagram as a technical drawing on blue paper |
-| Auto-layout | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tidy up the arrangement automatically |
+| Tidy up | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Straighten rows and columns, even out gaps and separate overlapping names. Keeps your arrangement; with two or more devices selected, only those move |
 | Color by | | [Color the diagram](#color-by-vlan-subnet-site) by VLAN, subnet, site, location, status or vendor |
 | TEST | | [Stress-test](checking-your-design.md#stress-test-what-if-something-breaks) your design |
 

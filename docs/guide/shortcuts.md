@@ -58,7 +58,7 @@ On a Mac, use <kbd>⌘</kbd> wherever this page says <kbd>Ctrl</kbd>, and
 | Keys | Action |
 | --- | --- |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Command palette: type what you want to do |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Auto-layout (tidy up) |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tidy up |
 | <kbd>Tab</kbd> | Move to the next device |
 | <kbd>Enter</kbd> or <kbd>Space</kbd> | Select the device you've moved to |
 | <kbd>?</kbd> | Show the shortcut list |
