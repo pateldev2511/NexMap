@@ -234,6 +234,12 @@
   text-anchor: middle;
 }
 
+.infoCard .cardIp {
+  fill: var(--chrome-fg-muted);
+  color: var(--chrome-fg-muted);
+  font: 400 10px var(--font-mono);
+}
+
 .infoCardBox {
   height: 100%;
   display: flex;
@@ -522,6 +528,10 @@
   pointer-events: none;
 }
 
+:global(:root[data-interface-labels='off']) .ifaceLabel {
+  display: none;
+}
+
 .ifaceLabel {
   fill: var(--chrome-fg-muted);
   font-size: 8px;
@@ -598,7 +608,7 @@
 }
 
 .isoGridLine {
-  stroke: var(--canvas-grid);
+  stroke: var(--grid-ink);
   stroke-width: 1;
   opacity: 0.6;
   fill: none;
@@ -689,6 +699,10 @@
 
 .zoomBar button:hover {
   background: var(--canvas-bg);
+}
+
+:global(:root:not([data-text-size='normal'])) .zoomBar {
+  zoom: var(--ui-zoom, 1);
 }
 
 .zoomPct {

@@ -29,16 +29,10 @@ import type { CustomRuleSpec } from '@/model/types';
 import { keyboardRouter } from './input/router';
 import { useQuietChrome } from './ui/useQuietChrome';
 import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
-import { applyFx, setFx, useFx } from './fx/fx';
+import { setFx, useFx } from './fx/fx';
 import { preloadSprites } from './canvas/sprites';
-import {
-  applyReduceMotion,
-  getReduceMotion,
-  applyMotionLevel,
-  getMotionLevel,
-  readPref,
-  writePref,
-} from './lib/prefs';
+import { readPref, writePref } from './lib/prefs';
+import { toggleTheme, useResolvedTheme } from './lib/settings';
 import { installTooltips } from './ui/tooltip';
 import {
   ReadOnlyBanner,
@@ -158,19 +152,6 @@ function DesignerLoading() {
   );
 }
 
-type Theme = 'light' | 'dark';
-
-function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() =>
-    readPref('nexmap.theme') === 'dark' ? 'dark' : 'light',
-  );
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    writePref('nexmap.theme', theme);
-  }, [theme]);
-  return [theme, () => setTheme((t) => (t === 'light' ? 'dark' : 'light'))];
-}
-
 function ValidationSummary() {
   const issues = useProjectStore((s) => s.issues);
   if (issues.length === 0) return <span>No issues</span>;
@@ -211,7 +192,7 @@ function EditableTitle() {
 }
 
 export function App() {
-  const [theme, toggleTheme] = useTheme();
+  const theme = useResolvedTheme();
   const effects = useFx();
   const [view, setView] = useState<'editor' | 'perf'>('editor');
   const [firstRunDone, setFirstRunDone] = useState(false);
@@ -270,13 +251,9 @@ export function App() {
   // Paste-to-canvas: clipboard image → underlay, clipboard CSV → model objects.
   usePasteToCanvas();
 
-  // Apply the saved motion preferences on launch.
   useEffect(() => {
-    applyReduceMotion(getReduceMotion());
-    applyFx();
     const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
     idle(() => preloadSprites());
-    applyMotionLevel(getMotionLevel());
   }, []);
 
   // Hover/focus tooltips: one body-level singleton that auto-covers every control
@@ -643,7 +620,7 @@ export function App() {
       // browser's own ⌘O / ⌘K don't fire either. Save still works.
       if (presentingRef.current) {
         const k = e.key.toLowerCase();
-        if ((e.metaKey || e.ctrlKey) && ['z', 'o', 'e', 'k'].includes(k)) {
+        if ((e.metaKey || e.ctrlKey) && ['z', 'o', 'e', 'k', ','].includes(k)) {
           e.preventDefault();
           return true;
         }
@@ -684,6 +661,11 @@ export function App() {
         if (k === 'e') {
           e.preventDefault();
           setExporting(true);
+          return true;
+        }
+        if (k === ',') {
+          e.preventDefault();
+          setShowSettings(true);
           return true;
         }
         if (k === 'k') {
@@ -802,6 +784,11 @@ export function App() {
             <ErrorToast message={persistence.error} />
           </div>
         )}
+        {showSettings && (
+          <Suspense fallback={null}>
+            <SettingsDialog onClose={() => setShowSettings(false)} />
+          </Suspense>
+        )}
         {unsavedDialog}
       </>
     );
@@ -894,11 +881,7 @@ export function App() {
               />
             )}
             {showSettings && (
-              <SettingsDialog
-                theme={theme}
-                onToggleTheme={toggleTheme}
-                onClose={() => setShowSettings(false)}
-              />
+              <SettingsDialog onClose={() => setShowSettings(false)} />
             )}
           </Suspense>
           <ValidationAnnouncer />
@@ -921,6 +904,7 @@ export function App() {
                   run: switchDesigner,
                 },
                 { id: 'theme', label: 'Toggle theme', group: 'View', run: toggleTheme },
+                { id: 'settings', label: 'Settings', hint: '⌘,', group: 'View', run: () => setShowSettings(true) },
                 { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
@@ -1288,7 +1272,7 @@ export function App() {
                 },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
+              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'settings', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
