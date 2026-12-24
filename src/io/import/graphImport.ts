@@ -76,20 +76,33 @@ function bestGraphmlLabel(
   return labelish?.text ?? data[0]?.text ?? fallback;
 }
 
-const CSS_URL = /url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi;
+const CSS_URL = /url\((?:\s*(?:"[^"]*"|'[^']*')\s*|[^)]*)\)/gi;
+
+/**
+ * Rewrite every `url(...)`. Nothing past the last ")" can be one, and leaving that tail
+ * out keeps a crafted run of unclosed "url(" from being rescanned from each of them.
+ */
+function replaceCssUrls(css: string, fn: (url: string) => string): string {
+  const end = css.lastIndexOf(')') + 1;
+  return css.slice(0, end).replace(CSS_URL, fn) + css.slice(end);
+}
 
 /** Whether any `url(...)` inside an attribute value points outside the file. */
 function hasExternalUrl(value: string): boolean {
-  return (value.match(CSS_URL) ?? []).some(isExternalSvgReference);
+  let external = false;
+  replaceCssUrls(value, (url) => {
+    external ||= isExternalSvgReference(url);
+    return url;
+  });
+  return external;
 }
 
 function isExternalSvgReference(value: string): boolean {
   const v = value
-    .trim()
-    .replace(/^url\(\s*['"]?|['"]?\s*\)$/g, '')
     // Browsers ignore whitespace/control characters inside a scheme ("java\nscript:").
     // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0020]/g, '');
+    .replace(/[\u0000-\u0020]/g, '')
+    .replace(/^url\(['"]?|['"]?\)$/gi, '');
   if (v.startsWith('#')) return false;
   if (/^(https?:)?\/\//i.test(v)) return true;
   if (/^(file|ftp|blob|wss?|javascript|vbscript):/i.test(v)) return true;
@@ -159,12 +172,12 @@ const CSS_REMOTE = /(?:^|[^a-z0-9+.-])(?:https?|ftp|file|blob|data|javascript|ws
 export function stripExternalCssReferences(css: string): { css: string; stripped: number } {
   let stripped = 0;
   const out: string[] = [];
-  for (const chunk of cssChunks(css.replace(/\/\*[\s\S]*?\*\//g, ''))) {
+  for (const chunk of cssChunks(css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ''))) {
     if (chunk.includes('\\') || /^\s*@import\b/i.test(chunk)) {
       stripped++;
       continue;
     }
-    const rewritten = chunk.replace(CSS_URL, (m) => {
+    const rewritten = replaceCssUrls(chunk, (m) => {
       if (isExternalSvgReference(m)) {
         stripped++;
         return 'none';
@@ -172,7 +185,7 @@ export function stripExternalCssReferences(css: string): { css: string; stripped
       return m;
     });
     // Judge what is left with the (safe) url() tokens set aside: base64 may contain "//".
-    const residue = rewritten.replace(CSS_URL, ' ');
+    const residue = replaceCssUrls(rewritten, () => ' ');
     if (/@import\b/i.test(residue) || CSS_REMOTE.test(residue)) {
       stripped++;
       continue;
@@ -181,7 +194,7 @@ export function stripExternalCssReferences(css: string): { css: string; stripped
   }
   const joined = out.join('');
   // Belt and braces: the kept chunks, read as one text, must still be clean.
-  if (joined.includes('\\') || CSS_REMOTE.test(joined.replace(CSS_URL, ' '))) {
+  if (joined.includes('\\') || CSS_REMOTE.test(replaceCssUrls(joined, () => ' '))) {
     return { css: '', stripped: stripped + 1 };
   }
   return { css: joined, stripped };
@@ -269,7 +282,9 @@ export function stripExternalSvgReferences(svg: string): {
         // (fill, stroke, filter, mask, clip-path, marker-*, cursor, …).
         linkAttrs.has(name)
           ? isExternalSvgReference(attr.value)
-          : hasExternalUrl(attr.value)
+          : hasExternalUrl(attr.value) ||
+            // CSS escapes work in presentation attributes too (`u\72l(…)` is a url).
+            (attr.value.includes('\\') && attr.value.includes('('))
       ) {
         el.removeAttribute(attr.name);
         stripped++;
@@ -365,10 +380,11 @@ export function parseDrawio(text: string, layerId: string): ImportResult {
   const devices: Device[] = [];
   const links: Link[] = [];
   let skipped = 0;
+  // Neither pattern can run past the next opener, so a label of a million "<" stays linear.
   const stripHtml = (s: string) =>
     s
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&[^;]+;/g, ' ')
+      .replace(/<[^<>]+>/g, ' ')
+      .replace(/&[^;&]+;/g, ' ')
       .trim();
   let slot = 0;
   for (const page of readable) {

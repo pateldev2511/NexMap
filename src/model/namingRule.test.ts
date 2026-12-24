@@ -111,3 +111,11 @@ describe('naming · ⌘K, suggestions, files', () => {
     expect(read.ok && read.customRules[0]).toMatchObject({ kind: 'naming', fromRole: 'firewall', pattern: 'FW-#' });
   });
 });
+
+it('a megabyte template and a megabyte name are refused, not compared', () => {
+  const t0 = performance.now();
+  expect(namingMatcher('a'.repeat(1_000_000))!('a')).toBe(false);
+  expect(namingMatcher('*#')!('a'.repeat(1_000_000))).toBe(false);
+  expect(namingMatcher('*'.repeat(256))!('a'.repeat(4096))).toBe(true);
+  expect(performance.now() - t0).toBeLessThan(1000);
+});
