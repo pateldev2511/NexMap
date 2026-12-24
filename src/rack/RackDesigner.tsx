@@ -8,6 +8,7 @@ import { RackCanvas, type RejectInfo, type RackGestureApi } from './RackCanvas';
 import { RackRow } from './RackRow';
 import { keyboardRouter } from '@/input/router';
 import { announce } from '@/ui/announce';
+import { requestDialog } from '@/ui/appEvents';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { getPanelOpen, setPanelOpen } from '@/lib/prefs';
 import { useMediaQuery } from '@/ui/useMediaQuery';
@@ -27,7 +28,7 @@ const REJECT_FLASH_MS = 2400;
 /** One-time wheel-migration toast auto-dismiss. */
 const WHEEL_HINT_MS = 8000;
 import { ConnectPortsDialog, CABLE_COLORS, type CableSeedEnd } from './ConnectPortsDialog';
-import { buildLabelSheetSvg, cableScheduleCsv, type ExportMode } from './buildRackSvg';
+import { cableScheduleCsv, type ExportMode } from './buildRackSvg';
 import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope, type ExportScopeKind } from './rackExport';
 import { analyzeCabling } from './rackHealth';
 import { rackBudget, fleetBudget } from './rackBudget';
@@ -1153,13 +1154,6 @@ export function RackDesigner() {
       csvBlob(powerStripCsv(handoff.racks, devices)),
     );
   }
-  function exportLabels() {
-    if (!handoff) return;
-    void runExport(`the ${handoff.label} label sheet`, handoffFileName(handoff, 'labels', 'png'), () =>
-      rasterize(buildLabelSheetSvg(handoff.racks, devices, { background: '#ffffff', scope: handoff.label }), { scale: 2, mimeType: 'image/png', background: null })
-        .then((r) => r.blob),
-    );
-  }
   function exportBom() {
     if (!handoff) return;
     void runExport(`the ${handoff.bom.label} BOM`, handoffFileName(handoff, 'bom', 'csv'), () => csvBlob(bomCsv(handoff.bom.devices)));
@@ -2260,13 +2254,20 @@ export function RackDesigner() {
               </div>
               <div className={styles.exportPreset}>
                 <b>Inventory audit</b>
-                <span>BOM plus printable device labels.</span>
+                <span>Every item to buy, with models and prices.</span>
                 <small className={styles.exportScope}>
-                  BOM: {handoff.bom.label}, {handoff.bom.devices.length} device{handoff.bom.devices.length === 1 ? '' : 's'} → {handoffFileName(handoff, 'bom', 'csv')} · Labels: {handoff.label}, {handoff.mounted.filter((d) => d.ru != null).length} → {handoffFileName(handoff, 'labels', 'png')}
+                  BOM: {handoff.bom.label}, {handoff.bom.devices.length} device{handoff.bom.devices.length === 1 ? '' : 's'} → {handoffFileName(handoff, 'bom', 'csv')}
                 </small>
                 <div className={styles.rowBtns}>
                   <button className={styles.btn} onClick={exportBom}>BOM</button>
-                  <button className={styles.btn} onClick={exportLabels}>Labels</button>
+                </div>
+              </div>
+              <div className={styles.exportPreset}>
+                <b>Labels</b>
+                <span>Stickers and flags for cables, devices and patch panels, on Avery sheets or label-printer tape.</span>
+                <small className={styles.exportScope}>{handoff.label}: {cableCountLabel(handoff)}, {handoff.mounted.length} devices → PDF or print</small>
+                <div className={styles.rowBtns}>
+                  <button className={styles.btn} onClick={() => requestDialog({ dialog: 'labels', ...(handoff.rack ? { rackId: handoff.rack.id } : {}) })}>Print labels…</button>
                 </div>
               </div>
               <div className={styles.exportPreset}>

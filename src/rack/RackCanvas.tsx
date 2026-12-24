@@ -45,21 +45,7 @@ import { markGestureComplete } from '@/input/quiet';
 import { SelectionToolbar, ToolbarSep, toolbarStyles } from '@/ui/SelectionToolbar';
 import { placeToolbar } from '@/ui/toolbarPlace';
 import { NexIcon } from '@/ui/icons/NexIcon';
-
-/** Screen readers should hear "green", not "#22c55e" (CABLE_COLORS hexes). */
-const CABLE_COLOR_NAMES: Record<string, string> = {
-  '#2563eb': 'blue',
-  '#16a34a': 'green',
-  '#dc2626': 'red',
-  '#f59e0b': 'amber',
-  '#7c3aed': 'violet',
-  '#06b6d4': 'cyan',
-  '#6b7280': 'gray',
-  '#111827': 'black',
-};
-function cableColorName(hex: string): string {
-  return CABLE_COLOR_NAMES[hex.toLowerCase()] ?? hex;
-}
+import { cableColorName } from './cableColors';
 
 /** Deterministic per-cable phase (ms) so signal packets on parallel runs travel
  *  out of lockstep rather than pulsing as one bar of light. */

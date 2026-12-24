@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope } from './rackExport';
-import { buildLabelSheetSvg, cableScheduleCsv, cableScheduleRows } from './buildRackSvg';
+import { cableScheduleCsv, cableScheduleRows } from './buildRackSvg';
 import { bomCsv } from './rackBom';
 import { powerCordCsv, powerStripCsv } from './powerCords';
 import type { Device, Rack, RackCable } from '@/model/types';
@@ -72,14 +72,10 @@ describe('handoffScope — a focused rack', () => {
     expect(powerCordCsv(h.racks, devices)).not.toContain('Rack B');
     expect(powerStripCsv(h.racks, devices)).not.toContain('Rack B');
     expect(bomCsv(h.bom.devices).split('\r\n').at(-1)).toMatch(/^3,TOTAL/); // A's three units only
-    const labels = buildLabelSheetSvg(h.racks, devices, { scope: h.label });
-    expect(labels).toContain('Rack labels · Rack A · 3');
-    expect(labels).not.toContain('b-core');
     expect(handoffFileName(h, 'install-packet', 'pdf')).toBe('Rack A-install-packet.pdf');
     expect(handoffFileName(h, 'elevation', 'png')).toBe('Rack A.png');
     expect(handoffFileName(h, 'cables', 'csv')).toBe('Rack A-cables.csv');
     expect(handoffFileName(h, 'bom', 'csv')).toBe('Rack A-bom.csv');
-    expect(handoffFileName(h, 'labels', 'png')).toBe('Rack A-labels.png');
   });
 
   it('a name with path characters still makes a usable filename', () => {
