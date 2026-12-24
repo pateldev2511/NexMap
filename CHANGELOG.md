@@ -50,6 +50,8 @@ the cables down to the hardware, with a user control to dial the motion.
   console servers, PSU shelves, KVM drawers, fibre, brush and blank panels, and shelves, in 2D, 3D
   and exports. SFP, QSFP and 10G+ ports draw as cages; fibre panels show colored LC couplers.
 - Ports have a Notes field in the inspector.
+- Gear set to a known model gets that model's real port names (`ge-0/0/0` on a Juniper, `Ethernet1`
+  on an Arista), so its generated config works. Names you typed are never changed.
 - **Hands-on cabling.** Ports are magnetic: let go near one, or anywhere on a device,
   and the cable lands. Taken ports look taken before you drop, and refuse out loud. Pull
   a plug out of a taken port to move it, or drop it in open space to unplug. One pure

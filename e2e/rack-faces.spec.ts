@@ -40,7 +40,10 @@ test('a fibre panel is couplers, a 10G core is cages, and clicking them cables t
     const b = (await canvas.locator(sel).first().boundingBox())!;
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
   };
-  for (const sel of ['[data-fx="coupler"]', '[data-fx="optic"]']) {
+  const core = await page.evaluate(
+    () => (window as unknown as W).__nexmap.getState().devicesAll().find((d) => d.name === 'core-01')!.id,
+  );
+  for (const sel of ['[data-fx="coupler"]', `[data-port^="${core}:"]`]) {
     const at = await centre(sel);
     await page.mouse.click(at.x, at.y);
   }
