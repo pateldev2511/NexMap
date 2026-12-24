@@ -32,6 +32,9 @@ import {
   type LeaderRect,
 } from '@/model/leader';
 import type { CanvasObject, Device, Link, TextObject } from '@/model/types';
+import { scopeColourView, type ColourView } from '@/model/colourBy';
+import { colourInk, legendBlock, linkBandSvg, linkHue, plateSvg } from './colourLegend';
+import { escapeXml } from './escape';
 
 export interface ExportSvgOptions {
   background: string | null; // null = transparent
@@ -58,6 +61,8 @@ export interface ExportSvgOptions {
    * Off by default so plain exports + canvas parity are untouched.
    */
   modern?: boolean;
+  /** "Colour by" view to draw, with its legend. Null = the plain diagram. */
+  colour?: ColourView | null;
 }
 
 /** Font stack for the modern theme (space-free names — safe inside SVG attrs). */
@@ -150,17 +155,7 @@ function bounds(
   };
 }
 
-const ESC: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&apos;',
-};
-export function escapeXml(s: string): string {
-  // String(): a non-string that slipped past the types is still escaped, not thrown on.
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]!);
-}
+export { escapeXml };
 
 /**
  * A finite number for an SVG attribute. Anything else — above all a STRING from a
@@ -261,8 +256,11 @@ function linkStrokeAttrs(
   health: StrokeHealth | null,
   sole: boolean,
   defaultStroke: string = EXPORT_DEFAULT_STROKE,
+  /** A "Colour by" view is on: the group's colour stands in for the link's own. */
+  group?: { hue: string | undefined },
 ): string {
-  const s = deriveLinkStroke(l, health, sole);
+  const s = deriveLinkStroke(group ? { ...l, color: undefined } : l, health, sole);
+  if (group) s.color ??= group.hue ?? null;
   const dash = s.dashed ? ' stroke-dasharray="6 4"' : '';
   return `stroke="${safeColor(s.color, defaultStroke)}" stroke-width="${svgNum(s.width, 1.5, 0)}"${dash}`;
 }
@@ -356,6 +354,7 @@ export function buildSvg(
     ...opts,
     objects: safeObjects(opts.objects),
     padding: svgNum(opts.padding, 40),
+    colour: opts.colour ? scopeColourView(opts.colour, d, l) : null,
   };
   return o.projection === 'iso' ? buildSvgIso(d, l, o) : buildSvgFlat(d, l, o);
 }
@@ -376,6 +375,14 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   if (bp && opts.title !== undefined) {
     b.maxY += TITLE_BLOCK.h + 16;
     b.maxX = Math.max(b.maxX, b.minX + TITLE_BLOCK.w + 32);
+  }
+  const colour = opts.colour ?? null;
+  const ink = colourInk(bp);
+  const legend = colour && legendBlock(colour, b.maxY - b.minY - padding, ink);
+  const legendAt = { x: b.maxX - padding + PLATE_ROOM + (legend?.gap ?? 0), y: b.minY + padding };
+  if (legend) {
+    b.maxX = legendAt.x + legend.w + padding;
+    b.maxY = Math.max(b.maxY, legendAt.y + legend.h + padding + (bp && opts.title !== undefined ? TITLE_BLOCK.h : 0));
   }
   const w = Math.max(1, b.maxX - b.minX);
   const h = Math.max(1, b.maxY - b.minY);
@@ -449,8 +456,10 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
       l.routing === 'orthogonal' && (l.waypoints?.length ?? 0) === 0
         ? orthogonalIconPoints(a, t)
         : connectorIconPoints(l, a, t);
+    const tag = colour?.links.get(l.id);
+    parts.push(linkBandSvg(tag, pathD(pts), ink));
     parts.push(
-      `<path data-id="${escapeXml(l.id)}" d="${pathD(pts)}" fill="none" ${linkStrokeAttrs(l, health, (pairCount.get(pairKey(l)) ?? 0) === 1, bp ? BLUEPRINT_LINK : undefined)}${linkArrowAttrs(l)} stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<path data-id="${escapeXml(l.id)}" d="${pathD(pts)}" fill="none" ${linkStrokeAttrs(l, health, (pairCount.get(pairKey(l)) ?? 0) === 1, bp ? BLUEPRINT_LINK : undefined, colour ? { hue: linkHue(tag, ink) } : undefined)}${linkArrowAttrs(l)} stroke-linecap="round" stroke-linejoin="round"/>`,
     );
     flatIfaceLabels.push(
       ifaceLabelsSvg(l, pts, undefined, bp ? { fill: BLUEPRINT.inkDim, halo: BLUEPRINT.paper } : undefined),
@@ -471,12 +480,14 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
         `<rect x="${(x - pad).toFixed(1)}" y="${(y - pad).toFixed(1)}" width="${(aw + pad * 2).toFixed(1)}" height="${(ah + pad * 2).toFixed(1)}" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#nexmap-shadow)"/>`,
       );
     }
+    const plate = colour && plateSvg(colour.devices.get(d.id), art.box, ink);
+    if (plate) parts.push(plate.svg);
     // The blueprint sheet traces the line set in ink; everything else gets the render.
     parts.push(
       bp ? deviceIconBlueprintGroup(d.type, d.width / 2, d.height / 2 - 1, iconSize) : art.svg,
     );
     if (opts.includeLabels) {
-      const labelY = bp ? d.height + 12 : art.bottom + 14;
+      const labelY = plate ? plate.bottom + 12 : bp ? d.height + 12 : art.bottom + 14;
       parts.push(
         modern
           ? modernDeviceLabel(d.name, d.width / 2, labelY)
@@ -539,9 +550,13 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
     );
   }
 
+  if (legend) parts.push(legend.svg(legendAt.x, legendAt.y));
   parts.push(`</svg>`);
   return parts.join('');
 }
+
+/** How far plates and their labels can reach past a device, so a legend stays clear of them. */
+const PLATE_ROOM = 24;
 
 /** Device names sit where links leave the device, so they carry a halo of the background. */
 const NAME_STYLE =
@@ -677,9 +692,17 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   if (pts.length === 0) pts.push({ x: 0, y: 0 }, { x: 400, y: 300 });
   const minX = Math.min(...pts.map((p) => p.x)) - padding;
   const minY = Math.min(...pts.map((p) => p.y)) - padding;
-  const maxX = Math.max(...pts.map((p) => p.x)) + padding;
+  let maxX = Math.max(...pts.map((p) => p.x)) + padding;
   // Extra headroom for tile depth + the label that sits below each tile.
-  const maxY = Math.max(...pts.map((p) => p.y)) + padding + ISO_DEPTH + 16;
+  let maxY = Math.max(...pts.map((p) => p.y)) + padding + ISO_DEPTH + 16;
+  const colour = opts.colour ?? null;
+  const ink = colourInk(false);
+  const legend = colour && legendBlock(colour, maxY - minY - padding, ink);
+  const legendAt = { x: maxX - padding + PLATE_ROOM + (legend?.gap ?? 0), y: minY + padding };
+  if (legend) {
+    maxX = legendAt.x + legend.w + padding;
+    maxY = Math.max(maxY, legendAt.y + legend.h + padding);
+  }
   const w = Math.max(1, maxX - minX);
   const h = Math.max(1, maxY - minY);
   const health = opts.health ?? null;
@@ -732,8 +755,10 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
       l.routing === 'orthogonal' && (l.waypoints?.length ?? 0) === 0
         ? orthogonalIconPoints(s, t)
         : connectorIconPoints(l, s, t);
+    const tag = colour?.links.get(l.id);
+    parts.push(linkBandSvg(tag, pathD(pts), ink));
     parts.push(
-      `<path d="${pathD(pts)}" fill="none" ${linkStrokeAttrs(l, health, (pairCount.get(pairKey(l)) ?? 0) === 1)}${linkArrowAttrs(l)} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`,
+      `<path d="${pathD(pts)}" fill="none" ${linkStrokeAttrs(l, health, (pairCount.get(pairKey(l)) ?? 0) === 1, undefined, colour ? { hue: linkHue(tag, ink) } : undefined)}${linkArrowAttrs(l)} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`,
     );
     // Labels project upright (via P), drawn after the matrix group closes.
     isoIfaceLabels.push(ifaceLabelsSvg(l, pts, (p) => P(p.x, p.y)));
@@ -795,12 +820,15 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   for (const d of sorted) {
     const c = P(d.x + d.width / 2, d.y + d.height / 2);
     const art = deviceArt(d, 'iso', c.x, c.y, opts.sprites);
+    const plate = colour && plateSvg(colour.devices.get(d.id), art.box, ink, c);
+    if (plate) parts.push(plate.svg);
     parts.push(art.svg);
+    const labelY = plate ? plate.bottom + 12 : art.bottom + 14;
     if (opts.includeLabels) {
       parts.push(
         modern
-          ? modernDeviceLabel(d.name, c.x, art.bottom + 14)
-          : `<text x="${c.x}" y="${art.bottom + 14}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
+          ? modernDeviceLabel(d.name, c.x, labelY)
+          : `<text x="${c.x}" y="${labelY}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
       );
     }
   }
@@ -818,6 +846,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
     }
     parts.push(textObjectSvg(o, p.x, p.y));
   }
+  if (legend) parts.push(legend.svg(legendAt.x, legendAt.y));
 
   parts.push(`</svg>`);
   return parts.join('');
