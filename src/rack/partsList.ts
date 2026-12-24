@@ -58,6 +58,9 @@ function splitQty(line: string): { qty: number; rest: string } {
     if (m) return { qty: Number(m[1]), rest: m[2]!.trim() };
   }
   // Trailing "x2" / "(2)" / "qty 2" — a space before it, so "MX204" isn't 204 of "M".
+  // "Blanking panel, 4" too, unless the number reads as a port count ("patch panel, 24").
+  const listed = line.match(/^(.*[a-z].*?)\s*,\s*(?!(?:8|12|16|24|32|48)\s*$)(\d{1,2})\s*$/i);
+  if (listed) return { qty: Number(listed[2]), rest: listed[1]!.trim() };
   const tail = line.match(/^(.+?)\s+(?:[x×]\s*(\d{1,4})|\((\d{1,4})\)|qty[:\s]*(\d{1,4}))\s*$/i);
   if (tail) return { qty: Number(tail[2] ?? tail[3] ?? tail[4]), rest: tail[1]!.trim() };
   return { qty: 1, rest: line.trim() };
@@ -121,16 +124,29 @@ function switchPreset(ports: number | null): RackDevicePreset {
   return presetByKey(key)!;
 }
 
+/**
+ * Something a quote lists beside the gear that takes no U: cords and cables, rail kits,
+ * licences, optics. "Rail kit for R750" names a server but isn't one; "R750 with rail
+ * kit" is the server.
+ */
+function isAccessory(text: string): boolean {
+  const s = text.toLowerCase();
+  const head = s.split(/\bfor\b/)[0]!;
+  if (head !== s && /\brails\b|\brail\s*kit|\bbrackets?\b|\blicen[cs]es?\b|\bwarranty\b|\btransceivers?\b|\bcables?\b(?!\s*(manag|mgr|mgmt|organi))|\bcords?\b/.test(head)) return true;
+  if (/\bpanel\b|\bwith\b|\bcable\s*(manag|mgr|mgmt|organi)/.test(s)) return false;
+  return /\b(patch|power|network|ethernet|fib(er|re)|cat\s*\d\w?|dac)\b.*\b(cords?|cables?|leads?|jumpers?)\b/.test(s);
+}
+
 /** A generic preset from what the line says it is. Null when it doesn't say. */
 function matchPreset(text: string): RackDevicePreset | null {
   const s = text.toLowerCase();
   const ports = Number(s.match(/(\d{1,3})\s*-?\s*(?:port|p\b)/)?.[1] ?? NaN);
   const n = Number.isFinite(ports) ? ports : null;
   const key = (k: string) => presetByKey(k)!;
-  if (/patch/.test(s)) return /fib(er|re)|\blc\b|\bsc\b|\bmpo\b/.test(s) ? key('fiber') : key(n != null && n > 24 ? 'patch-48' : 'patch-24');
   if (/cable\s*(manager|mgr|mgmt|management|organi[sz]er)|wire\s*manager/.test(s)) {
     return /vertical|\b0\s*u\b/.test(s) ? key('vcm') : key('cable-mgr');
   }
+  if (/patch/.test(s)) return /fib(er|re)|\blc\b|\bsc\b|\bmpo\b/.test(s) ? key('fiber') : key(n != null && n > 24 ? 'patch-48' : 'patch-24');
   if (/blank(ing)?\s*(panel|plate)?|filler/.test(s)) return key('blank');
   if (/\bshelf\b|\bshelves\b/.test(s) && !/power|psu/.test(s)) return key('shelf');
   if (/\bpdu\b|power\s*(strip|distribution)/.test(s)) return key(/full[\s-]*height|vertical/.test(s) ? 'pdu-full' : 'pdu');
@@ -181,13 +197,16 @@ export function parsePartsList(text: string): PartsLine[] {
   const out: PartsLine[] = [];
   text.split(/\r?\n/).forEach((rawLine, i) => {
     const raw = rawLine.replace(/^[\s*•\-–—]+/, '').trim(); // list bullets
-    if (!raw || /^(#|\/\/)/.test(raw) || /^(qty|quantity|item|description|part)\b.*\b(description|model|part|qty)\b/i.test(raw)) return;
+    if (!raw || /^(#|\/\/)/.test(raw)) return;
+    // A header row names columns; one with a number in it is a real line ("Part No. C9300-48P Qty: 2").
+    if (/^(qty|quantity|item|description|part)\b.*\b(description|model|part|qty)\b/i.test(raw) && !/\d/.test(raw)) return;
     // Tab/CSV rows: "2<TAB>Cisco C9300-48P" or "2,Cisco …" → treat the first cell as the quantity.
     const cells = raw.split(/\t|,(?=\s*[A-Za-z])/).map((c) => c.trim()).filter(Boolean);
     const joined = cells.length > 1 && /^\d{1,4}$/.test(cells[0]!) ? `${cells[0]}x ${cells.slice(1).join(' ')}` : raw;
     const { qty, rest } = splitQty(joined);
-    const catalog = matchCatalog(rest);
-    const preset = catalog ? presetForCatalog(catalog) : matchPreset(rest);
+    const accessory = isAccessory(rest);
+    const catalog = accessory ? undefined : matchCatalog(rest);
+    const preset = accessory ? null : catalog ? presetForCatalog(catalog) : matchPreset(rest);
     const span = catalog?.span ?? (preset?.mount === 'rail' ? null : statedSpan(rest)) ?? preset?.span ?? 1;
     const rating = preset && isPdu(preset) ? statedRating(rest) : null;
     const outputW = preset && isRackUps({ ...preset, name: rest }) ? statedWatts(rest) : null;

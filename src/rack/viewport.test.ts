@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { zoomAt, panBy, zoomTo, fit, toWorld, IDENTITY, MIN_SCALE, MAX_SCALE } from './viewport';
+import { zoomAt, panBy, zoomTo, fit, reveal, toWorld, IDENTITY, MIN_SCALE, MAX_SCALE } from './viewport';
 
 describe('zoomAt — cursor stays pinned', () => {
   it('keeps the world point under the cursor fixed when zooming', () => {
@@ -45,5 +45,18 @@ describe('fit', () => {
   });
   it('returns identity for degenerate sizes', () => {
     expect(fit(0, 0, 800, 600)).toEqual(IDENTITY);
+  });
+});
+
+describe('reveal', () => {
+  const box = { x: 1000, y: 100, w: 200, h: 30 };
+  it('leaves a box that is already in view and readable alone', () => {
+    const vp = { scale: 1, tx: -900, ty: 0 };
+    expect(reveal(vp, box, 800, 600, 0.6)).toBe(vp);
+  });
+  it('centres one that is not, zooming in to the minimum', () => {
+    const vp = reveal({ scale: 0.1, tx: 0, ty: 0 }, box, 800, 600, 0.6);
+    expect(vp.scale).toBe(0.6);
+    expect(toWorld(vp, 400, 300)).toEqual({ x: 1100, y: 115 });
   });
 });
