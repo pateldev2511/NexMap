@@ -5,8 +5,8 @@
  *
  * Drawn the way networks are read: for each connected component, the way in goes on top
  * (internet, else firewall, else router, else the best-connected device), each hop away
- * from it is one row down, and rows are ordered so links cross as little as possible. Disconnected components are shelf-packed into rows so the whole
- * scene stays compact. Output is deterministic for a given input order.
+ * from it is one row down, and rows are ordered so links cross as little as possible.
+ * Disconnected components are shelf-packed into rows so the whole scene stays compact. Output is deterministic for a given input order.
  */
 import type { DeviceType } from '@/model/types';
 
@@ -14,6 +14,8 @@ export interface LayoutNode {
   id: string;
   /** Decides what goes on top. Absent → by connections alone. */
   type?: DeviceType;
+  /** "fw-01" and "fw-02" are a pair, and belong on one row. */
+  name?: string;
   width: number;
   height: number;
 }
@@ -43,9 +45,10 @@ export function autoLayoutPositions(
   links: LayoutLink[],
   opts: LayoutOptions = {},
 ): Map<string, { x: number; y: number }> {
-  const hGap = opts.hGap ?? 48;
-  const vGap = opts.vGap ?? 72;
-  const compGap = opts.compGap ?? 80;
+  // Room for the names above devices and the labels on the cables between them.
+  const hGap = opts.hGap ?? 104;
+  const vGap = opts.vGap ?? 152;
+  const compGap = opts.compGap ?? 128;
   const rowWidth = opts.rowWidth ?? 1400;
   const grid = opts.grid ?? 16;
   const margin = opts.margin ?? 40;
@@ -91,13 +94,23 @@ export function autoLayoutPositions(
 
   /** What the component hangs from: every internet node, or one edge device and its twins. */
   function topRow(comp: string[]): string[] {
+    const typeOf = (id: string) => byId.get(id)!.type;
+    const internet = comp.some((id) => TOP_TYPES.slice(0, 2).flat().includes(typeOf(id)!));
+    // Routers that lead only to the firewalls stand outside them: the way out, undrawn.
+    const outside = comp.filter(
+      (id) =>
+        typeOf(id) === 'router' &&
+        [...adj.get(id)!].some((n) => typeOf(n) === 'firewall') &&
+        [...adj.get(id)!].every((n) => typeOf(n) === 'firewall' || typeOf(n) === 'router'),
+    );
+    if (!internet && outside.length > 0) return outside;
     for (const types of TOP_TYPES) {
       const found = comp.filter((id) => types.includes(byId.get(id)!.type!));
       if (found.length === 0) continue;
       if (types === TOP_TYPES[0]) return found;
       const top = busiest(found);
       const others = (id: string, twin: string) => [...adj.get(id)!].filter((n) => n !== twin).sort().join();
-      return found.filter((id) => id === top || others(id, top) === others(top, id));
+      return found.filter((id) => id === top || others(id, top) === others(top, id) || paired(byId.get(id)!, byId.get(top)!));
     }
     return [busiest(comp)];
   }
@@ -139,20 +152,18 @@ export function autoLayoutPositions(
     const rowH = layers.map((layer) =>
       Math.max(...layer.map((id) => byId.get(id)!.height)),
     );
-    const layerW = layers.map(
-      (layer) =>
-        layer.reduce((s, id) => s + byId.get(id)!.width, 0) +
-        Math.max(0, layer.length - 1) * hGap,
-    );
+    // Neighbours cabled to each other stand further apart, for the label in between.
+    const gapAfter = (layer: string[], i: number) =>
+      i === layer.length - 1 ? 0 : adj.get(layer[i]!)!.has(layer[i + 1]!) ? hGap * 2 : hGap;
+    const layerW = layers.map((layer) => layer.reduce((s, id, i) => s + byId.get(id)!.width + gapAfter(layer, i), 0));
     const compW = Math.max(...layerW);
 
     let y = 0;
     for (let d = 0; d < layers.length; d++) {
       let x = (compW - layerW[d]!) / 2;
-      for (const id of layers[d]!) {
-        const n = byId.get(id)!;
+      for (const [i, id] of layers[d]!.entries()) {
         local.set(id, { x, y });
-        x += n.width + hGap;
+        x += byId.get(id)!.width + gapAfter(layers[d]!, i);
       }
       y += rowH[d]! + vGap;
     }
@@ -191,6 +202,12 @@ export function autoLayoutPositions(
     });
   }
   return pos;
+}
+
+/** Named as one set: the same but for the number at the end. */
+function paired(a: LayoutNode, b: LayoutNode): boolean {
+  const stem = (s?: string) => /^(.*?)[\s_-]*\d+$/.exec(s?.trim().toLowerCase() ?? '')?.[1];
+  return !!stem(a.name) && stem(a.name) === stem(b.name);
 }
 
 /** What belongs at the top of a drawing, best first. */

@@ -39,6 +39,7 @@ import { nanoid } from 'nanoid';
 import { createDevice, createLink, createSubnet, createVlan, DEFAULT_DEVICE_SIZE } from '@/model/schema';
 import type { Device, DeviceType, Link, Rack, RackCable, Subnet, Vlan } from '@/model/types';
 import { isValidCidr } from './ipcidr';
+import { isParked } from '@/model/parked';
 import { autoLayoutPositions } from './layout';
 
 // ── Public types ────────────────────────────────────────────────────────────
@@ -735,7 +736,7 @@ function diffExtra<T extends { extra?: Record<string, unknown> }>(
 const hasKeys = (o: object) => Object.keys(o).length > 0;
 
 /** Racked gear is parked far off-canvas; it is not part of the diagram's footprint. */
-const isOnCanvas = (d: Device) => !(d.rackId != null && d.x <= -9000 && d.y <= -9000);
+const isOnCanvas = (d: Device) => !isParked(d);
 
 /**
  * Reconcile a parse result with the current model — the lossless "sync" behind Apply
@@ -891,7 +892,7 @@ export function planNexText(
 
   // ── New devices: laid out together, then set down beside the existing diagram ──
   const pos = autoLayoutPositions(
-    addDevices.map((d) => ({ id: d.id, type: d.type, width: d.width, height: d.height })),
+    addDevices.map((d) => ({ id: d.id, type: d.type, name: d.name, width: d.width, height: d.height })),
     addLinks.map((l) => ({ sourceId: l.sourceId, targetId: l.targetId })),
   );
   for (const d of addDevices) {

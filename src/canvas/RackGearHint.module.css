@@ -1,0 +1,84 @@
+.chip {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: calc(100% - 24px);
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 999px;
+  background: var(--chrome-bg);
+  box-shadow: var(--float);
+  color: var(--chrome-fg);
+  font: 500 12px var(--font-ui);
+  transform: translateX(-50%);
+}
+
+.chip svg {
+  flex: none;
+}
+
+.chip button {
+  flex: none;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: 600 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.chip .close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  color: var(--chrome-fg-muted);
+}
+
+.card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 5;
+  width: min(420px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 16px;
+  background: var(--chrome-bg);
+  box-shadow: var(--shadow-float);
+  color: var(--chrome-fg);
+  font-family: var(--font-ui);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.card h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  text-wrap: balance;
+}
+
+.card p {
+  margin: 0 0 18px;
+  color: var(--chrome-fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.primary {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+}

@@ -1,3 +1,4 @@
+import { isParked } from '@/model/parked';
 import { useMemo, useRef } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import type { Box } from '@/lib/spatial-index';
@@ -24,7 +25,7 @@ export function MiniMap({
 }) {
   const rev = useProjectStore((s) => s.rev); // re-render when the model changes
   // Stable array identity per model revision — MiniDots memoizes on it (M4f).
-  const devices = useMemo(() => useProjectStore.getState().devicesAll(), [rev]);
+  const devices = useMemo(() => useProjectStore.getState().devicesAll().filter((d) => !isParked(d)), [rev]);
   const svgRef = useRef<SVGSVGElement>(null);
 
   // Device-only bounds recompute per model change, NOT per pan frame. The
