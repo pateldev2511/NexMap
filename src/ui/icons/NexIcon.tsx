@@ -60,6 +60,7 @@ export type NexIconName =
   | 'effects-on'
   | 'effects-off'
   | 'trash'
+  | 'history'
   | 'search';
 
 interface NexIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
@@ -119,6 +120,14 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M9 7V5h6v2" />
       <path d="M7 7l1 13h8l1-13" />
       <path d="M10 11v5M14 11v5" />
+    </>
+  ),
+  // A clock wound back: earlier versions.
+  history: (
+    <>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.8" />
+      <path d="M4.5 4.5v4.3h4.3" />
+      <path d="M12 8v4.3l3 1.8" />
     </>
   ),
   plug: (

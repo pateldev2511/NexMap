@@ -590,7 +590,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       }
       if (e.key === 'v' || e.key === 'V') return store().setMode('select'), true;
       if (e.key === 'q' || e.key === 'Q') return store().setMode('lasso'), true;
-      if (e.key === 'h' || e.key === 'H') return store().setMode('pan'), true;
+      if ((e.key === 'h' || e.key === 'H') && !e.altKey) return store().setMode('pan'), true;
       if (e.key === 't' || e.key === 'T') return store().setMode('text'), true;
       if (e.key === 'r' || e.key === 'R') return store().setMode('shape'), true;
       if (e.key === 'c' || e.key === 'C' || e.key === 'l' || e.key === 'L')
