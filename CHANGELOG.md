@@ -11,6 +11,17 @@ entry experience with a dark-first design-system restyle — and the **living
 canvas**, where the diagram itself now reads as a live, breathing network from
 the cables down to the hardware, with a user control to dial the motion.
 
+### Security
+
+- A crafted project file could place a script in an exported SVG. Device types are now checked on
+  open and escaped in every export.
+- Cable, power-cord and power-strip CSVs no longer let a name run as a spreadsheet formula.
+- A damaged file that fails to open leaves the open project and its file untouched. Before, the
+  next Save could write the damaged content over it.
+- Opening another copy of a project with unsaved work from last time asks about that work first.
+- Files with absurd sizes or wrongly typed fields open with a repair notice instead of freezing.
+- Exported documentation pages forbid scripts and network access.
+
 ### Added
 
 - **Hands-on cabling.** Ports are magnetic: let go near one, or anywhere on a device,

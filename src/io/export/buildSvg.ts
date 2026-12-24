@@ -157,9 +157,16 @@ const ESC: Record<string, string> = {
   '"': '&quot;',
   "'": '&apos;',
 };
+/** Characters XML cannot carry even escaped, and unpaired surrogates (encodeURIComponent throws on those). */
+const NOT_XML =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
 export function escapeXml(s: string): string {
   // String(): a non-string that slipped past the types is still escaped, not thrown on.
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]!);
+  return String(s ?? '')
+    .replace(NOT_XML, '')
+    .replace(/[&<>"']/g, (c) => ESC[c]!);
 }
 
 /**
@@ -554,7 +561,8 @@ const NAME_STYLE =
 function spriteDefs(sprites: SpriteData | undefined): string {
   if (!sprites?.size) return '';
   const images = [...sprites].map(
-    ([type, uri]) => `<image id="dev-${type}" href="${escapeXml(uri)}" width="1" height="1"/>`,
+    // The type is text from the file: an unknown one is drawn as the generic device.
+    ([type, uri]) => `<image id="dev-${escapeXml(type)}" href="${escapeXml(uri)}" width="1" height="1"/>`,
   );
   return `<defs>${images.join('')}</defs>`;
 }
@@ -570,7 +578,7 @@ function deviceArt(
   const { x, y, w, h } = p.box;
   if (sprites?.has(d.type)) {
     return {
-      svg: `<use href="#dev-${d.type}" transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${p.size.toFixed(2)})"/>`,
+      svg: `<use href="#dev-${escapeXml(d.type)}" transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${p.size.toFixed(2)})"/>`,
       bottom: y + h,
       box: p.box,
     };
