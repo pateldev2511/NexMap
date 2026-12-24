@@ -72,6 +72,7 @@ function renderOptions(opts: ExportOptions): DiagramRenderOptions {
     health: opts.health,
     modern: opts.modern,
     sprites: opts.sprites,
+    colour: opts.colour,
   };
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { parseCsv } from '@/lib/csv';
 import {
@@ -22,18 +22,27 @@ import {
   stripExternalSvgReferences,
   type ImportResult,
 } from '@/io/import/graphImport';
+import type { ShowKind } from '@/io/import/showCommands';
+import type { FactKind } from '@/io/import/deviceFacts';
 import {
-  detectShowOutput,
-  looksLikeShowOutput,
-  parseShowOutput,
-  type ShowKind,
-} from '@/io/import/showCommands';
+  detectCommandOutput,
+  readCommandOutput,
+  type PastedOutput,
+} from '@/io/import/mergePlan';
+import type { VisioFile, VisioPlan } from '@/io/import/visioImport';
+import { WarningLine } from './WarningLine';
+import { MergeReview } from './MergeReview';
+import { useMergeReview } from './useMergeReview';
 import type { Subnet, Vlan } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { readFileAsDataUrl } from '@/io/readFileAsDataUrl';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
 
+// The Visio reader and its review load only when someone picks a drawing.
+const VisioReview = lazy(() => import('./VisioReview'));
+
+const VISIO_EXTS = new Set(['vsdx', 'vsdm', 'vstx', 'vsd']);
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
 const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 32_000_000;
@@ -47,9 +56,24 @@ const SHOW_KIND_LABELS: Record<ShowKind, string> = {
   'lldp-brief': 'LLDP neighbours',
   arp: 'ARP table',
 };
+const FACT_KIND_LABELS: Record<FactKind, string> = {
+  status: 'interface status',
+  vlans: 'VLANs',
+  'ip-brief': 'interface addresses',
+  mac: 'MAC address table',
+  inventory: 'inventory',
+  version: 'version',
+  config: 'configuration',
+};
+function foundIn(text: string): string[] {
+  const { show, facts } = detectCommandOutput(text);
+  return [...show.map((k) => SHOW_KIND_LABELS[k]), ...facts.map((k) => FACT_KIND_LABELS[k])];
+}
 const SHOW_NOT_RECOGNISED =
-  'NexMap looked for CDP or LLDP neighbour output (show cdp neighbors, show lldp neighbors, with or without "detail") and ARP tables (show ip arp, arp -a) and found none. Nothing was imported.';
+  'NexMap looked for CDP or LLDP neighbours, ARP tables, interface status, VLANs, addresses, MAC tables, inventory and configuration, and found none. Nothing was imported.';
 const SHOW_PASTE_TOO_BIG = `That is more than ${MAX_IMPORT_BYTES / 1024 / 1024} MB of text. Paste a smaller piece (one device at a time works well).`;
+
+const PASTED_NAME = 'Pasted command output';
 
 type Done = { count: number; warnings: string[]; skipped: number; noun: string };
 type SemanticResult = {
@@ -67,15 +91,6 @@ type MediaResult = {
   warnings: string[];
   error?: string;
 };
-
-function WarningLine({ text }: { text: string }) {
-  return (
-    <div className={styles.messageLine}>
-      <NexIcon name="warning" />
-      <span>{text}</span>
-    </div>
-  );
-}
 
 function svgSize(svg: string): { width: number; height: number } {
   const width = Number(/(?:^|[\s<])width=["']?(\d+(?:\.\d+)?)/i.exec(svg)?.[1]);
@@ -102,7 +117,14 @@ function svgSize(svg: string): { width: number; height: number } {
  * Apply is one atomic, undoable transaction via store.importObjects (DA-T2), so a
  * bad import never half-corrupts the project and Undo reverts it in one step.
  */
-export function ImportDialog({ onClose }: { onClose: () => void }) {
+export function ImportDialog({
+  onClose,
+  initialText,
+}: {
+  onClose: () => void;
+  /** Command output pasted on the canvas: opens straight on its review. */
+  initialText?: string;
+}) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const store = useProjectStore.getState;
   const [kind, setKind] = useState<ImportKind>('devices');
@@ -114,33 +136,35 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [graphResult, setGraphResult] = useState<{
     name: string;
     result: ImportResult;
-    /** True for pasted/loaded CLI output (shows the inferred-link and name notes). */
-    show?: boolean;
   } | null>(null);
+  // Command output, reviewed as a merge with the open design.
+  const [pasted, setPasted] = useState<{ name: string; data: PastedOutput } | null>(() =>
+    initialText ? { name: PASTED_NAME, data: readCommandOutput(initialText, store().defaultLayerId()) } : null,
+  );
+  const [visio, setVisio] = useState<{ name: string; file: VisioFile } | null>(null);
+  const [visioPlan, setVisioPlan] = useState<VisioPlan | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const review = useMergeReview(pasted?.data ?? null);
   const [semanticResult, setSemanticResult] = useState<SemanticResult | null>(null);
   const [mediaResult, setMediaResult] = useState<MediaResult | null>(null);
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteText, setPasteText] = useState('');
+  const [pasteOpen, setPasteOpen] = useState(!!initialText);
+  const [pasteText, setPasteText] = useState(initialText ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const fields = kind === 'devices' ? DEVICE_FIELDS : LINK_FIELDS;
   const parsed = useMemo(() => (text ? parseCsv(text) : null), [text]);
   const pasteTooBig = pasteText.length > MAX_IMPORT_BYTES;
   const pasteKinds = useMemo(
-    () => (pasteOpen && !pasteTooBig ? detectShowOutput(pasteText) : []),
+    () => (pasteOpen && !pasteTooBig ? foundIn(pasteText) : []),
     [pasteOpen, pasteTooBig, pasteText],
   );
 
   function previewPasted() {
     if (pasteTooBig || pasteKinds.length === 0) return;
     setDone(null);
-    setFileName('Pasted command output');
+    setFileName(PASTED_NAME);
     clearPending();
-    setGraphResult({
-      name: 'Pasted command output',
-      result: parseShowOutput(pasteText, store().defaultLayerId()),
-      show: true,
-    });
+    setPasted({ name: PASTED_NAME, data: readCommandOutput(pasteText, store().defaultLayerId()) });
   }
 
   function clearPending() {
@@ -148,6 +172,9 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     setGraphResult(null);
     setSemanticResult(null);
     setMediaResult(null);
+    setPasted(null);
+    setVisio(null);
+    setVisioPlan(null);
   }
 
   function emptyImport(name: string, warning: string) {
@@ -189,6 +216,17 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         file.name,
         `File is too large (${Math.round(file.size / 1024 / 1024)} MB). Import files must be 20 MB or smaller.`,
       );
+      return;
+    }
+
+    if (VISIO_EXTS.has(ext)) {
+      const { readVisio, VisioError } = await import('@/io/import/visioImport');
+      try {
+        setVisio({ name: file.name, file: readVisio(new Uint8Array(await file.arrayBuffer())) });
+      } catch (err) {
+        if (!(err instanceof VisioError)) throw err;
+        emptyImport(file.name, `${err.message} Nothing was imported.`);
+      }
       return;
     }
 
@@ -234,30 +272,17 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       return;
     }
 
-    // CLI output (show cdp/lldp neighbors, ARP tables). Only plain-text extensions are
-    // claimed outright; other unknown extensions are tried here, but CSV never is.
-    if (SHOW_TEXT_EXTS.has(ext)) {
-      if (!looksLikeShowOutput(raw)) {
+    // Command output. Only plain-text extensions are claimed outright; other unknown
+    // extensions are tried here, but CSV never is.
+    if (!['graphml', 'drawio', 'xml', 'json', 'csv', 'tsv'].includes(ext)) {
+      if (foundIn(raw).length > 0) {
+        setPasted({ name: file.name, data: readCommandOutput(raw, layer) });
+        return;
+      }
+      if (SHOW_TEXT_EXTS.has(ext)) {
         emptyImport(file.name, SHOW_NOT_RECOGNISED);
         return;
       }
-      setGraphResult({
-        name: file.name,
-        result: parseShowOutput(raw, layer),
-        show: true,
-      });
-      return;
-    }
-    if (
-      !['graphml', 'drawio', 'xml', 'json', 'csv', 'tsv'].includes(ext) &&
-      looksLikeShowOutput(raw)
-    ) {
-      setGraphResult({
-        name: file.name,
-        result: parseShowOutput(raw, layer),
-        show: true,
-      });
-      return;
     }
 
     if (ext === 'graphml') {
@@ -376,26 +401,45 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     clearPending();
   }
 
+  function commitMerge() {
+    const edits = review.edits();
+    store().applyMerge(edits);
+    store().revealObjects(edits.devices.map((d) => d.id));
+    setDone({ count: review.picked.length, warnings: [], skipped: 0, noun: 'change' });
+    clearPending();
+  }
+
+  function commitVisio(p: VisioPlan) {
+    store().applyMerge({
+      label: 'Import Visio drawing',
+      devices: p.devices,
+      links: p.links,
+      objects: p.objects,
+      vlans: [],
+      devicePatches: [],
+      linkPatches: [],
+      vlanPatches: [],
+    });
+    store().revealObjects([...p.devices, ...p.objects].map((o) => o.id));
+    setDone({ count: p.devices.length + p.links.length + p.objects.length, warnings: [], skipped: 0, noun: 'object' });
+    clearPending();
+  }
+
   function commit() {
+    if (visio) return visioPlan ? commitVisio(visioPlan) : undefined;
+    if (pasted) return commitMerge();
     if (graphResult) return commitResult(graphResult.result);
     if (semanticResult) return commitSemantic(semanticResult);
     if (mediaResult) return commitMedia(mediaResult);
     if (result) commitResult(result);
   }
 
-  const existingNames = useMemo(() => {
-    if (!graphResult?.show) return 0;
-    const have = new Set(store().devicesAll().map((d) => d.name.trim().toLowerCase()));
-    return graphResult.result.devices.filter((d) => have.has(d.name.trim().toLowerCase()))
-      .length;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphResult]);
-  const inferredLinks = graphResult?.show
-    ? graphResult.result.links.filter((l) => l.inferred).length
-    : 0;
-
-  const pending = !!(text || graphResult || semanticResult || mediaResult);
-  const canCommit = graphResult
+  const pending = !!(visio || pasted || text || graphResult || semanticResult || mediaResult);
+  const canCommit = visio
+    ? !!visioPlan && visioPlan.devices.length + visioPlan.objects.length > 0
+    : pasted
+    ? review.picked.length > 0
+    : graphResult
     ? graphResult.result.devices.length + graphResult.result.links.length > 0
     : semanticResult
       ? semanticResult.subnets.length + semanticResult.vlans.length > 0
@@ -415,15 +459,28 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
         <div className={styles.body}>
           {!pending && !done && (
-            <div className={styles.dropzone} onClick={() => inputRef.current?.click()}>
-              Choose a file: CSV (devices/links/IP/VLANs), GraphML, draw.io XML, Nmap XML,
-              topology/NetBox JSON, switch command output (.txt: CDP/LLDP neighbours, ARP
-              tables), or an image/SVG background underlay.
-              <br />
-              CSV headers are auto-detected; SVG underlays are sanitized on import.
-              <br />
-              Tip: you can also paste CSV or an image straight onto the canvas (Ctrl/Cmd+V).
-            </div>
+            <button
+              type="button"
+              className={`${styles.dropzone} ${dragging ? styles.dropping : ''}`}
+              onClick={() => inputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                const file = e.dataTransfer.files[0];
+                if (file) void pickFile(file);
+              }}
+            >
+              <strong>Choose a file, or drop one here</strong>
+              <span>Diagrams: Visio (.vsdx), draw.io, GraphML</span>
+              <span>Lists: CSV of devices, links, subnets or VLANs, NetBox or topology JSON</span>
+              <span>From your network: switch command output (.txt), Nmap XML</span>
+              <span>Background: PNG, JPG or SVG</span>
+            </button>
           )}
 
           {!pending && !done && (
@@ -447,7 +504,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                     value={pasteText}
                     spellCheck={false}
                     placeholder={
-                      'core-sw1#show cdp neighbors detail\nDevice ID: dist-sw2\nInterface: GigabitEthernet1/0/1, Port ID (outgoing port): GigabitEthernet0/1'
+                      'core-sw1#show interfaces status\nPort      Name          Status     Vlan  Duplex  Speed Type\nGi1/0/1   Reception     connected  10    a-full  a-1000 10/100/1000BaseTX'
                     }
                     onChange={(e) => setPasteText(e.target.value)}
                   />
@@ -455,8 +512,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                     {pasteTooBig
                       ? SHOW_PASTE_TOO_BIG
                       : pasteKinds.length > 0
-                        ? `Found: ${pasteKinds.map((k) => SHOW_KIND_LABELS[k]).join(', ')}`
-                        : 'Nothing recognised yet — paste the output of show cdp neighbors detail, show lldp neighbors detail, or arp -a'}
+                        ? `Found: ${pasteKinds.join(', ')}`
+                        : 'Nothing recognised yet. Paste what a command such as show interfaces status or show cdp neighbors detail printed.'}
                   </div>
                   <div className={styles.pasteActions}>
                     <button
@@ -471,14 +528,24 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                   <details className={styles.pasteHelp}>
                     <summary>What can I paste?</summary>
                     <ul>
-                      <li>Cisco IOS / IOS-XE / NX-OS: show cdp neighbors [detail], show lldp neighbors [detail], show ip arp</li>
-                      <li>Arista and Juniper: show lldp neighbors [detail]</li>
-                      <li>Linux: lldpctl, ip neigh, arp -a</li>
-                      <li>Windows and macOS: arp -a</li>
+                      <li>
+                        Neighbours and links: show cdp neighbors detail, show lldp neighbors detail
+                      </li>
+                      <li>
+                        Ports: show interfaces status, show vlan brief, show ip interface brief,
+                        show mac address-table
+                      </li>
+                      <li>Model and serial number: show inventory, show version</li>
+                      <li>
+                        Configuration: show running-config, or just the interface and vlan lines.
+                        Passwords and other settings are ignored.
+                      </li>
+                      <li>Addresses seen: show ip arp, or arp -a, ip neigh and lldpctl on a computer</li>
                     </ul>
                     <p>
-                      You can paste several commands, or several devices, at once. It is read
-                      on this computer only and never uploaded.
+                      Works with Cisco IOS, IOS-XE and NX-OS, and Arista. Paste several commands or
+                      devices at once, prompts included. It is read on this computer only and never
+                      uploaded.
                     </p>
                   </details>
                 </>
@@ -556,6 +623,16 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             </>
           )}
 
+          {visio && !done && (
+            <Suspense fallback={<div className={styles.summary}>Reading the drawing…</div>}>
+              <VisioReview key={visio.name} name={visio.name} file={visio.file} onPlan={setVisioPlan} />
+            </Suspense>
+          )}
+
+          {pasted && !done && (
+            <MergeReview name={pasted.name} pasted={pasted.data} review={review} />
+          )}
+
           {graphResult && !done && (
             <>
               <div className={styles.summary}>
@@ -566,19 +643,6 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                   `, ${graphResult.result.skipped} skipped`}
                 .
               </div>
-              {inferredLinks > 0 && (
-                <div className={styles.summary}>
-                  {inferredLinks} of the links {inferredLinks === 1 ? 'is' : 'are'} inferred
-                  from ARP: they show which addresses were seen, not how they are cabled.
-                </div>
-              )}
-              {existingNames > 0 && (
-                <div className={styles.summary}>
-                  <WarningLine
-                    text={`${existingNames} of these names already exist in your design — they'll be added as separate devices.`}
-                  />
-                </div>
-              )}
               {graphResult.result.warnings.length > 0 && (
                 <div className={styles.warnings}>
                   {graphResult.result.warnings.slice(0, 30).map((w, i) => (
@@ -695,7 +759,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           <input
             ref={inputRef}
             type="file"
-            accept=".csv,.graphml,.drawio,.xml,.json,.txt,.log,.cfg,.svg,.png,.jpg,.jpeg,.webp,.gif,text/csv,text/plain,application/xml,application/json,image/*"
+            accept=".vsdx,.vsdm,.vstx,.vsd,.csv,.graphml,.drawio,.xml,.json,.txt,.log,.cfg,.svg,.png,.jpg,.jpeg,.webp,.gif,text/csv,text/plain,application/xml,application/json,image/*"
             style={{ display: 'none' }}
             onChange={async (e) => {
               const file = e.target.files?.[0];
@@ -709,7 +773,12 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             </button>
           ) : (
             <>
-              {pending && (
+              {pasted?.name === PASTED_NAME && (
+                <button className={styles.btn} onClick={clearPending}>
+                  Edit the text
+                </button>
+              )}
+              {pending && pasted?.name !== PASTED_NAME && (
                 <button className={styles.btn} onClick={() => inputRef.current?.click()}>
                   Choose another file
                 </button>

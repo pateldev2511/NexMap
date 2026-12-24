@@ -121,13 +121,16 @@ and export an installation packet for whoever does the work.
 
 ### Bring your data in, take results out
 
-- **Import** spreadsheets (CSV), diagrams from draw.io and GraphML, network
+- **Import** spreadsheets (CSV), diagrams from Visio, draw.io and GraphML, network
   scans (Nmap) and NetBox exports. Or paste what your switches print for
-  `show cdp neighbors` or `show lldp neighbors` and NexMap draws the links.
+  `show cdp neighbors`, `show interfaces status` or `show inventory`, and NexMap
+  draws the links and fills in the devices you already have.
 - **Export** a picture (PNG, JPG, SVG), a PDF, an interactive web page, device
   and cable lists (CSV), or a complete ZIP handoff package.
 - **Document it in one click**: an as-built document with the diagram,
   inventory, IP plan, port maps and risks, as a printable page or Markdown.
+- **Starter device configs** from the design, for Cisco IOS, Arista, Junos,
+  Aruba AOS-CX, MikroTik and Linux netplan, with a TODO for anything missing.
 - **Compare two versions** of a design and get a change log.
 
 ### Test it before you build it

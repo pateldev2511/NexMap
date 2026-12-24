@@ -39,6 +39,27 @@ when it does. A file from a *newer* version is refused rather than damaged.
 A broken file is refused with an explanation, and your current project is
 left untouched.
 
+## Version history
+
+**More → Version history** (<kbd>Alt</kbd>+<kbd>H</kbd>, <kbd>Option</kbd>+<kbd>H</kbd>
+on a Mac) lists earlier versions of the open project, with a preview and what
+changed since the version before.
+
+- **Save version** keeps the design as it is now, under a name you choose.
+- NexMap also keeps **automatic versions**: when you open a project, about every
+  ten minutes while you edit, and just before an import, a NexText change, a
+  template, automatic fixes or a restore. Older ones thin out over time, up to
+  50 per project. Give one a name to keep it.
+- **Restore** brings a version back into the open project. The design you had is
+  kept in the history first, and Undo takes the restore back. Your `.nexmap`
+  file doesn't change until you save.
+- **Compare with current** lists the differences, and **Save a copy as file**
+  writes that version to a new `.nexmap` file.
+
+Versions live only in this browser on this device. They aren't in your
+`.nexmap` file, and clearing your browsing data removes them, so save a file for
+anything important.
+
 ## Comparing two versions
 
 Kept an older save, or got a copy back from a colleague? Open the **More** menu
@@ -81,4 +102,4 @@ second takes over with the latest version.
 ## Starting fresh
 
 **More → Settings → Clear all local data…** removes everything NexMap has
-stored in this browser: drafts and settings. Files you saved are not affected.
+stored in this browser: drafts, version history and settings. Files you saved are not affected.

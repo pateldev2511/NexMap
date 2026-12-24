@@ -5,6 +5,7 @@ import { UpdateToast } from './ui/UpdateToast';
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { installNetGuard } from './lib/netguard';
 import { installInputDebugLogger } from './input/debugLog';
+import { installSettings } from './lib/settings';
 import './styles/global.css';
 
 // Enforce the local-first promise in production: trap any accidental network egress
@@ -18,6 +19,9 @@ if (import.meta.env.PROD) {
 if (import.meta.env.DEV) {
   installInputDebugLogger();
 }
+
+// Theme, accent, text size and the rest, before anything is drawn.
+installSettings();
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element #root not found');

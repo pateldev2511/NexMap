@@ -131,11 +131,13 @@ reuse them in other projects.
 ## Path check: can A reach B?
 
 Open the **Path check** tab at the bottom, pick a **From** and a **To** device,
-and NexMap traces the way between them. Select two devices on the canvas first
+and NexMap traces the way between them. The target button beside each lets you
+click the device on the canvas instead. Select two devices on the canvas first
 and **Use selection** fills both in.
 
-You get a verdict, the route hop by hop (click a hop to jump to it, or **Show
-on canvas** to select the whole route), and a list of what was checked:
+You get a verdict, the route hop by hop (click a hop to jump to it, or **Select
+route** to select all of it), and a list of what was checked. While the tab is
+open, the route is also drawn on the canvas with its hops numbered in order:
 
 | Verdict | Means |
 | --- | --- |

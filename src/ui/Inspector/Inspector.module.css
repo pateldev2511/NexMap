@@ -73,6 +73,26 @@
   margin-top: 3px;
 }
 
+/* Settings → Density: compact. */
+:global(:root[data-density='compact']) .header {
+  padding: 7px 10px;
+}
+:global(:root[data-density='compact']) .group {
+  padding: 5px 10px 7px;
+}
+:global(:root[data-density='compact']) .groupTitle {
+  margin: 2px 0 5px;
+}
+:global(:root[data-density='compact']) .field {
+  margin-bottom: 5px;
+}
+:global(:root[data-density='compact']) .field label {
+  margin-bottom: 1px;
+}
+:global(:root[data-density='compact']) .field :is(input, select, textarea) {
+  padding: 3px 6px;
+}
+
 .readonly {
   color: var(--chrome-fg);
   padding: 4px 0;
@@ -117,6 +137,22 @@
 .suggestBtn:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.configBtn {
+  width: 100%;
+  border: 1px solid var(--chrome-border);
+  background: transparent;
+  color: var(--chrome-fg);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.configBtn:hover {
+  background: var(--canvas-bg);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* First-class interfaces (Stage 3). */

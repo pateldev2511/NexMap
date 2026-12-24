@@ -121,13 +121,66 @@ describe('ImportDialog: switch command output', () => {
     expect(screen.getByText(/2 of the links are inferred/)).toBeTruthy();
   });
 
-  it('warns when imported names already exist in the design', () => {
+  it('merges into a device you already have instead of adding a second one', () => {
     const id = s().addDeviceAt('switch', 0, 0);
-    s().updateDevice(id, {}, { name: 'DIST-SW2' });
+    s().updateDevice(id, {}, { name: 'DIST-SW2', model: 'Old model' });
     render(<ImportDialog onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Paste command output' }));
     fireEvent.change(screen.getByLabelText(/Command output/), { target: { value: CDP } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(screen.getByText(/1 of these names already exist in your design/)).toBeTruthy();
+    expect(screen.getByText('Same name')).toBeTruthy();
+    // The user's model is a conflict: shown, unticked, untouched unless chosen.
+    const model = screen.getByRole('checkbox', { name: 'Model' }) as HTMLInputElement;
+    expect(model.checked).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(s().devicesAll()).toHaveLength(3);
+    const merged = s().getDevice(id)!;
+    expect(merged).toMatchObject({ name: 'DIST-SW2', model: 'Old model', managementIp: '10.0.0.2' });
+    s().undo();
+    expect(s().devicesAll()).toHaveLength(1);
+    expect(s().getDevice(id)!.managementIp).toBeUndefined();
+  });
+
+  it('a ticked conflict replaces the value; an unticked group is left out', () => {
+    const id = s().addDeviceAt('switch', 0, 0);
+    s().updateDevice(id, {}, { name: 'dist-sw2', model: 'Old model' });
+    render(<ImportDialog initialText={CDP} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Model' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'All new' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(s().devicesAll()).toHaveLength(1);
+    expect(s().getDevice(id)!.model).toBe('WS-C3850-48P');
+    expect(s().getDevice(id)!.managementIp).toBeUndefined();
+  });
+
+  it('a nameless snippet goes to the selected device, or the one you pick', () => {
+    const a = s().addDeviceAt('switch', 0, 0);
+    const b = s().addDeviceAt('switch', 200, 0);
+    s().updateDevice(a, {}, { name: 'alpha' });
+    s().updateDevice(b, {}, { name: 'beta' });
+    s().select([a]);
+    render(
+      <ImportDialog
+        initialText={'interface Gi1/0/1\n description Printer\n switchport access vlan 7'}
+        onClose={() => {}}
+      />,
+    );
+    const target = screen.getByLabelText('Where This device goes') as HTMLSelectElement;
+    expect(target.value).toBe(a);
+    fireEvent.focus(target);
+    fireEvent.change(target, { target: { value: b } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(s().getDevice(a)!.interfaces).toEqual([]);
+    expect(s().getDevice(b)!.interfaces).toMatchObject([{ name: 'Gi1/0/1', vlan: 7, notes: 'Printer' }]);
+  });
+
+  it('a thousand ARP hosts do not become a thousand rows at once', () => {
+    const rows = Array.from({ length: 900 }, (_, i) =>
+      `Internet  10.0.${i >> 8}.${(i % 250) + 1}   5   aabb.cc${(i >> 8).toString(16).padStart(2, '0')}.${i.toString(16).padStart(4, '0')}  ARPA   Vlan10`,
+    );
+    render(<ImportDialog initialText={['core#show ip arp', ...rows].join('\n')} onClose={() => {}} />);
+    expect(screen.getAllByRole('checkbox').length).toBeLessThan(120);
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(s().devicesAll().length).toBeGreaterThan(500);
   });
 });

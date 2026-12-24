@@ -70,12 +70,26 @@ function safeName(s: string): string {
  * differs from the design open now. Read-only — the other file is parsed in memory by
  * loadDocument (the same validator that opens files) and never touches the open design.
  */
-export function CompareDialog({ onClose }: { onClose: () => void }) {
+export function CompareDialog({
+  onClose,
+  version,
+  onJump,
+}: {
+  onClose: () => void;
+  /** Compare with this stored version instead of asking for a file. */
+  version?: { doc: NexMapDocument; label: string };
+  /** After jumping to a change on the canvas (default: onClose). */
+  onJump?: () => void;
+}) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const rev = useProjectStore((s) => s.rev);
   const projectName = useProjectStore((s) => s.projectName);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [other, setOther] = useState<Other | null>(null);
+  const [other, setOther] = useState<Other | null>(() =>
+    version
+      ? { doc: version.doc, fileName: version.label, projectName: version.doc.project.name }
+      : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -133,6 +147,7 @@ export function CompareDialog({ onClose }: { onClose: () => void }) {
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setDragging(false);
+    if (version) return;
     const f = e.dataTransfer.files[0];
     if (f) void pick(f);
   }
@@ -142,7 +157,7 @@ export function CompareDialog({ onClose }: { onClose: () => void }) {
     st.select(entry.objectIds);
     const first = entry.objectIds[0];
     if (first) st.focusObject(first);
-    onClose();
+    (onJump ?? onClose)();
   }
 
   const names = other ? { before: other.fileName, after: currentName } : null;
@@ -206,8 +221,9 @@ export function CompareDialog({ onClose }: { onClose: () => void }) {
 
         <div className={styles.body}>
           <p className={styles.helper}>
-            Read-only: nothing in the open design changes, nothing is uploaded, and the other
-            file is only read on this computer.
+            {version
+              ? 'Read-only: nothing in the open design changes.'
+              : 'Read-only: nothing in the open design changes, nothing is uploaded, and the other file is only read on this computer.'}
           </p>
           <input
             ref={inputRef}
@@ -344,13 +360,15 @@ export function CompareDialog({ onClose }: { onClose: () => void }) {
               <button type="button" className={styles.btn} onClick={saveCsv}>
                 Save as CSV
               </button>
-              <button type="button" className={styles.btn} onClick={chooseAnother}>
-                Choose another file
-              </button>
+              {!version && (
+                <button type="button" className={styles.btn} onClick={chooseAnother}>
+                  Choose another file
+                </button>
+              )}
             </>
           )}
           <button type="button" className={styles.btn} onClick={onClose}>
-            Close
+            {version ? 'Back to history' : 'Close'}
           </button>
         </div>
       </div>

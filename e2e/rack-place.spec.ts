@@ -52,7 +52,7 @@ test('row view: click the gear, then a rack; Escape cancels', async ({ page }) =
   await expect(page.getByRole('img', { name: 'All racks' })).toBeVisible();
 });
 
-test('network links are only coloured by risk while the Health tab is open', async ({ browser }) => {
+test('network links are only colored by risk while the Health tab is open', async ({ browser }) => {
   const page = await (await browser.newContext()).newPage(); // no rack draft to recover
   await page.goto('/');
   await page.getByRole('button', { name: /Network Designer/ }).first().click();

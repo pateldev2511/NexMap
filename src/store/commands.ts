@@ -16,6 +16,7 @@ import type {
   Layer,
   Link,
   Location,
+  NexMapDocument,
   Rack,
   RackCable,
   Subnet,
@@ -74,6 +75,41 @@ export class SetRulesCommand implements Command {
   }
   undo() {
     this.write(this.before);
+  }
+}
+
+/** What a document holds beside the diagram model: untouched file fields and the rules. */
+export interface DocumentRest {
+  base: NexMapDocument;
+  rules: RulesState;
+}
+
+/**
+ * Swap in a whole other version of the open project (version history → Restore),
+ * undoable like any edit. Both sides are captured as they are swapped out, so edits
+ * made before and after it on the undo stack still land on the state they expect.
+ */
+export class ReplaceDocumentCommand implements Command {
+  private out: { model: ModelState; rest: DocumentRest };
+  constructor(
+    readonly label: string,
+    next: ModelState,
+    nextRest: DocumentRest,
+    private readonly rest: { read(): DocumentRest; write(r: DocumentRest): void },
+  ) {
+    this.out = { model: next, rest: nextRest };
+  }
+  apply(s: ModelState) {
+    this.swap(s);
+  }
+  undo(s: ModelState) {
+    this.swap(s);
+  }
+  private swap(s: ModelState) {
+    const incoming = this.out;
+    this.out = { model: { ...s }, rest: this.rest.read() };
+    Object.assign(s, incoming.model);
+    this.rest.write(incoming.rest);
   }
 }
 

@@ -728,7 +728,7 @@
   border: 1px solid var(--chrome-border);
   border-radius: 14px;
   background:
-    radial-gradient(circle, var(--canvas-grid) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    radial-gradient(circle, var(--grid-ink) 1px, transparent 1.2px) 0 0 / 22px 22px,
     var(--chrome-bg);
 }
 .zoomControls {
@@ -780,7 +780,9 @@
 
 /* ── Ops cockpit redesign ─────────────────────────────────────────────────── */
 .root {
-  grid-template-columns: var(--lib-w, 250px) minmax(0, 1fr) var(--side-w, 312px);
+  grid-template-columns:
+    calc(var(--lib-w, 250px) * var(--ui-zoom, 1)) minmax(0, 1fr)
+    calc(var(--side-w, 312px) * var(--ui-zoom, 1));
   grid-template-rows: minmax(52px, auto) minmax(0, 1fr);
   background:
     var(--canvas-bg);
@@ -1115,7 +1117,7 @@
   border: 1px solid var(--chrome-border);
   border-radius: 14px;
   background:
-    radial-gradient(circle, var(--canvas-grid) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    radial-gradient(circle, var(--grid-ink) 1px, transparent 1.2px) 0 0 / 22px 22px,
     var(--chrome-bg);
 }
 
@@ -1493,6 +1495,42 @@
   overflow: hidden;
   animation: none !important;
 }
+/* Settings → Background grid: lines. (None makes --grid-ink transparent.) */
+:global(:root[data-grid='lines']) :is(.rackEditCanvas, .panCanvas) {
+  background:
+    linear-gradient(var(--grid-ink) 1px, transparent 1px) 0 0 / 22px 22px,
+    linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--chrome-bg);
+}
+
+/* Settings → Interface text size and Density. */
+:global(:root:not([data-text-size='normal'])) :is(.toolbar, .lib, .side, .paneTabs) {
+  zoom: var(--ui-zoom, 1);
+}
+:global(:root[data-density='compact']) .lib {
+  padding: 8px;
+}
+:global(:root[data-density='compact']) .chip {
+  padding: 4px 8px;
+  margin-bottom: 3px;
+}
+:global(:root[data-density='compact']) .sec {
+  padding: 8px 12px;
+}
+:global(:root[data-density='compact']) .sec h3 {
+  margin-bottom: 5px;
+}
+:global(:root[data-density='compact']) .kv {
+  padding: 1px 0;
+}
+:global(:root[data-density='compact']) .cable {
+  padding: 3px 6px;
+}
+:global(:root[data-density='compact']) .toolbar :is(.btn, select) {
+  min-height: 27px;
+  padding-block: 3px;
+}
+
 .btn.panelOn {
   color: var(--accent);
 }

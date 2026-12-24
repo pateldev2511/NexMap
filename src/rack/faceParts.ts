@@ -14,15 +14,16 @@ import { escapeXml } from '@/io/export/buildSvg';
 import { clampLabel, labelMaxChars } from './faceZones';
 import type { Rect } from './rackLayout';
 
-const n = (v: number) => v.toFixed(1);
-const stamp = (id: string, x: number, y: number, w: number, h: number) =>
-  `<use href="#${id}" transform="translate(${n(x)} ${n(y)}) scale(${w.toFixed(2)} ${h.toFixed(2)})"/>`;
+export const n = (v: number) => v.toFixed(1);
+/** Place a unit-square shape on a rect. `extra` can carry a fill the shape inherits. */
+export const stamp = (id: string, x: number, y: number, w: number, h: number, extra = '') =>
+  `<use href="#${id}"${extra} transform="translate(${n(x)} ${n(y)}) scale(${w.toFixed(2)} ${h.toFixed(2)})"/>`;
 /** Rects inside a unit shape: [x, y, w, h, fill, opacity?]. */
-const cells = (list: ReadonlyArray<readonly [number, number, number, number, string, number?]>) =>
+export const cells = (list: ReadonlyArray<readonly [number, number, number, number, string, number?]>) =>
   list
     .map(([x, y, w, h, f, o]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"${o ? ` fill-opacity="${o}"` : ''}/>`)
     .join('');
-const range = (k: number) => Array.from({ length: k }, (_, i) => i);
+export const range = (k: number) => Array.from({ length: k }, (_, i) => i);
 
 /** Perforated steel. Also needed by the 3D face textures, which bring their own other defs. */
 export const PERFORATION_DEF =

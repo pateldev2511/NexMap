@@ -62,7 +62,7 @@ flowchart LR
   Store --> Model["Typed model\n.nexmap document"]
   Model --> Validate["Validation engine"]
   Model --> Render["SVG renderer\nflat · isometric · blueprint"]
-  Import["Import parsers\nCSV / GraphML / draw.io / JSON / Nmap / media"] --> Store
+  Import["Import parsers\nCSV / Visio / GraphML / draw.io / CLI output / JSON / Nmap / media"] --> Store
   Model --> Export["Export pipeline\nPNG / JPG / SVG / HTML / PDF / CSV / ZIP"]
   Store --> Persistence["Local persistence\nIndexedDB / File System Access / Web Locks"]
   Persistence --> Files["Local .nexmap files"]
@@ -79,7 +79,9 @@ flowchart LR
   out. The editor and every exported report share it.
 - **Persistence** (`src/persistence/`): IndexedDB drafts (debounced, flushed
   when the tab hides), File System Access save/open with a download fallback,
-  and Web Locks so a second tab is view-only.
+  and Web Locks so a second tab is view-only. Version history (`snapshots.ts`)
+  has its own database, `nexmap-history`, so it can't hold up autosave; if the
+  browser runs out of space, old automatic versions go before autosave fails.
 - **Offline:** `public/sw.js` precaches every file of the build (the list is
   injected at build time by `swPrecachePlugin` in `vite.config.ts`). Pages load
   network-first, hashed assets cache-first.

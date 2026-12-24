@@ -16,6 +16,7 @@ import {
   type OpenedFile,
 } from './fsaccess';
 import { acquireWriter } from './locks';
+import { freeAutomaticSnapshots } from './snapshots';
 import {
   absorbStashedDraft,
   deleteDraft,
@@ -188,7 +189,13 @@ export function usePersistence(): Persistence {
   /** Write a draft to IndexedDB, tracking it as unconfirmed until it lands. */
   const writeDraft = useCallback(async (draft: DraftRecord) => {
     unconfirmedRef.current = draft;
-    const result = await putDraft(draft);
+    let result = await putDraft(draft);
+    // Full: autosave matters more than version history, so make room and try once more
+    // (unless a newer draft is already on its way).
+    if (!result.ok && result.reason === 'quota') {
+      const freed = await freeAutomaticSnapshots();
+      if (freed > 0 && unconfirmedRef.current === draft) result = await putDraft(draft);
+    }
     if (result.ok && unconfirmedRef.current === draft) unconfirmedRef.current = null;
     if (pendingRef.current) return; // a newer edit is queued — still "Saving…"
     if (result.ok) {

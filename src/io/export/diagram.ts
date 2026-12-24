@@ -7,6 +7,7 @@
 import type { StrokeHealth } from '@/canvas/connector';
 import type { SpriteData } from '@/canvas/sprites';
 import type { CanvasObject, Device, Link } from '@/model/types';
+import type { ColourView } from '@/model/colourBy';
 import { buildSvg } from './buildSvg';
 
 export interface DiagramScene {
@@ -28,6 +29,8 @@ export interface DiagramRenderOptions {
   modern?: boolean;
   /** Device artwork as data URIs (`loadSpriteData`); lettered tiles without it. */
   sprites?: SpriteData;
+  /** "Color by" view to draw, with its legend. */
+  colour?: ColourView | null;
 }
 
 /** Today as YYYY-MM-DD in the user's own time zone — the blueprint title block's date. */
@@ -49,6 +52,7 @@ export function buildDiagramSvg(
     health: opts.health,
     modern: opts.modern,
     sprites: opts.sprites,
+    colour: opts.colour,
     title: scene.projectName,
     date,
   });

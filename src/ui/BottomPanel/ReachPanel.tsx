@@ -9,13 +9,15 @@ import {
   type ReachLevel,
   type ReachVerdict,
 } from '@/sim/reachability';
+import { usePathStore, type PathEnd } from '@/canvas/path/pathStore';
+import { NexIcon } from '@/ui/icons/NexIcon';
 import { ComboBox } from '../Inspector/ComboBox';
 import styles from './ReachPanel.module.css';
 
 /**
  * Path check tab: "can A reach B?". All the answering is done by traceReachability;
- * this component only picks the two ends, shows the result, and selects things on the
- * canvas. Pickers reuse the Inspector ComboBox over unique option labels
+ * this component only picks the two ends (from a list, or by clicking devices on the
+ * canvas), shows the result, and hands the route to the canvas to draw. Pickers reuse the Inspector ComboBox over unique option labels
  * ("Name · IP · type"); duplicates get a " (#2)" suffix so every label maps to one id.
  */
 
@@ -109,9 +111,12 @@ interface PickerProps {
   options: readonly Option[];
   selectedId: string | null;
   onPick: (id: string) => void;
+  /** Waiting for a click on the canvas to choose this end. */
+  picking: boolean;
+  onPickOnCanvas: () => void;
 }
 
-function DevicePicker({ label, value, options, selectedId, onPick }: PickerProps) {
+function DevicePicker({ label, value, options, selectedId, onPick, picking, onPickOnCanvas }: PickerProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const draftRef = useRef<string | null>(null);
   const current = options.find((o) => o.id === value);
@@ -156,6 +161,16 @@ function DevicePicker({ label, value, options, selectedId, onPick }: PickerProps
           onCommit={onCommit}
         />
       </div>
+      <button
+        type="button"
+        className={`${styles.pickBtn} ${picking ? styles.picking : ''}`}
+        onClick={onPickOnCanvas}
+        aria-pressed={picking}
+        aria-label={`Pick ${label} on the canvas`}
+        title={picking ? 'Click a device on the canvas, or press again to cancel' : `Pick ${label} on the canvas`}
+      >
+        <NexIcon name="target" />
+      </button>
       {selectedId && selectedId !== value && (
         <button
           type="button"
@@ -223,6 +238,37 @@ export function ReachPanel() {
     [fromId, toId, model],
   );
 
+  // The canvas draws the answer while this tab is open.
+  const setRoute = usePathStore((s) => s.setRoute);
+  useEffect(() => {
+    setRoute(
+      result && result.hops.length > 1
+        ? { verdict: result.verdict, deviceIds: result.hops.map((h) => h.deviceId), linkIds: result.linkIds }
+        : null,
+    );
+  }, [result, setRoute]);
+  useEffect(
+    () => () => {
+      usePathStore.getState().setRoute(null);
+      usePathStore.getState().stopPick();
+    },
+    [],
+  );
+
+  const picking = usePathStore((s) => s.picking);
+  // Picking one end moves on to the other when that one is still open.
+  const chosen = useRef({ from: '', to: '' });
+  chosen.current = { from: fromId, to: toId };
+  const pickOnCanvas = (end: PathEnd) => {
+    const { picking: now, startPick, stopPick } = usePathStore.getState();
+    if (now === end) return stopPick();
+    startPick(end, (at, id) => {
+      (at === 'from' ? setFromId : setToId)(id);
+      chosen.current = { ...chosen.current, [at]: id };
+      return at === 'from' && !chosen.current.to ? 'to' : at === 'to' && !chosen.current.from ? 'from' : null;
+    });
+  };
+
   const example = useMemo(
     () => examplePair(options, model.byId, model.links),
     [options, model.byId, model.links],
@@ -247,7 +293,7 @@ export function ReachPanel() {
   return (
     <div className={styles.reach} data-testid="reach-panel">
       <section className={styles.question} aria-label="Path question">
-        <DevicePicker label="From" value={fromId} options={options} selectedId={lone} onPick={setFromId} />
+        <DevicePicker label="From" value={fromId} options={options} selectedId={lone} onPick={setFromId} picking={picking === 'from'} onPickOnCanvas={() => pickOnCanvas('from')} />
         <div className={styles.actions}>
           <button
             type="button"
@@ -274,7 +320,7 @@ export function ReachPanel() {
             </button>
           )}
         </div>
-        <DevicePicker label="To" value={toId} options={options} selectedId={lone} onPick={setToId} />
+        <DevicePicker label="To" value={toId} options={options} selectedId={lone} onPick={setToId} picking={picking === 'to'} onPickOnCanvas={() => pickOnCanvas('to')} />
       </section>
 
       <section className={styles.answer} aria-label="Path answer">
@@ -284,18 +330,23 @@ export function ReachPanel() {
               Pick two devices to see whether traffic could get from one to the other, which way
               it would go, and what might stop it.
             </p>
-            {example && (
-              <button
-                type="button"
-                className={styles.smallBtn}
-                onClick={() => {
-                  setFromId(example[0]);
-                  setToId(example[1]);
-                }}
-              >
-                Try an example
+            <div className={styles.emptyActions}>
+              <button type="button" className={styles.smallBtn} onClick={() => pickOnCanvas(fromId ? 'to' : 'from')}>
+                Pick on the canvas
               </button>
-            )}
+              {example && (
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  onClick={() => {
+                    setFromId(example[0]);
+                    setToId(example[1]);
+                  }}
+                >
+                  Try an example
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <>
@@ -345,7 +396,7 @@ export function ReachPanel() {
                   })}
                 </ol>
                 <button type="button" className={styles.smallBtn} onClick={showOnCanvas}>
-                  Show on canvas
+                  Select route
                 </button>
               </div>
             )}

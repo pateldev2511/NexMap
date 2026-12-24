@@ -143,3 +143,30 @@ describe('prefs.wheelAction', () => {
     expect(getWheelAction()).toBe('pan');
   });
 });
+
+describe('zoom settings', () => {
+  const at = (over: Partial<WheelLike>) =>
+    normalizeWheel({ deltaX: 0, deltaY: -100, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: false, ...over });
+  const factor = (n: ReturnType<typeof at>, speed: number, invert = false) => {
+    const i = resolveWheel(n, 'zoom', { speed, invert });
+    return i.kind === 'zoom' ? i.factor : NaN;
+  };
+
+  it('speed scales the zoom of a scroll, a pinch and a Ctrl+scroll notch', () => {
+    for (const n of [at({}), at({ ctrlKey: true, deltaY: -5 }), at({ ctrlKey: true })]) {
+      expect(factor(n, 2)).toBeCloseTo(factor(n, 1) ** 2, 6);
+      expect(factor(n, 0.5)).toBeCloseTo(factor(n, 1) ** 0.5, 6);
+    }
+  });
+
+  it('invert flips scrolling and Ctrl+scroll, never a pinch', () => {
+    expect(factor(at({}), 1, true)).toBeLessThan(1);
+    expect(factor(at({ ctrlKey: true }), 1, true)).toBeLessThan(1);
+    expect(factor(at({ ctrlKey: true, deltaY: -3, deltaMode: 1 }), 1, true)).toBeLessThan(1);
+    expect(factor(at({ ctrlKey: true, deltaY: -6.5 }), 1, true)).toBeGreaterThan(1);
+  });
+
+  it('leaves panning alone', () => {
+    expect(resolveWheel(at({}), 'pan', { speed: 2, invert: true })).toEqual({ kind: 'pan', dx: 0, dy: -100 });
+  });
+});

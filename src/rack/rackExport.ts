@@ -2,7 +2,7 @@
  * What each Export handoff artifact covers, so its contents, its counts in the drawer and
  * its filename all agree. Pure; the drawer only downloads what these build.
  *
- * A rack scope is one installation: that rack's gear, power and labels, and every cable
+ * A rack scope is one installation: that rack's gear and power, and every cable
  * with an end in it — its local runs plus its cross-rack runs, listed from its side with
  * the far rack named. Runs wholly inside another rack stay out. The fleet scope is its own,
  * explicitly named export ("all-racks"); the fleet BOM is every device in the project
@@ -101,7 +101,7 @@ export function handoffScope(
   };
 }
 
-export type HandoffArtifact = 'elevation' | 'install-packet' | 'cables' | 'power-cords' | 'power-strips' | 'labels' | 'bom';
+export type HandoffArtifact = 'elevation' | 'install-packet' | 'cables' | 'power-cords' | 'power-strips' | 'bom';
 
 /** The download name for one artifact, from the scope it actually covers. */
 export function handoffFileName(h: HandoffScope, artifact: HandoffArtifact, ext: string): string {

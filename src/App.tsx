@@ -29,16 +29,10 @@ import type { CustomRuleSpec } from '@/model/types';
 import { keyboardRouter } from './input/router';
 import { useQuietChrome } from './ui/useQuietChrome';
 import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
-import { applyFx, setFx, useFx } from './fx/fx';
+import { setFx, useFx } from './fx/fx';
 import { preloadSprites } from './canvas/sprites';
-import {
-  applyReduceMotion,
-  getReduceMotion,
-  applyMotionLevel,
-  getMotionLevel,
-  readPref,
-  writePref,
-} from './lib/prefs';
+import { readPref, writePref } from './lib/prefs';
+import { toggleTheme, useResolvedTheme } from './lib/settings';
 import { installTooltips } from './ui/tooltip';
 import {
   ReadOnlyBanner,
@@ -53,10 +47,12 @@ import {
   type ConfirmReplace,
   type PickedFile,
 } from './persistence/usePersistence';
+import { startAutoSnapshots } from './persistence/autoSnapshot';
 import { canOpenPicker } from './persistence/fsaccess';
 import { severityRank } from './model/validate';
 import { defaultDeviceName } from './model/schema';
 import { QUICK_CREATE_TYPES } from './canvas/QuickCreateMenu';
+import { colourCommands } from './canvas/colour/colourCommands';
 import { TEMPLATES, buildTemplate } from './model/templates';
 import shell from './ui/shell/AppShell.module.css';
 
@@ -102,8 +98,15 @@ const OutlineDialog = lazy(() =>
 const SubnetCalcDialog = lazy(() =>
   import('./ui/dialogs/SubnetCalcDialog').then((m) => ({ default: m.SubnetCalcDialog })),
 );
+const HistoryDialog = lazy(() =>
+  import('./ui/dialogs/HistoryDialog').then((m) => ({ default: m.HistoryDialog })),
+);
 const CompareDialog = lazy(() =>
   import('./ui/dialogs/CompareDialog').then((m) => ({ default: m.CompareDialog })),
+);
+const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
+const DeviceConfigsDialog = lazy(() =>
+  import('./ui/dialogs/DeviceConfigsDialog').then((m) => ({ default: m.DeviceConfigsDialog })),
 );
 
 /** Warm both designers' chunks in idle time, once per page. */
@@ -149,19 +152,6 @@ function DesignerLoading() {
   );
 }
 
-type Theme = 'light' | 'dark';
-
-function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() =>
-    readPref('nexmap.theme') === 'dark' ? 'dark' : 'light',
-  );
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    writePref('nexmap.theme', theme);
-  }, [theme]);
-  return [theme, () => setTheme((t) => (t === 'light' ? 'dark' : 'light'))];
-}
-
 function ValidationSummary() {
   const issues = useProjectStore((s) => s.issues);
   if (issues.length === 0) return <span>No issues</span>;
@@ -202,11 +192,11 @@ function EditableTitle() {
 }
 
 export function App() {
-  const [theme, toggleTheme] = useTheme();
+  const theme = useResolvedTheme();
   const effects = useFx();
   const [view, setView] = useState<'editor' | 'perf'>('editor');
   const [firstRunDone, setFirstRunDone] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<{ text?: string } | null>(null);
   const [nexText, setNexText] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -227,6 +217,9 @@ export function App() {
   const [showOutline, setShowOutline] = useState(false);
   const [subnetCalc, setSubnetCalc] = useState<{ cidr?: string } | null>(null);
   const [showCompare, setShowCompare] = useState(false);
+  const [labels, setLabels] = useState<{ rackId?: string } | null>(null);
+  const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
   // since App owns the dialogs but doesn't pass props that deep.
   useEffect(
@@ -234,6 +227,10 @@ export function App() {
       onDialogRequest((r) => {
         if (r.dialog === 'subnet-calc') setSubnetCalc({ cidr: r.cidr });
         else if (r.dialog === 'compare') setShowCompare(true);
+        else if (r.dialog === 'labels') setLabels({ rackId: r.rackId });
+        else if (r.dialog === 'configs') setConfigs({ deviceId: r.deviceId });
+        else if (r.dialog === 'history') setShowHistory(true);
+        else if (r.dialog === 'import') setImporting({ text: r.text });
       }),
     [],
   );
@@ -249,16 +246,15 @@ export function App() {
   const persistence = usePersistence();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Version history: automatic versions, in this browser only.
+  useEffect(() => startAutoSnapshots(), []);
+
   // Paste-to-canvas: clipboard image → underlay, clipboard CSV → model objects.
   usePasteToCanvas();
 
-  // Apply the saved motion preferences on launch.
   useEffect(() => {
-    applyReduceMotion(getReduceMotion());
-    applyFx();
     const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
     idle(() => preloadSprites());
-    applyMotionLevel(getMotionLevel());
   }, []);
 
   // Hover/focus tooltips: one body-level singleton that auto-covers every control
@@ -430,6 +426,7 @@ export function App() {
     if (!readOnly) return;
     return keyboardRouter.registerOverlay((e) => {
       if (e.key === 'Escape' || e.key === '?') return false;
+      if (e.altKey && e.code === 'KeyH') return false;
       if (e.metaKey || e.ctrlKey) {
         const k = e.key.toLowerCase();
         if (k === 's' || k === 'e' || k === 'k') return false;
@@ -480,9 +477,9 @@ export function App() {
           </button>
           <button
             className={shell.topbarBtn}
-            onClick={() => setImporting(true)}
+            onClick={() => setImporting({})}
             disabled={readOnly}
-            title="Import CSV"
+            title="Import a file or command output"
           >
             <NexIcon name="import" />
             <span>Import</span>
@@ -581,6 +578,14 @@ export function App() {
                 </button>
               </>
             )}
+            <button className={shell.menuItem} onClick={() => { setConfigs({}); close(); }}>
+              <NexIcon name="inspector" />
+              <span>Device configs</span>
+            </button>
+            <button className={shell.menuItem} onClick={() => { setShowHistory(true); close(); }}>
+              <NexIcon name="history" />
+              <span>Version history</span>
+            </button>
             <button className={shell.menuItem} onClick={() => { switchDesigner(); close(); }}>
               <NexIcon name="rack" />
               <span>{mode === 'rack' ? 'Open in Network designer' : 'Open in Rack designer'}</span>
@@ -626,11 +631,11 @@ export function App() {
       // browser's own ⌘O / ⌘K don't fire either. Save still works.
       if (presentingRef.current) {
         const k = e.key.toLowerCase();
-        if ((e.metaKey || e.ctrlKey) && ['z', 'o', 'e', 'k'].includes(k)) {
+        if ((e.metaKey || e.ctrlKey) && ['z', 'o', 'e', 'k', ','].includes(k)) {
           e.preventDefault();
           return true;
         }
-        if (e.key === '?' || (e.altKey && e.code === 'KeyN')) return true;
+        if (e.key === '?' || (e.altKey && ['KeyN', 'KeyH'].includes(e.code))) return true;
       }
       // New project: Alt/Option+N (#56). ⌘N/Ctrl+N is the browser's New Window and
       // can't be intercepted, so it isn't offered. Matched by code: Option+N on
@@ -638,6 +643,12 @@ export function App() {
       if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyN') {
         e.preventDefault();
         void handleNewRef.current();
+        return true;
+      }
+      // Version history, by code for the same reason. Not on the launch screen.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyH' && mode) {
+        e.preventDefault();
+        setShowHistory(true);
         return true;
       }
       if (e.metaKey || e.ctrlKey) {
@@ -661,6 +672,11 @@ export function App() {
         if (k === 'e') {
           e.preventDefault();
           setExporting(true);
+          return true;
+        }
+        if (k === ',') {
+          e.preventDefault();
+          setShowSettings(true);
           return true;
         }
         if (k === 'k') {
@@ -779,6 +795,11 @@ export function App() {
             <ErrorToast message={persistence.error} />
           </div>
         )}
+        {showSettings && (
+          <Suspense fallback={null}>
+            <SettingsDialog onClose={() => setShowSettings(false)} />
+          </Suspense>
+        )}
         {unsavedDialog}
       </>
     );
@@ -852,7 +873,9 @@ export function App() {
           )}
           <Suspense fallback={null}>
             {nexText && <NexTextDialog onClose={() => setNexText(false)} />}
-            {importing && <ImportDialog onClose={() => setImporting(false)} />}
+            {importing && (
+              <ImportDialog initialText={importing.text} onClose={() => setImporting(null)} />
+            )}
             {exporting && <ExportDialog onClose={() => setExporting(false)} />}
             {showHelp && <ShortcutsDialog onClose={() => setShowHelp(false)} />}
             {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
@@ -861,12 +884,17 @@ export function App() {
               <SubnetCalcDialog initialCidr={subnetCalc.cidr} onClose={() => setSubnetCalc(null)} />
             )}
             {showCompare && <CompareDialog onClose={() => setShowCompare(false)} />}
-            {showSettings && (
-              <SettingsDialog
-                theme={theme}
-                onToggleTheme={toggleTheme}
-                onClose={() => setShowSettings(false)}
+            {labels && <LabelDialog rackId={labels.rackId} onClose={() => setLabels(null)} />}
+            {configs && <DeviceConfigsDialog deviceId={configs.deviceId} onClose={() => setConfigs(null)} />}
+            {showHistory && (
+              <HistoryDialog
+                designer={mode}
+                fileName={persistence.fileName}
+                onClose={() => setShowHistory(false)}
               />
+            )}
+            {showSettings && (
+              <SettingsDialog onClose={() => setShowSettings(false)} />
             )}
           </Suspense>
           <ValidationAnnouncer />
@@ -878,6 +906,7 @@ export function App() {
                 { id: 'new', label: 'New project', hint: '⌥N', group: 'File', run: () => void handleNew() },
                 { id: 'open', label: 'Open .nexmap…', hint: '⌘O', group: 'File', run: () => void handleOpen() },
                 { id: 'save', label: 'Save', hint: '⌘S', group: 'File', run: () => void persistence.save() },
+                { id: 'history', label: 'Version history…', hint: '⌥H', group: 'File', run: () => setShowHistory(true) },
                 { id: 'undo', label: 'Undo', hint: '⌘Z', group: 'Edit', run: doUndo },
                 { id: 'redo', label: 'Redo', hint: '⌘⇧Z', group: 'Edit', run: doRedo },
                 {
@@ -888,9 +917,24 @@ export function App() {
                   run: switchDesigner,
                 },
                 { id: 'theme', label: 'Toggle theme', group: 'View', run: toggleTheme },
+                { id: 'settings', label: 'Settings', hint: '⌘,', group: 'View', run: () => setShowSettings(true) },
                 { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
+                {
+                  id: 'labels',
+                  label: 'Print labels…',
+                  hint: 'cables, devices and patch panels',
+                  group: 'File',
+                  run: () => setLabels({}),
+                },
+                {
+                  id: 'configs',
+                  label: 'Device configs (Cisco, Arista, Junos, Aruba, MikroTik, netplan)…',
+                  hint: 'starter configurations from the diagram',
+                  group: 'File',
+                  run: () => setConfigs({}),
+                },
               ];
               // Conductor (slice 1): summon a device by name. Type its name in the
               // palette and it appears, selected, with the view jumped to it — the
@@ -1183,7 +1227,7 @@ export function App() {
                 },
                 ...ruleCommands,
                 { id: 'export', label: 'Export…', hint: '⌘E', group: 'File', run: () => setExporting(true) },
-                { id: 'import', label: 'Import…', group: 'File', run: () => setImporting(true) },
+                { id: 'import', label: 'Import…', group: 'File', run: () => setImporting({}) },
                 { id: 'nextext', label: 'NexText (describe in text)…', group: 'Build', run: () => setNexText(true) },
                 { id: 'layout', label: 'Auto-layout (tidy)', group: 'View', run: () => st().autoLayout() },
                 {
@@ -1207,6 +1251,7 @@ export function App() {
                   run: () =>
                     st().setProjection(st().projection === 'blueprint' ? 'flat' : 'blueprint'),
                 },
+                ...colourCommands(),
                 {
                   id: 'reroute',
                   label: 'Route selected link(s) around obstacles',
@@ -1240,12 +1285,12 @@ export function App() {
                 },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare']);
+              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'settings', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
                   ? generic
-                  : [...generic.slice(0, 5), ...networkOnly, ...generic.slice(5)];
+                  : [...generic.slice(0, 6), ...networkOnly, ...generic.slice(6)];
               // Declare a rule by saying it: when the query reads as a custom rule
               // ("every camera lives in CCTV"), offer it first, with a live preview of
               // what it would flag. An identical rule already declared is shown, disabled.

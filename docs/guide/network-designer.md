@@ -58,6 +58,7 @@ At the bottom, **Layers** let you split a big design into parts (say,
 | 3D view | | Switch between the flat view and the 3D isometric view |
 | Blueprint | | Show the diagram as a technical drawing on blue paper |
 | Auto-layout | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tidy up the arrangement automatically |
+| Color by | | [Color the diagram](#color-by-vlan-subnet-site) by VLAN, subnet, site, location, status or vendor |
 | TEST | | [Stress-test](checking-your-design.md#stress-test-what-if-something-breaks) your design |
 
 When you select something, a small **selection toolbar** appears next to it
@@ -81,6 +82,23 @@ Your diagram lives here.
   <img src="../assets/screens/isometric.jpg" alt="The same branch-office network shown in the 3D isometric view" width="90%">
 </p>
 
+### Color by VLAN, subnet, site…
+
+Press **Color by** on the toolbar (or type "color by" in the command palette)
+and pick what the colors mean. Each device gets a tinted plate and a label,
+links get a matching band, and a legend lists every group with its device count.
+
+- Point at a group in the legend to pick it out. Click it to keep only that
+  group bright, click more to add them, and press <kbd>Esc</kbd> to clear.
+- A device in several groups, such as a switch carrying three VLANs, has a
+  striped outline and a label for each. Gear with nothing recorded stays grey
+  and has its own line in the legend, which is a quick way to find gaps.
+- A link is colored when both its ends share a group. In the VLAN view, the
+  VLANs recorded on the link and its ports come first. A trunk with no VLAN
+  list stays plain.
+- While a view is on, it replaces colors you gave links yourself. Nothing in
+  your project changes, and exports can [include it](import-export.md).
+
 ## 5 · The Inspector
 
 Shows and edits whatever you've selected.
@@ -101,7 +119,7 @@ Shows and edits whatever you've selected.
   depend on this device.
 
 **For a link:** its name, type and speed; how the line looks (solid or dashed,
-arrows, straight or right-angled, colour, thickness); which port it uses at
+arrows, straight or right-angled, color, thickness); which port it uses at
 each end; and [VLAN / trunk](glossary.md#trunk) settings.
 
 **With nothing selected:** the project's name.
@@ -170,8 +188,8 @@ diagram (NexMap asks first, and you can undo it).
 ## Notes, zones and pictures
 
 - **Text notes** (<kbd>T</kbd>) can have a heading, subheading, formatted text
-  and a coloured pointer line to any device.
-- **Zones** (<kbd>R</kbd>) are coloured rectangles or ellipses to mark areas.
+  and a colored pointer line to any device.
+- **Zones** (<kbd>R</kbd>) are colored rectangles or ellipses to mark areas.
 - **Pictures:** import or paste an image (a floor plan, say) to draw on top of
   it. Adjust its transparency in the Inspector.
 
@@ -185,12 +203,21 @@ useful with a screen reader, or to read a big design at a glance.
 
 ## Settings
 
-**More → Settings** lets you choose:
+**More → Settings** (or `Ctrl/Cmd` + `,`) opens every option in one place. Changes
+apply right away, are kept in this browser only, and never change your design file or
+its exports. Type in the search box to find one, or use **Reset to defaults** beside a
+section's title.
 
-- **Theme:** light or dark.
-- **Connect behaviour:** click-or-drag, drag only, or click only.
-- **Scroll wheel:** pans (default) or zooms.
-- **Reduced motion** and **Living motion** (how much the diagram animates).
+- **Appearance:** light, dark or system theme, accent color, density and interface
+  text size.
+- **Canvas:** background grid and its strength, snap to grid, device label size, which
+  labels to show (descriptions, management IPs, interfaces), the style and arrow of
+  links you draw next, and the minimap.
+- **Mouse & touchpad:** how links are drawn, whether scrolling pans (default) or zooms,
+  zoom speed and direction.
+- **Sound & motion:** sounds and effects, volume, reduced motion, and how much the
+  diagram animates.
+- **Data & privacy:** export your settings to a file and import them in another browser.
 
 It also shows what your browser supports and how much storage NexMap uses,
 with **Clear all local data…** if you want a fresh start.

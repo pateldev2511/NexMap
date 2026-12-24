@@ -18,6 +18,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { Device, Rack, RackCable } from '@/model/types';
 import { isSoftwareRenderer } from './softwareGl';
 import { motionOn, playFx } from '@/fx/fx';
+import { normalizeWheel, zoomInverted } from '@/input/wheel';
+import { getZoomOptions } from '@/lib/settings';
 import { BAY_W, U_PX, deviceRect } from './rackLayout';
 import { deviceFaceParts, devicePortLayout } from './rackDeviceArt';
 import { isFullDepth, slotOf } from './rackModel';
@@ -37,7 +39,7 @@ import { releaseCable, type CablingHost } from './cablingHost';
 
 import { BASE, CAB_W, CAP, CHANNEL_X, DEPTH, FACE_Z, GAP, createCabinetKit, isOpenFrame, rackX } from './rack3dCabinet';
 import { cableMesh, createPlugKit, route, type CableEnd, type Run } from './rack3dCables';
-import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, frontHoles, neutralMetal, readFace, rearHoles, type GearParts } from './rack3dGear';
+import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, holesFor, neutralMetal, readFace, type GearParts } from './rack3dGear';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
 
 const SCALE = 0.01;
@@ -408,8 +410,8 @@ export function createRackScene(container: HTMLElement): RackScene {
       faces.add(m);
       return m;
     };
-    const plates = [plate(front, art.plate, frontHoles({ front: art, ports }), false)];
-    if (rearArt) plates.push(plate(rear, rearArt.plate, rearHoles(rearArt), true));
+    const plates = [plate(front, art.plate, holesFor(art), false)];
+    if (rearArt) plates.push(plate(rear, rearArt.plate, holesFor(rearArt), true));
 
     const outline = noPick(new THREE.Mesh(frameGeometry(r.w + (rail ? 6 : EAR_W * 2 + 4), r.h + 3, len + 8), accent));
     outline.visible = false;
@@ -768,6 +770,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   };
 
   const onDown = (e: PointerEvent) => {
+    controls.zoomSpeed = 1; // a touch pinch follows the fingers, whatever the scroll settings
     if (e.button !== 0 || !e.isPrimary || !props) return;
     aim(e);
     const hit = pick();
@@ -876,6 +879,9 @@ export function createRackScene(container: HTMLElement): RackScene {
   };
   /** Two-finger sideways swipe turns the room; up/down and pinch keep zooming (OrbitControls). */
   const onWheel = (e: WheelEvent) => {
+    // OrbitControls does the zooming; its speed carries the user's setting and direction.
+    const zoom = getZoomOptions();
+    controls.zoomSpeed = zoom.speed * (zoomInverted(normalizeWheel(e), zoom.invert) ? -1 : 1);
     if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     e.preventDefault();
     e.stopImmediatePropagation();

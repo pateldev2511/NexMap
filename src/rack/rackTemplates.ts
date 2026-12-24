@@ -162,7 +162,7 @@ export const RACK_TEMPLATES: readonly RackTemplate[] = [
     racks: [
       {
         name: 'Edge', rackPresetId: 'open-42u', devices: [
-          d('patch-48', 41, 'patch-01', undefined, 'panduit-48'), d('patch-48', 39, 'patch-02', undefined, 'panduit-48'), d('fiber', 38, 'fiber-01', undefined, 'panduit-24'), d('cable-mgr', 37, 'cm-01'),
+          d('patch-48', 41, 'patch-01', undefined, 'panduit-48'), d('patch-48', 39, 'patch-02', undefined, 'panduit-48'), d('fiber', 38, 'fiber-01'), d('cable-mgr', 37, 'cm-01'),
           d('router', 36, 'border-01', undefined, 'cisco-asr1001x'), d('router', 35, 'border-02', undefined, 'juniper-mx204'), d('firewall', 34, 'fw-01', undefined, 'palo-pa3220'), d('firewall', 33, 'fw-02', undefined, 'forti-100f'),
           d('sw-core', 31, 'core-01', undefined, 'cisco-n9336c'), d('lb', 30, 'lb-01', undefined, 'f5-i2800'), d('server-1u', 29, 'vpn-01', undefined, 'dell-r650'), d('server-1u', 28, 'ids-01', undefined, 'hpe-dl360-g11'),
           d('ups', 1, 'ups-a', undefined, 'apc-srt2200'), d('pdu', 1, 'pdu-a', 'rear'),

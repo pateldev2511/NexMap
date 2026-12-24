@@ -4,11 +4,12 @@
    span-collapse, fixed mobile panels) are preserved verbatim. */
 .shell {
   display: grid;
-  grid-template-rows: var(--topbar-h) 1fr auto var(--statusbar-h);
-  grid-template-columns: var(--left-current, var(--left-w)) minmax(320px, 1fr) var(
-      --right-current,
-      var(--right-w)
-    );
+  grid-template-rows:
+    calc(var(--topbar-h) * var(--ui-zoom, 1)) 1fr auto
+    calc(var(--statusbar-h) * var(--ui-zoom, 1));
+  grid-template-columns:
+    calc(var(--left-current, var(--left-w)) * var(--ui-zoom, 1)) minmax(320px, 1fr)
+    calc(var(--right-current, var(--right-w)) * var(--ui-zoom, 1));
   grid-template-areas:
     'topbar topbar topbar'
     'left   canvas right'
@@ -309,6 +310,32 @@ select.topbarBtn {
 .menuItem:hover svg,
 .menuItem[aria-pressed='true'] svg {
   color: var(--accent);
+}
+
+/* Settings → Interface text size. Bars and panels scale as a whole, so nothing inside
+   them needs to know; the grid tracks above scale with them. The menu is placed by
+   inline coordinates, so its items scale instead of the menu. */
+:global(:root:not([data-text-size='normal'])) :is(.topbar, .left, .right, .bottom, .status, .menuItem) {
+  zoom: var(--ui-zoom, 1);
+}
+:global(:root:not([data-text-size='normal'])) .menuPanel {
+  width: calc(208px * var(--ui-zoom, 1));
+}
+
+/* Settings → Density: compact. */
+:global(:root[data-density='compact']) .topbar {
+  gap: 6px;
+}
+:global(:root[data-density='compact']) .topbarBtn {
+  min-height: 26px;
+  padding-block: 3px;
+  padding-inline: 8px;
+}
+:global(:root[data-density='compact']) .menuItem {
+  padding: 5px 8px;
+}
+:global(:root[data-density='compact']) .panelHeader {
+  padding: 6px 12px;
 }
 
 /* Side panels recede: muted background, thin separators. */
