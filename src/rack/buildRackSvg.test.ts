@@ -30,6 +30,25 @@ const cable: RackCable = {
   id: 'c1', aEnd: { deviceId: 'sw', ifaceId: 'p1' }, bEnd: { deviceId: 'srv', ifaceId: 'nic0' }, color: '#22d3ee', label: 'uplink',
 };
 
+describe('buildRackSvg — names', () => {
+  const title = (svg: string) => /<text data-rack-title="1"[^>]*fill="([^"]*)"[^>]*>([^<]*)</.exec(svg)!;
+  it('names the rack above the cabinet, in ink that reads on the background', () => {
+    const light = buildRackSvg(rack, [], [], { background: '#ffffff' });
+    const dark = buildRackSvg(rack, [], [], { background: '#0c1015', side: 'rear' });
+    expect(title(light)[2]).toBe('MDF &quot;Main&quot; · 42U · front');
+    expect(title(dark)[2]).toContain('rear');
+    expect(title(dark)[1]).not.toBe(title(light)[1]);
+    // The cabinet is drawn below the title, not over it.
+    expect(light.indexOf('data-rack-title')).toBeLessThan(light.indexOf('<g transform="translate(0,26)">'));
+  });
+
+  it('a 1U front leads with the hostname, then the model', () => {
+    const d: Device = { ...sw, ruSpan: 1, vendor: 'Cisco', model: 'C9300-48P' };
+    const labels = [...buildRackSvg(rack, [d], []).matchAll(/data-facelabel="1"[^>]*>([^<]*)</g)].map((m) => m[1]);
+    expect(labels).toEqual(['core-sw', 'C9300-48P']);
+  });
+});
+
 describe('buildRackSvg — hide faceplate names', () => {
   it('drops device name labels from the elevation export when the rack opts in', () => {
     const shown = buildRackSvg(rack, [sw, srv], [], { background: '#fff' });
@@ -135,6 +154,11 @@ describe('cable schedule (E3)', () => {
         vlan: '',
         crossRack: '',
         route: '',
+        // No rack list given: the id stands in for the name.
+        fromRack: sw.rackId,
+        fromU: 'U40',
+        toRack: srv.rackId,
+        toU: 'U36-U37',
       },
     ]);
   });
@@ -161,19 +185,29 @@ describe('cable schedule (E3)', () => {
     const placed = (d: Device): Device => ({ ...d, rackId: 'rk1', ru: 1, ruSpan: 1 });
     const csv = cableScheduleCsv([placed(sw), placed(srv)], [cable], { locations, racks });
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Color,Label,From,To,From path,To path,Cross-rack,VLAN,Length (ft),Route');
+    expect(lines[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,From path,To path,Cross-rack,VLAN,Length (ft),Route');
     expect(lines[1]).toContain('"HQ/RK001/core-sw/Gi1/0/1"');
     // …and stays at the original columns without locations.
     expect(cableScheduleCsv([sw, srv], [cable]).split('\n')[0]).toBe(
-      'Color,Label,From,To,Cross-rack,VLAN,Length (ft),Route',
+      'Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route',
     );
   });
 
   it('falls back to ids when a name is missing, and CSV-quotes fields', () => {
     const csv = cableScheduleCsv([sw, srv], [cable]);
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Color,Label,From,To,Cross-rack,VLAN,Length (ft),Route');
-    expect(lines[1]).toBe('"#22d3ee","uplink","core-sw:Gi1/0/1","esxi-01:vmnic0","","","",""');
+    expect(lines[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route');
+    expect(lines[1]).toBe('"#22d3ee","cyan","uplink","r1","U40","core-sw:Gi1/0/1","r1","U36-U37","esxi-01:vmnic0","","","",""');
+  });
+
+  it('two racks with the same hostnames still give rows an installer can tell apart', () => {
+    const racks: Rack[] = [rack, { ...rack, id: 'r2', name: '=Copy' }];
+    const copy = (d: Device): Device => ({ ...d, id: `${d.id}2`, rackId: 'r2' });
+    const cable2: RackCable = { ...cable, id: 'c2', aEnd: { ...cable.aEnd, deviceId: 'sw2' }, bEnd: { ...cable.bEnd, deviceId: 'srv2' } };
+    const [, a, b] = cableScheduleCsv([sw, srv, copy(sw), copy(srv)], [cable, cable2], { racks }).split('\n');
+    expect(a).not.toBe(b);
+    expect(a).toContain('"U40"');
+    expect(b).toContain(`"'=Copy"`); // a rack name can't run as a formula either
   });
 
   it('shows the VLAN when both ends agree, and "a/b" when they differ', () => {

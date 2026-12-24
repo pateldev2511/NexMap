@@ -63,8 +63,8 @@ function hasAny(h: string, words: readonly string[]): boolean {
   return words.some((w) => h.includes(w));
 }
 
-function modelLabel(device: Device): string {
-  return [device.vendor, device.model].filter(Boolean).join(' ') || device.name;
+function photoLabel(device: Device): string {
+  return device.name || [device.vendor, device.model].filter(Boolean).join(' ');
 }
 
 function safeText(value: string): string {
@@ -225,7 +225,7 @@ function customPhotoParts(device: Device, p: Rect, href: string): string[] {
     `<image href="${escapeXml(href)}" x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" preserveAspectRatio="none"/>`,
     `<rect x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="3" fill="none" stroke="#0a0e12" stroke-width="1"/>`,
     `<rect x="${n(p.x + 1.3)}" y="${n(p.y + 1.2)}" width="${n(p.w - 2.6)}" height="${n(Math.min(p.h * 0.3, 12))}" rx="2.4" fill="#ffffff" fill-opacity="0.14"/>`,
-    `<text x="${n(p.x + 8)}" y="${n(p.y + Math.min(p.h - 7, 16))}" font-family="ui-monospace,Menlo,monospace" font-size="${n(fontSize)}" font-weight="800" fill="#eef5ff">${safeText(fitText(modelLabel(device), maxChars))}</text>`,
+    `<text x="${n(p.x + 8)}" y="${n(p.y + Math.min(p.h - 7, 16))}" font-family="ui-monospace,Menlo,monospace" font-size="${n(fontSize)}" font-weight="800" fill="#eef5ff">${safeText(fitText(photoLabel(device), maxChars))}</text>`,
   ];
 }
 

@@ -133,7 +133,9 @@ function earPart(x: number, p: Rect): string {
 export const REAR_LABEL_INSET = 11;
 
 /**
- * Printed marking: maker small, model large, then the device's own name if there is height.
+ * Printed marking: the device's own name, then its model (its maker if no model is set), then
+ * the maker if there is height. The name leads because the cable schedule, the labels and the
+ * site call the unit by it; two identical switches differ in nothing else.
  * One string per line, each tagged, so "hide names" can drop them all.
  */
 export function labelPart(
@@ -151,17 +153,11 @@ export function labelPart(
   const size = tall ? 9.4 : 8.4;
   const maker = device.vendor?.trim() ?? '';
   const model = device.model?.trim() ?? '';
-  const main = model || device.name;
-  const out: string[] = [];
-  let y = p.y + (tall ? 13 : p.h / 2 - 3.5);
-  if (maker) {
-    out.push(line(maker, 6.4, y, ink.maker, 'font-weight="600" letter-spacing="0.3"'));
-    y += size + 1.2;
-  } else {
-    y = tall ? y + 3 : p.y + p.h / 2 + 3;
-  }
-  out.push(line(main, size, y, ink.model, 'font-weight="700"'));
-  if (tall && (maker || model) && device.name) out.push(line(device.name, 7, y + 10, ink.maker, 'font-weight="500"'));
+  const [main = '', second, third] = [device.name.trim(), model, maker].filter(Boolean);
+  const y = tall ? p.y + 14 : p.y + p.h / 2 + (second ? -0.5 : 3);
+  const out = [line(main, size, y, ink.model, 'font-weight="700"')];
+  if (second) out.push(line(second, 6.8, y + (tall ? 10 : 8.4), ink.maker, 'font-weight="600"'));
+  if (tall && third) out.push(line(third, 6.4, y + 19, ink.maker, 'font-weight="500" letter-spacing="0.3"'));
   return out;
 }
 
