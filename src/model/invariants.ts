@@ -263,14 +263,18 @@ export function createNamingRule(term: string, pattern: string): CustomRuleSpec 
  * a template like "*****X" compiled to `.+.+.+…X` backtracks catastrophically on a
  * name that doesn't fit, and templates arrive from files. This walks template ×
  * name once (O(m·n)) whatever the template: `#` takes one or more digits, `*` one
- * or more of anything, every other character itself.
+ * or more of anything, every other character itself. Beyond the limits nothing fits:
+ * a file's megabyte template × megabyte name would freeze every check.
  */
+const MAX_TEMPLATE = 256;
+const MAX_MATCHED_NAME = 4096;
 export function namingMatcher(pattern: string | undefined): ((name: string) => boolean) | null {
   const t = [...(pattern ?? '').trim()];
   if (t.length === 0) return null;
   return (raw) => {
     const s = [...raw.trim()];
     const n = s.length;
+    if (t.length > MAX_TEMPLATE || n > MAX_MATCHED_NAME) return false;
     // fits[j]: does the template from token i on fit the name from char j on?
     let fits: boolean[] = Array(n + 1).fill(false);
     fits[n] = true; // past the last token, only the empty rest fits

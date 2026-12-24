@@ -569,7 +569,8 @@ const NAME_STYLE =
 function spriteDefs(sprites: SpriteData | undefined): string {
   if (!sprites?.size) return '';
   const images = [...sprites].map(
-    ([type, uri]) => `<image id="dev-${type}" href="${escapeXml(uri)}" width="1" height="1"/>`,
+    // The type is text from the file: an unknown one is drawn as the generic device.
+    ([type, uri]) => `<image id="dev-${escapeXml(type)}" href="${escapeXml(uri)}" width="1" height="1"/>`,
   );
   return `<defs>${images.join('')}</defs>`;
 }
@@ -585,7 +586,7 @@ function deviceArt(
   const { x, y, w, h } = p.box;
   if (sprites?.has(d.type)) {
     return {
-      svg: `<use href="#dev-${d.type}" transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${p.size.toFixed(2)})"/>`,
+      svg: `<use href="#dev-${escapeXml(d.type)}" transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${p.size.toFixed(2)})"/>`,
       bottom: y + h,
       box: p.box,
     };

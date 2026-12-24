@@ -468,3 +468,53 @@ describe('JSON imports — nesting depth and oversized strings', () => {
     for (const v of [n.name, n.model, n.vendor, n.location, n.role]) expect(v).toHaveLength(MAX_IMPORT_NAME);
   });
 });
+
+describe('crafted imports', () => {
+  const NS = 'xmlns="http://www.w3.org/2000/svg"';
+
+  it.each(['URL(https://evil.example/a)', 'u\\72l(https://evil.example/a)', 'url( "https://evil.example/a" )'])(
+    'an outside reference spelled %s is removed from an attribute',
+    (paint) => {
+      const r = stripExternalSvgReferences(`<svg ${NS}><rect fill='${paint}' width="1"/></svg>`);
+      expect(r.svg).not.toContain('evil.example');
+      expect(r.svg).toContain('width="1"');
+      expect(r.stripped).toBe(1);
+    },
+  );
+
+  it('keeps local and embedded url() targets', () => {
+    const r = stripExternalSvgReferences(
+      `<svg ${NS}><rect fill="url(#g)"/><rect filter="URL('#f')"/><rect mask="url(data:image/png;base64,AAAA)"/></svg>`,
+    );
+    expect(r.stripped).toBe(0);
+  });
+
+  // Each of these took from seconds to minutes: the pattern rescanned from every opener.
+  it.each([
+    ['CSS: unclosed url( with spaces', () => stripExternalCssReferences(`a{fill:url(${' '.repeat(50_000)}`)],
+    ['CSS: a run of url(', () => stripExternalCssReferences('url('.repeat(100_000))],
+    ['CSS: a run of comment openers', () => stripExternalCssReferences('/*'.repeat(100_000))],
+    ['draw.io: a label of <', () => parseDrawio(cell('&lt;'.repeat(200_000)), 'L')],
+    ['draw.io: a label of &', () => parseDrawio(cell('&amp;'.repeat(200_000)), 'L')],
+  ])('%s is read promptly', (_, run) => {
+    const t0 = performance.now();
+    run();
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
+  it('many same-named devices and links to them do not multiply into the warnings', () => {
+    const row = { name: 'core', notes: 'x' };
+    const text = JSON.stringify({
+      devices: Array(2000).fill(row),
+      links: Array(2000).fill({ source: 'core', target: 'core' }),
+    });
+    const r = parseTopologyJson(text, 'L');
+    expect(r.skipped).toBe(2000);
+    expect(r.warnings[0]).toMatch(/matches 2000 devices: .* and 1995 more/);
+    expect(r.warnings.join('').length).toBeLessThan(2_000_000);
+  });
+});
+
+function cell(value: string): string {
+  return `<mxGraphModel><root><mxCell id="1" vertex="1" value="${value}"/></root></mxGraphModel>`;
+}

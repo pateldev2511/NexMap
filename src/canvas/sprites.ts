@@ -57,7 +57,8 @@ export function placeSprite(
   w: number,
   h: number,
 ): SpritePlacement {
-  const m = (META[type] ?? META.generic!)[view]; // files may carry types we don't know
+  // Files may carry types we don't know, including "constructor".
+  const m = (Object.hasOwn(META, type) ? META[type]! : META.generic!)[view];
   const size = Math.min(w / (m.right - m.left), h / (m.bottom - m.top));
   const ax = view === 'iso' ? m.baseX : (m.left + m.right) / 2;
   const ay = view === 'iso' ? m.baseY : (m.top + m.bottom) / 2;

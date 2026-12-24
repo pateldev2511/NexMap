@@ -5,6 +5,7 @@ import {
   type ProjectStore,
 } from '@/store/projectStore';
 import { loadDocument, loadRepairSummary, migrateDocument } from '@/model/migrate';
+import { sameDocument } from '@/model/sameDocument';
 import { SCHEMA_VERSION } from '@/model/schema';
 import { prefsPersistent } from '@/lib/prefs';
 import {
@@ -66,6 +67,12 @@ export interface Persistence {
   openFile(file: PickedFile, confirm?: ConfirmReplace): Promise<boolean>;
   /** openFile for text with no file handle (file-input fallback, first-run open). */
   openText(text: string, confirm?: ConfirmReplace): Promise<boolean>;
+  /**
+   * Whether opening this file would overwrite a draft still waiting to be recovered:
+   * drafts are kept per project id, so another copy of the same project replaces it at
+   * the next autosave. False when the file holds exactly what the draft does.
+   */
+  replacesDraft(file: PickedFile): boolean;
   recover(): boolean;
   discardDraft(): void;
   /** Forget the edit still waiting in the autosave debounce (the user chose Discard). */
@@ -453,7 +460,13 @@ export function usePersistence(): Persistence {
         return false;
       }
       if (confirm && !(await confirm())) return false;
-      store().loadDoc(result.doc);
+      try {
+        store().loadDoc(result.doc);
+      } catch {
+        // loadDoc changes nothing when it throws: the open project keeps its file.
+        setError('This file is damaged and could not be opened.');
+        return false;
+      }
       bindFile(file.handle, file.handle ? file.fileName : null);
       setRecoverable(null);
       setError(null);
@@ -470,6 +483,18 @@ export function usePersistence(): Persistence {
     (text: string, confirm?: ConfirmReplace) =>
       openFile({ text, handle: null, fileName: null }, confirm),
     [openFile],
+  );
+
+  const replacesDraft = useCallback(
+    (file: PickedFile): boolean => {
+      // A view-only tab never autosaves, and the draft is the other tab's live work.
+      if (!recoverable || store().readOnly) return false;
+      const opening = loadDocument(file.text);
+      if (!opening.ok || opening.doc.project.id !== recoverable.projectId) return false;
+      const waiting = migrateDocument(recoverable.doc);
+      return waiting.ok && !sameDocument(waiting.doc, opening.doc);
+    },
+    [recoverable, store],
   );
 
   const recover = useCallback((): boolean => {
@@ -513,6 +538,7 @@ export function usePersistence(): Persistence {
     pickFile,
     openFile,
     openText,
+    replacesDraft,
     recover,
     discardDraft,
     dropPendingAutosave,

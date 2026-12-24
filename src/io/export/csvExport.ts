@@ -6,15 +6,13 @@
  * export in Excel/Sheets can't execute it. Cells with commas/quotes/newlines are
  * RFC-4180 quoted.
  */
+import { csvInert } from '@/lib/csv';
 import { defaultDeviceName } from '@/model/schema';
 import type { Device, Link } from '@/model/types';
 import { buildRulesReport, type RulesReportInput } from './rulesReport';
 
-const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
-
 export function csvCell(value: string | undefined | null): string {
-  let v = value == null ? '' : String(value);
-  if (FORMULA_TRIGGER.test(v)) v = `'${v}`; // neutralize formula injection
+  let v = csvInert(value);
   if (/[",\n\r]/.test(v)) v = `"${v.replace(/"/g, '""')}"`;
   return v;
 }

@@ -85,3 +85,17 @@ describe('onBeforeDocumentSwap', () => {
     expect(seen).toEqual(['Outgoing']);
   });
 });
+
+it('a document that cannot be loaded changes nothing: the open one keeps its identity and content', () => {
+  const open = createEmptyDocument('2026-01-01T00:00:00.000Z');
+  open.project.name = 'Mine';
+  useProjectStore.getState().loadDoc(open);
+  const { docIdentity } = useProjectStore.getState();
+  const bad = createEmptyDocument('2026-01-01T00:00:00.000Z');
+  bad.project.name = 'Crafted';
+  bad.devices.push({ id: 'd', role: {} } as never); // the loader would repair this; loadDoc must still hold
+  expect(() => useProjectStore.getState().loadDoc(bad)).toThrow();
+  // Save writes getDocument() to the file bound to docIdentity: both must still be "Mine".
+  expect(useProjectStore.getState().docIdentity).toBe(docIdentity);
+  expect(useProjectStore.getState().getDocument().project.name).toBe('Mine');
+});

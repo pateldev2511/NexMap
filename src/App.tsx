@@ -365,6 +365,16 @@ export function App() {
   }
 
   async function openPicked(file: PickedFile) {
+    // Another copy of the project with unsaved work from last time: opening it would
+    // overwrite that work, so (as with a template) the recovery prompt comes first.
+    if (persistence.replacesDraft(file)) {
+      if (mode === null) pickMode('network');
+      setFirstRunDone(false);
+      useProjectStore
+        .getState()
+        .setFlash('This project has unsaved work from last time. Recover or discard it, then open the file again.');
+      return;
+    }
     if (await persistence.openFile(file, confirmReplace('opening another file'))) enterOpened();
   }
 

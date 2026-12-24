@@ -160,16 +160,22 @@ export function displayRoots(
     if (l.parentId == null || !byId.has(l.parentId)) reachable.add(l.id);
   }
   // Anything not descended from one of those is stranded in a cycle — show it.
+  // One pass per node, whatever order the list is in: a long child-first chain must not
+  // cost a full rescan per level.
+  const kids = new Map<string, string[]>();
+  for (const l of locations) {
+    if (l.parentId == null) continue;
+    const list = kids.get(l.parentId);
+    if (list) list.push(l.id);
+    else kids.set(l.parentId, [l.id]);
+  }
   const marked = new Set(reachable);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const l of locations) {
-      if (marked.has(l.id)) continue;
-      if (l.parentId != null && marked.has(l.parentId)) {
-        marked.add(l.id);
-        grew = true;
-      }
+  const queue = [...reachable];
+  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+    for (const kid of kids.get(id) ?? []) {
+      if (marked.has(kid)) continue;
+      marked.add(kid);
+      queue.push(kid);
     }
   }
   const stranded = locations.filter((l) => !marked.has(l.id));
