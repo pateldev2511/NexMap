@@ -34,6 +34,7 @@ import type {
   ValidationIssue,
   Vlan,
 } from './types';
+import { isParked } from './parked';
 import { expectsLogicalLinks } from './topologyRole';
 import { depthProblems, slotOf, slotsCollide } from '@/rack/rackModel';
 
@@ -746,6 +747,8 @@ function checkOrphanedDevices(
   let passive = 0;
   for (const d of devices) {
     if (connected.has(d.id)) continue;
+    // Not on the diagram yet: the canvas offers to add it, which is the thing to do about it.
+    if (isParked(d)) continue;
     if (!expectsLogicalLinks(d)) {
       passive += 1;
     } else if (cabled.has(d.id)) {

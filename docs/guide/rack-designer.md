@@ -131,3 +131,13 @@ palette (`Ctrl`/`⌘` + `K`).
 
 Print at **100%**, not "fit to page". If the print lands slightly off, use
 **Printer alignment** to shift it.
+
+## From rack to network diagram
+
+A rack and a network diagram are two views of one project. Gear you mount in a
+rack isn't put on the diagram by itself. Open the project in the **Network
+designer** and NexMap offers to **add the devices from your racks**: it arranges
+them from the edge of the network down and connects them the way they are cabled,
+following each cable through the patch panels. Power strips, UPS units, patch
+panels and cable managers stay in the rack. What you have already drawn doesn't
+move, and one undo takes it all back.

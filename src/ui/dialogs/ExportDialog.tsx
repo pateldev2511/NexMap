@@ -19,6 +19,7 @@ import { currentColourView, useColourStore } from '@/canvas/colour/colourStore';
 import { COLOUR_BY, type ColourBy } from '@/model/colourBy';
 import { lockForCopy } from '@/persistence/passwordPrompt';
 import { keys } from '@/lib/platform';
+import { isParked } from '@/model/parked';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -259,7 +260,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   }
 
   const counts = {
-    devices: scene.devices.length,
+    devices: isCsv || format === 'zip' ? scene.devices.length : scene.devices.filter((d) => !isParked(d)).length,
     links: scene.links.length,
     objects: scene.objects.length,
   };

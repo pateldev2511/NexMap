@@ -16,7 +16,7 @@
  * rack-free diagram as "not cabled" would bury the real findings in noise. An
  * unmounted device simply has no physical layer to disagree with.
  */
-import { isTransitive, traceFrom } from './cableTrace';
+import { buildTraceIndex, isTransitive, traceWith } from './cableTrace';
 import { isPowerPort } from '@/model/powerPorts';
 import type { Device, Link, PortRef, RackCable } from '@/model/types';
 
@@ -93,11 +93,12 @@ export function enumerateCircuits(
   cables: readonly RackCable[],
 ): Circuit[] {
   const found = new Map<string, Circuit>();
+  const index = buildTraceIndex(devices, cables); // once: a full rack has hundreds of ports
 
   for (const d of devices) {
     if (isTransitive(d.type)) continue;
     for (const iface of d.interfaces ?? []) {
-      const result = traceFrom(devices, cables, { deviceId: d.id, ifaceId: iface.id });
+      const result = traceWith(index, { deviceId: d.id, ifaceId: iface.id });
       if (result.end !== 'terminated') continue;
       const first = result.hops[0]!;
       const last = result.hops[result.hops.length - 1]!;
