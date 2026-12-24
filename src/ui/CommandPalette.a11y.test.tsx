@@ -30,6 +30,17 @@ describe('CommandPalette a11y', () => {
     expect(screen.getByText('Bravo').closest('[role=option]')?.getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('Enter runs what is highlighted, even if the app re-rendered behind the palette', () => {
+    const ran: string[] = [];
+    const list = () => cmds().map((c) => ({ ...c, run: () => ran.push(c.id) }));
+    const view = render(<CommandPalette commands={list()} onClose={() => {}} />);
+    const input = screen.getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    view.rerender(<CommandPalette commands={list()} onClose={() => {}} />); // e.g. an autosave finished
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(ran).toEqual(['c']);
+  });
+
   it('keeps listbox children valid and the empty message outside it', () => {
     render(<CommandPalette commands={cmds()} onClose={() => {}} />);
     const list = screen.getByRole('listbox');

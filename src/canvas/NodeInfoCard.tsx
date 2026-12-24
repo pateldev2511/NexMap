@@ -70,7 +70,7 @@ function NodeInfoCardImpl({
         )}
         <g transform={sized}>
           <rect className={styles.plainShadow} x={cx - w / 2} y={y + 2} width={w} height={h} rx={8} />
-          <g className={styles.plainCard} onDoubleClick={onDoubleClickName}>
+          <g className={styles.plainCard} data-name-card onDoubleClick={onDoubleClickName}>
             <rect
               className={selected ? styles.plainSelected : undefined}
               x={cx - w / 2}
@@ -121,7 +121,7 @@ function NodeInfoCardImpl({
           <div
             className={`${styles.infoCardInner} ${selected ? styles.infoCardSelected : ''}`}
           >
-            <div className={styles.infoCardName} onDoubleClick={onDoubleClickName}>
+            <div className={styles.infoCardName} data-name-card onDoubleClick={onDoubleClickName}>
               {name}
             </div>
             {ip && <div className={styles.cardIp}>{ip}</div>}

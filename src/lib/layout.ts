@@ -3,14 +3,17 @@
  * from scratch, so it is never for devices a user has already placed: that is lib/tidy.
  * Pure.
  *
- * Heuristic well-suited to networks (which are mostly tree-like — core →
- * distribution → access → endpoints): for each connected component, root at the
- * highest-degree node and assign layers by BFS depth, then center each layer and
- * stack downward. Disconnected components are shelf-packed into rows so the whole
+ * Drawn the way networks are read: for each connected component, the way in goes on top
+ * (internet, else firewall, else router, else the best-connected device), each hop away
+ * from it is one row down, and rows are ordered so links cross as little as possible. Disconnected components are shelf-packed into rows so the whole
  * scene stays compact. Output is deterministic for a given input order.
  */
+import type { DeviceType } from '@/model/types';
+
 export interface LayoutNode {
   id: string;
+  /** Decides what goes on top. Absent → by connections alone. */
+  type?: DeviceType;
   width: number;
   height: number;
 }
@@ -86,6 +89,24 @@ export function autoLayoutPositions(
     components.push(comp);
   }
 
+  /** What the component hangs from: every internet node, or one edge device and its twins. */
+  function topRow(comp: string[]): string[] {
+    for (const types of TOP_TYPES) {
+      const found = comp.filter((id) => types.includes(byId.get(id)!.type!));
+      if (found.length === 0) continue;
+      if (types === TOP_TYPES[0]) return found;
+      const top = busiest(found);
+      const others = (id: string, twin: string) => [...adj.get(id)!].filter((n) => n !== twin).sort().join();
+      return found.filter((id) => id === top || others(id, top) === others(top, id));
+    }
+    return [busiest(comp)];
+  }
+
+  /** The best-connected of `ids`; the first given wins a tie. */
+  function busiest(ids: string[]): string {
+    return ids.reduce((best, id) => (adj.get(id)!.size > adj.get(best)!.size ? id : best));
+  }
+
   function layoutComponent(comp: string[]): {
     local: Map<string, { x: number; y: number }>;
     w: number;
@@ -98,20 +119,8 @@ export function autoLayoutPositions(
       return { local, w: n.width, h: n.height };
     }
 
-    // Root at the highest-degree node (deterministic tie-break by id).
-    let root = comp[0]!;
-    let bestDeg = -1;
-    for (const id of comp) {
-      const deg = adj.get(id)!.size;
-      if (deg > bestDeg || (deg === bestDeg && id < root)) {
-        bestDeg = deg;
-        root = id;
-      }
-    }
-
-    // Layer = BFS depth from the root.
-    const depth = new Map<string, number>([[root, 0]]);
-    const queue = [root];
+    const depth = new Map<string, number>(topRow(comp).map((id) => [id, 0]));
+    const queue = [...depth.keys()];
     while (queue.length) {
       const id = queue.shift()!;
       for (const m of adj.get(id)!) {
@@ -121,11 +130,11 @@ export function autoLayoutPositions(
         }
       }
     }
-    for (const id of comp) if (!depth.has(id)) depth.set(id, 0);
 
-    const maxDepth = Math.max(...comp.map((id) => depth.get(id)!));
-    const layers: string[][] = Array.from({ length: maxDepth + 1 }, () => []);
-    for (const id of comp) layers[depth.get(id)!]!.push(id);
+    const maxDepth = Math.max(...depth.values());
+    const drawn: string[][] = Array.from({ length: maxDepth + 1 }, () => []);
+    for (const id of comp) drawn[depth.get(id)!]!.push(id);
+    const layers = orderRows(drawn, adj);
 
     const rowH = layers.map((layer) =>
       Math.max(...layer.map((id) => byId.get(id)!.height)),
@@ -182,4 +191,119 @@ export function autoLayoutPositions(
     });
   }
   return pos;
+}
+
+/** What belongs at the top of a drawing, best first. */
+const TOP_TYPES: DeviceType[][] = [['isp', 'internet-gateway'], ['modem'], ['firewall'], ['router']];
+
+type Adjacency = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** How hard rows are to read: links that cross, and links that run behind a device in their own row. */
+function tangle(rows: string[][], adj: Adjacency): number {
+  let cost = 0;
+  rows.forEach((row, r) => {
+    const at = new Map(row.map((id, i) => [id, i]));
+    const below = new Map((rows[r + 1] ?? []).map((id, i) => [id, i]));
+    const ends: number[] = []; // lower ends so far, sorted: each one further right is a crossing
+    row.forEach((id, i) => {
+      const lower: number[] = [];
+      for (const n of adj.get(id)!) {
+        const j = at.get(n);
+        if (j !== undefined && j > i) cost += 2 * (j - i - 1);
+        const k = below.get(n);
+        if (k !== undefined) lower.push(k);
+      }
+      for (const k of lower) cost += ends.length - upperBound(ends, k);
+      for (const k of lower) ends.splice(upperBound(ends, k), 0, k);
+    });
+  });
+  return cost;
+}
+
+function upperBound(sorted: readonly number[], x: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]! <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Same row, but devices linked to each other stand side by side. */
+function chained(row: string[], adj: Adjacency): string[] {
+  const left = new Set(row);
+  const out: string[] = [];
+  const take = (first: string) => {
+    let next: string | undefined = first;
+    while (next !== undefined) {
+      const id: string = next;
+      left.delete(id);
+      out.push(id);
+      next = row.find((n) => left.has(n) && adj.get(id)!.has(n));
+    }
+  };
+  // Start a chain from one of its ends, so it doesn't have to double back.
+  const peers = (id: string) => row.filter((n) => adj.get(id)!.has(n)).length;
+  const ends = row.filter((id) => peers(id) === 1);
+  for (const id of row) {
+    if (!left.has(id)) continue;
+    if (peers(id) > 1) {
+      const end = ends.find((e) => left.has(e) && reaches(e, id, row, adj));
+      if (end) take(end);
+    }
+    if (left.has(id)) take(id);
+  }
+  return out;
+}
+
+function reaches(from: string, to: string, row: string[], adj: Adjacency): boolean {
+  const seen = new Set([from]);
+  const queue = [from];
+  for (const id of queue) {
+    if (id === to) return true;
+    for (const n of row) {
+      if (!seen.has(n) && adj.get(id)!.has(n)) {
+        seen.add(n);
+        queue.push(n);
+      }
+    }
+  }
+  return false;
+}
+
+/** Order each row by where its neighbours stand (barycentre sweeps), keeping the least tangled. */
+function orderRows(rows: string[][], adj: Adjacency): string[][] {
+  let best = rows;
+  let least = tangle(rows, adj);
+  let current = rows;
+  const consider = (candidate: string[][]) => {
+    const cost = tangle(candidate, adj);
+    if (cost < least) {
+      best = candidate;
+      least = cost;
+    }
+  };
+  for (let sweep = 0; sweep < 6 && least > 0; sweep++) {
+    const down = sweep % 2 === 0;
+    const next = current.map((r) => [...r]);
+    for (let k = 1; k < next.length; k++) {
+      const r = down ? k : next.length - 1 - k;
+      const beside = next[down ? r - 1 : r + 1]!;
+      const at = new Map(beside.map((id, i) => [id, (i + 0.5) / beside.length]));
+      const weight = new Map(
+        next[r]!.map((id, i) => {
+          const near = [...adj.get(id)!].flatMap((n) => at.get(n) ?? []);
+          const mean = near.reduce((s, x) => s + x, 0) / near.length;
+          return [id, near.length ? mean : (i + 0.5) / next[r]!.length];
+        }),
+      );
+      next[r]!.sort((a, b) => weight.get(a)! - weight.get(b)!);
+    }
+    current = next;
+    consider(next);
+    consider(next.map((r) => chained(r, adj)));
+  }
+  return best;
 }

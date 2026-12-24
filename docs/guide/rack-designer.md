@@ -26,11 +26,14 @@ Racks are measured in **U** ([rack units](glossary.md#u-rack-unit)); one U is
 ## Two ways to look
 
 - **Row view** shows all your racks side by side, like walking down a server
-  room aisle. Drag equipment between racks, search across them, show the rear,
+  room aisle. Drag equipment between racks, show the rear,
   and color everything by **status**, **owner**, or what happens **if power
   feed A or B fails**. A summary strip adds up space, power and weight.
 - **Single rack** shows one rack up close. Flip between **Front** and **Rear**;
   equipment mounted at the back doesn't clash with equipment at the front.
+
+**Find any device** searches every rack by name, model, owner, asset tag, serial or VLAN.
+Press **Enter** for the next match and **Shift+Enter** for the one before.
 
 <p align="center">
   <img src="../assets/screens/rack-row.jpg" alt="The row view with several racks side by side" width="90%">
@@ -48,6 +51,11 @@ more), each drawn like the real hardware.
   side rails.
 - **Parts list**: paste a quote or parts list as text and NexMap mounts the
   equipment for you, bottom-up, telling you about any lines it didn't recognise.
+
+Gear you unmount, and gear left by a deleted rack, waits under **Unplaced gear** at the top of
+the Library. Click or drag it back into any rack, or delete it.
+
+Select nothing to rename the rack, set its power and weight caps, or delete it.
 
 Select a device to edit its placement, hardware, power, cabling and asset
 details on the right. Select several to edit them together, for example to
@@ -95,7 +103,7 @@ covers **this rack** or **all racks**:
 | Export | What you get |
 | --- | --- |
 | **Install packet** (PDF or PNG) | The rack drawing plus tables of every cable, power cord and power-strip outlet |
-| **Cable schedule** (CSV) | Every cable: from, to, color, label, length |
+| **Cable schedule** (CSV) | Every cable: rack, U and port at both ends, color, label, length |
 | **Power cords** / **Power strips** (CSV) | Which device plugs into which outlet |
 | **Bill of materials** (CSV) | A parts list for ordering |
 | **Labels** (PDF or print) | Labels for cables, devices and patch panels, see below |

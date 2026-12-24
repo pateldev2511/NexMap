@@ -1,3 +1,4 @@
+import { keys } from '@/lib/platform';
 import type { CanvasMode, Projection } from '@/store/projectStore';
 import { NexIcon, type NexIconName } from '@/ui/icons/NexIcon';
 import { ColourButton } from './colour/ColourLegend';
@@ -91,7 +92,7 @@ export function CanvasToolbar({
       <button
         className={styles.icon}
         onClick={onTidy}
-        title="Tidy up: straighten rows, columns and gaps. Keeps your arrangement (Cmd+Shift+L)"
+        title={`Tidy up: straighten rows, columns and gaps. Keeps your arrangement (${keys('⌘⇧L')})`}
         aria-label="Tidy up"
       >
         <NexIcon name="tidy" />
@@ -114,7 +115,7 @@ export function CanvasToolbar({
         className={styles.icon}
         onClick={onUndo}
         disabled={!canUndo}
-        title="Undo (Cmd+Z)"
+        title={`Undo (${keys('⌘Z')})`}
         aria-label="Undo"
       >
         <NexIcon name="undo" />
@@ -123,7 +124,7 @@ export function CanvasToolbar({
         className={styles.icon}
         onClick={onRedo}
         disabled={!canRedo}
-        title="Redo (Cmd+Shift+Z)"
+        title={`Redo (${keys('⌘⇧Z')})`}
         aria-label="Redo"
       >
         <NexIcon name="redo" />

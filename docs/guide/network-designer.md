@@ -39,8 +39,9 @@ Every kind of device you can add, 35 in all, grouped as **Common**,
 **Network**, **Compute & Storage**, **Endpoints**, **Physical** and **Cloud**.
 Type in **Search components** to find one quickly.
 
-- **Drag** a device onto the canvas to add it.
-- Or **double-click empty canvas** to pick one from a quick menu at that spot.
+- **Click** a device to add it in the middle of the view, or **drag** it to where you
+  want it.
+- Or **double-click empty canvas** and type a few letters to pick any device at that spot.
 
 At the bottom, **Layers** let you split a big design into parts (say,
 "Wired" and "Wi-Fi"). You can add layers, hide or lock them, and change their order.
@@ -63,7 +64,8 @@ At the bottom, **Layers** let you split a big design into parts (say,
 
 When you select something, a small **selection toolbar** appears next to it
 with align, distribute, group, duplicate and delete buttons. Right-click for
-more, including **Lock** so a device can't be moved by accident.
+more, including **Lock** so a device can't be moved by accident. On a phone the toolbar
+shows only the buttons that apply.
 
 ## 4 · The canvas
 
@@ -75,6 +77,9 @@ Your diagram lives here.
   include **Fit to screen** (<kbd>Ctrl</kbd>+<kbd>0</kbd>), and
   <kbd>2</kbd> zooms to whatever is selected.
 - **Find a device:** <kbd>Ctrl</kbd>+<kbd>F</kbd>, then type its name, address or role.
+- **Copy a branch:** duplicating or pasting several devices keeps the links between them.
+  Copies get the next free name (`SW-1` becomes `SW-2`) and no IP address, because an
+  address belongs to one device.
 - **Rename in place:** double-click a device's label.
 - The small **minimap** in the corner shows where you are in a big diagram.
 
@@ -131,6 +136,11 @@ exports and prints. VLAN colors are in the **VLANs** panel.
 every connection the same look. Labels avoid devices and each other; to place
 one yourself, use **Label position** in the Inspector.
 
+**With several things selected:** the fields they share. Change one and it changes on
+all of them, as a single undo step. A field that says *They differ* stays as it is until
+you pick something. With devices selected you can also set the VLANs, speed and routing of
+every connection between them.
+
 **With nothing selected:** the project's name.
 
 ## 6 · The panels
@@ -163,7 +173,7 @@ how many issues NexMap has found.
 
 Press <kbd>Ctrl</kbd>+<kbd>K</kbd> and type what you want to do. Some examples:
 
-- **"Add router"** or **"Insert: Home Wi-Fi"** to build quickly.
+- **"Add router"** (connected to the selected device, if exactly one is selected) or **"Insert: Home Wi-Fi"** to build quickly.
 - **"Auto-assign IP addresses"** to address every device.
 - **"Scan for single points of failure"** or **"Add a redundant twin"** for resilience.
 - **"Toggle 2D / isometric"**, **"Presentation"**, **"Topology outline"**.
@@ -189,6 +199,8 @@ vlan 10 name=Users
 
 - `type name` adds a device; extra details go after it as `key=value`.
 - `A - B` connects two devices (`->` adds an arrow).
+- New devices are placed with the internet or firewall on top and a row per hop below it.
+  Devices already on the canvas stay where they are.
 - Put quotes around names with spaces.
 
 Mistakes are listed line by line as you type. **Apply** replaces the whole

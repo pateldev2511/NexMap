@@ -34,6 +34,7 @@ import { PortTrace } from './PortTrace';
 import { deleteStakes, deviceStakes, ruleFixes, ruleFixLabel } from '@/model/ruleStakes';
 import { RichTextEditor } from './RichTextEditor';
 import { ComboBox } from './ComboBox';
+import { MultiInspector } from './MultiInspector';
 import { LinkVlans } from './LinkVlans';
 import styles from './Inspector.module.css';
 
@@ -1340,13 +1341,15 @@ export function Inspector() {
       }
     }
   } else {
+    const devices = ids.flatMap((id) => store().getDevice(id) ?? []);
+    const links = ids.flatMap((id) => store().getLink(id) ?? []);
+    const between = store()
+      .linksAll()
+      .filter((l) => selection.has(l.sourceId) && selection.has(l.targetId));
     head = `${ids.length} selected`;
     body = (
       <>
-        <div className={styles.empty}>
-          {ids.length} objects selected. Press Delete to remove them, or drag to move
-          together. Per-field multi-edit comes later.
-        </div>
+        <MultiInspector key={ids.join()} devices={devices} links={links.length ? links : between} between={links.length === 0} />
         <DeleteStakes ids={ids} noun="these" />
       </>
     );

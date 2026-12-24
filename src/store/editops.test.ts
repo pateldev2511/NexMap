@@ -3,6 +3,7 @@
  * (it's a singleton) and resets via newProject between cases.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createSubnet } from '@/model/schema';
 import { useProjectStore } from './projectStore';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -327,5 +328,50 @@ describe('z-order', () => {
     expect(s().getDevice(a)!.z ?? 0).toBeLessThan(s().getDevice(b)!.z ?? 0);
     s().undo();
     expect(s().getDevice(a)!.z ?? 0).toBe(0);
+  });
+});
+
+describe('summon and duplicate-IP feedback', () => {
+  it('connects a new device only to the one selected device, and says so', () => {
+    const a = s().addDeviceAt('switch', 0, 0);
+    s().reportViewCenter({ x: 50, y: 50 });
+    s().select([]);
+    s().summonDevice('server');
+    expect(s().linksAll()).toHaveLength(0);
+    s().select([a]);
+    s().summonDevice('router', { connect: false });
+    expect(s().linksAll()).toHaveLength(0);
+    s().select([a]);
+    s().summonDevice('firewall');
+    expect(s().linksAll()).toHaveLength(1);
+    expect(s().flash).toBe(`Added Firewall, connected to ${s().getDevice(a)!.name}.`);
+  });
+
+  it('a duplicate IP with no subnet is not reported as no duplicate', () => {
+    for (const x of [0, 200]) s().updateDevice(s().addDeviceAt('server', x, 0), {}, { managementIp: '10.0.0.11' });
+    expect(s().deduplicateIps()).toBe(0);
+    expect(s().flash).toBe(
+      'Couldn’t change 10.0.0.11: no subnet in the IP Plan covers it. Add its subnet there, then try again.',
+    );
+    s().importSemantics([createSubnet('10.0.0.0/24')], []);
+    expect(s().deduplicateIps()).toBe(1);
+  });
+});
+
+describe('what a copied device takes along', () => {
+  it('keeps the hardware, not the slot, serial, tag or address', () => {
+    s().newProject('2026-01-01T00:00:00.000Z');
+    const rack = s().addRack('R1');
+    const id = s().addDeviceAt('server', 0, 0);
+    s().updateDevice(id, {}, {
+      name: 'srv-01', watts: 400, depthMm: 700, descriptionHtml: '<b>db</b>', powerFeed: 'AB', ruSpan: 2, iconScale: 1.5, locked: true,
+      rackId: rack, ru: 5, side: 'front', serial: 'SN1', assetTag: 'A1', managementIp: '10.0.0.5',
+    });
+    s().select([id]);
+    s().duplicateSelection();
+    const copy = s().devicesAll().find((d) => d.id !== id)!;
+    expect(copy).toMatchObject({ name: 'srv-02', watts: 400, depthMm: 700, descriptionHtml: '<b>db</b>', powerFeed: 'AB', ruSpan: 2, iconScale: 1.5 });
+    for (const k of ['rackId', 'ru', 'side', 'serial', 'assetTag', 'managementIp', 'locked'] as const) expect(copy[k], k).toBeUndefined();
+    expect(s().getDevice(id)!.serial).toBe('SN1');
   });
 });

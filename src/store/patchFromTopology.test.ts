@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from './projectStore';
 import { RACK_TEMPLATES } from '@/rack/rackTemplates';
+import { keys } from '@/lib/platform';
 
 const s = () => useProjectStore.getState();
 beforeEach(() => {
@@ -21,7 +22,7 @@ describe('patchFromTopology', () => {
     expect(s().patchFromTopology()).toBe(1);
     const [c] = s().rackCablesAll();
     expect(c).toMatchObject({ label: 'P-001', lengthFt: 5 });
-    expect(s().flash).toBe('Patched 1 link as P-001 — 1 link has an end outside a rack. ⌘Z undoes it.');
+    expect(s().flash).toBe(`Patched 1 link as P-001 — 1 link has an end outside a rack. ${keys('⌘Z')} undoes it.`);
 
     expect(s().patchFromTopology()).toBe(0);
     expect(s().flash).toBe('Every link between racked gear already has a cable — 1 link has an end outside a rack.');

@@ -40,15 +40,15 @@ describe('rackPhotoSkins — deterministic model skins', () => {
       expect(rackPhotoSkinKey(device)).toBe(key);
       expect(svg.length).toBeGreaterThan(200);
       expect(svg).not.toContain('var(');
-      // The vendor always leads the label, so it is always visible.
-      expect(svg).toContain(device.vendor!);
       // The model may be TRUNCATED: a faceplate name is clamped to its reserved
       // brand margin (faceZones.labelRoom) so it cannot run through the vents and
       // jack rows, which it used to do on every 1U device. What must hold is that
       // whatever IS drawn is a genuine prefix of the full label, never mangled text.
-      const drawn = /data-facelabel="1"[^>]*>([^<]*)</.exec(svg)?.[1] ?? '';
+      // The hostname leads; the model is the line under it.
+      const [name, drawn = ''] = [...svg.matchAll(/data-facelabel="1"[^>]*>([^<]*)</g)].map((m) => m[1]!);
+      expect(device.name.startsWith(name!.replace(/…$/, ''))).toBe(true);
       expect(drawn.length).toBeGreaterThan(0);
-      const full = `${device.vendor} ${device.model}`;
+      const full = device.model!;
       // fitText uses '...' and trims before appending it.
       const visible = drawn.replace(/(\.\.\.|…)$/, '').trimEnd();
       expect(full.startsWith(visible)).toBe(true);

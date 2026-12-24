@@ -59,6 +59,11 @@ export function exportLinksCsv(links: Link[], devices: Device[]): string {
     'target_interface',
     'type',
     'bandwidth',
+    'vlan',
+    'native_vlan',
+    'mode',
+    'lacp',
+    'circuit_id',
   ];
   const rows = links.map((l) => [
     l.name ?? '',
@@ -68,6 +73,11 @@ export function exportLinksCsv(links: Link[], devices: Device[]): string {
     l.targetInterface ?? '',
     l.linkType ?? '',
     l.bandwidth ?? '',
+    l.vlan ?? '',
+    l.nativeVlan ?? '',
+    l.mode ?? '',
+    l.lacp ?? '',
+    l.circuitId ?? '',
   ]);
   return toCsv(headers, rows);
 }

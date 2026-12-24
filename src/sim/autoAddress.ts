@@ -251,6 +251,20 @@ export function planDeduplicateIps(
   return assignments;
 }
 
+/** The first shared address `planDeduplicateIps` can't fix, and why. Null when nothing is shared. */
+export function unresolvedDuplicateIp(
+  devices: readonly Device[],
+  subnets: readonly Subnet[],
+): { ip: string; why: 'no-subnet' | 'subnet-full' } | null {
+  const seen = new Set<string>();
+  for (const slot of addressSlots(devices)) {
+    const ip = stripPrefix(slot.ip);
+    if (seen.has(ip)) return { ip, why: subnets.some((s) => ipInCidr(ip, s.cidr)) ? 'subnet-full' : 'no-subnet' };
+    seen.add(ip);
+  }
+  return null;
+}
+
 /** A per-port address assignment (schema v5 bulk auto-address). */
 export interface InterfaceAddress {
   deviceId: string;

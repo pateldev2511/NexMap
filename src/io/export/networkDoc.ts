@@ -12,6 +12,7 @@
 import { analyzeHealth } from '@/lib/health';
 import { subnetUsage, usableHostRange } from '@/lib/ipam';
 import { parseCidr, parseIpv4, stripPrefix } from '@/lib/ipcidr';
+import { parseVlanList } from '@/model/colourBy';
 import { defaultDeviceName } from '@/model/schema';
 import type {
   Device,
@@ -502,12 +503,18 @@ function vlanSection(
       if (i.vlan !== undefined) tagged.set(i.vlan, (tagged.get(i.vlan) ?? 0) + 1);
     }
   }
+  const known = new Set(doc.vlans.map((v) => v.vlanId));
+  const carried = new Map<number, number>();
+  for (const l of doc.links) {
+    const ids = new Set([...parseVlanList(l.vlan, known), ...parseVlanList(l.nativeVlan, known)]);
+    for (const id of ids) carried.set(id, (carried.get(id) ?? 0) + 1);
+  }
   const vlans = [...doc.vlans].sort((a, b) => a.vlanId - b.vlanId || cmp(a.name, b.name));
   return {
     id: mint('VLANs'),
     title: 'VLANs',
     table: {
-      columns: ['ID', 'Name', 'Subnets', 'Ports tagged'],
+      columns: ['ID', 'Name', 'Subnets', 'Ports', 'Connections'],
       rows: vlans.map((v) => [
         String(v.vlanId),
         v.name,
@@ -516,6 +523,7 @@ function vlanSection(
           .map((s) => (s.name ? `${s.name} (${s.cidr})` : s.cidr))
           .join(', '),
         String(tagged.get(v.vlanId) ?? 0),
+        String(carried.get(v.vlanId) ?? 0),
       ]),
     },
   };
@@ -1091,7 +1099,8 @@ nav ol{margin:0;padding-left:1.3rem;columns:2 16rem}
 nav li{break-inside:avoid}
 a{color:var(--accent)}
 table{border-collapse:collapse;width:100%;font-size:.9rem}
-th,td{padding:.35rem .6rem;border:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th,td{padding:.35rem .6rem;border:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
+td.long{overflow-wrap:anywhere}
 thead th{background:var(--head);position:sticky;top:0}
 tbody tr:nth-child(even){background:var(--zebra)}
 .wrap{margin:.6rem 0 1rem}
@@ -1100,11 +1109,15 @@ figure.diagram svg{max-width:100%;height:auto}
 footer{padding-top:2rem;padding-bottom:2rem;font-size:.85rem}
 @media (max-width:800px){.wrap{overflow-x:auto}table{min-width:36rem}}
 @page{margin:16mm}
+@page wide{size:landscape;margin:12mm}
 @media print{
 body{background:#fff;color:#000;font-size:11pt}
 :root{--bg:#fff;--fg:#000;--muted:#444;--line:#999;--zebra:#f2f2f2;--head:#e4e4e4;--accent:#000}
 header,nav,main,footer{max-width:none;padding:0}
 section.top{break-before:auto}
+.intro{break-after:avoid}
+.wide{page:wide}
+.wide table{font-size:.75rem}
 tr{page-break-inside:avoid;break-inside:avoid}
 thead{display:table-header-group}
 thead th{position:static}
@@ -1113,12 +1126,24 @@ figure.diagram{break-inside:avoid}
 a{text-decoration:none}
 }`;
 
+/** More columns than an upright page has room for. */
+const WIDE_COLUMNS = 6;
+/** A word this long may break anywhere; shorter ones never do. */
+const LONG_WORD = /\S{25}/;
+
+/** The table without the columns nothing is recorded in. */
+function filledColumns(t: DocTable): DocTable {
+  const keep = t.columns.map((_, i) => i === 0 || t.rows.some((r) => r[i]));
+  const pick = (cells: string[]) => cells.filter((_, i) => keep[i]);
+  return { ...t, columns: pick(t.columns), rows: t.rows.map((r) => pick(t.columns.map((_, i) => r[i] ?? ''))) };
+}
+
 function htmlTable(t: DocTable): string {
   const head = `<thead><tr>${t.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>`;
   const body = t.rows
     .map(
       (r) =>
-        `<tr>${t.columns.map((_, i) => `<td>${esc(r[i] ?? '')}</td>`).join('')}</tr>`,
+        `<tr>${t.columns.map((_, i) => `<td${LONG_WORD.test(r[i] ?? '') ? ' class="long"' : ''}>${esc(r[i] ?? '')}</td>`).join('')}</tr>`,
     )
     .join('\n');
   return `<div class="wrap"><table>${head}<tbody>\n${body}\n</tbody></table></div>`;
@@ -1126,15 +1151,17 @@ function htmlTable(t: DocTable): string {
 
 function htmlSection(s: DocSection, depth: number, out: string[]): void {
   const h = Math.min(depth, 6);
+  const table = s.table?.rows.length ? filledColumns(s.table) : null;
+  const wide = table && table.columns.length > WIDE_COLUMNS ? ' wide' : '';
   out.push(
-    `<section id="${s.id}" class="${depth === 2 ? 'top' : 'sub'}">`,
+    `<section id="${s.id}" class="${depth === 2 ? 'top' : 'sub'}${wide}">`,
     `<h${h}>${esc(s.title)}</h${h}>`,
   );
   if (s.intro) out.push(`<p class="intro">${esc(s.intro)}</p>`);
   for (const p of s.paragraphs ?? []) out.push(`<p>${esc(p)}</p>`);
   if (s.bullets?.length)
     out.push(`<ul>${s.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`);
-  if (s.table && s.table.rows.length) out.push(htmlTable(s.table));
+  if (table) out.push(htmlTable(table));
   for (const sub of s.subsections ?? []) htmlSection(sub, depth + 1, out);
   out.push('</section>');
 }

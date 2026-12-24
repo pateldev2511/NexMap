@@ -104,7 +104,7 @@ export function buildStandaloneHtml(svg: string, meta: StandaloneHtmlMeta): stri
   header .meta { font-size: 12px; opacity: 0.7; }
   header .spacer { flex: 1; }
   header button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.4); background: transparent; color: inherit; cursor: pointer; }
-  #nx-stage { flex: 1; overflow: hidden; touch-action: none; cursor: grab; display: grid; place-items: center; }
+  #nx-stage { flex: 1; overflow: hidden; touch-action: none; cursor: grab; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-width: 0; min-height: 0; }
   #nx-stage:active { cursor: grabbing; }
   #nx-stage svg { max-width: 100%; max-height: 100%; }
   #nx-stage svg .nx-hit { filter: drop-shadow(0 0 3px #f5a524) drop-shadow(0 0 8px #f5a524); }
