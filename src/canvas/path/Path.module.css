@@ -1,0 +1,91 @@
+.route {
+  pointer-events: none;
+  --route: var(--sev-error);
+}
+.route.reachable {
+  --route: #1a8a4b;
+}
+:global(:root[data-theme='dark']) .route.reachable {
+  --route: #35c275;
+}
+.route.likely {
+  --route: #b45309;
+}
+:global(:root[data-theme='dark']) .route.likely {
+  --route: var(--sev-warn);
+}
+.casing,
+.line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.casing {
+  stroke: var(--canvas-bg);
+  stroke-width: 9;
+}
+.line {
+  stroke: var(--route);
+  stroke-width: 5;
+}
+/* The colour is not the only sign that something stops it. */
+.blocked .line {
+  stroke-dasharray: 10 9;
+}
+.arrow {
+  fill: var(--route);
+  stroke: var(--canvas-bg);
+  stroke-width: 2;
+  paint-order: stroke;
+}
+.stop rect {
+  fill: var(--route);
+  stroke: var(--canvas-bg);
+  stroke-width: 2;
+}
+.stop text {
+  fill: #fff;
+  font: 700 11px var(--font-ui);
+  text-anchor: middle;
+}
+:global(:root[data-theme='dark']) .stop text {
+  fill: #0d1117;
+}
+.hint {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 14px;
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-2);
+  color: var(--chrome-fg);
+  font: 500 13px var(--font-ui);
+}
+.hint button {
+  flex: none;
+  border: none;
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: var(--control-bg);
+  color: var(--chrome-fg-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.hint button:hover {
+  background: var(--control-hover);
+  color: var(--chrome-fg);
+}
+.hint button:focus-visible {
+  outline: 2px solid var(--accent);
+}

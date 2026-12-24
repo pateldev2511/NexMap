@@ -1,5 +1,6 @@
 import type { CanvasMode, Projection } from '@/store/projectStore';
 import { NexIcon, type NexIconName } from '@/ui/icons/NexIcon';
+import { ColourButton } from './colour/ColourLegend';
 import styles from './CanvasToolbar.module.css';
 
 interface Props {
@@ -95,6 +96,7 @@ export function CanvasToolbar({
       >
         <NexIcon name="auto-layout" />
       </button>
+      <ColourButton className={styles.icon!} activeClass={styles.active!} />
       <span className={styles.divider} />
       <button
         className={`${styles.tool} ${flowMode ? styles.active : ''}`}

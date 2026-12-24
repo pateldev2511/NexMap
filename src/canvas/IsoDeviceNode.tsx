@@ -8,6 +8,8 @@ import { placeDevice } from './sprites';
 import { isoProjectPx, type IsoTile } from './iso';
 import { NodeInfoCard } from './NodeInfoCard';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
+import { GroupPlate } from './colour/GroupPlate';
+import type { GroupTag } from '@/model/colourBy';
 import { HoldsBadge, RuleBadge } from './RuleBadge';
 import styles from './Canvas.module.css';
 
@@ -32,6 +34,8 @@ interface IsoDeviceNodeProps {
    * is a "fail this device" toggle and reports that as its pressed state (#87).
    */
   flowFailed?: boolean;
+  /** "Colour by" only: the groups it is in (none = neutral). Absent = no view on. */
+  tag?: GroupTag;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onLabelDoubleClick?: (e: React.MouseEvent, id: string) => void;
   onActivate?: (id: string) => void;
@@ -55,13 +59,14 @@ function IsoDeviceNodeImpl({
   holdsUp = 0,
   holdsEnforced = false,
   flowFailed,
+  tag,
   onPointerDown,
   onLabelDoubleClick,
   onActivate,
 }: IsoDeviceNodeProps) {
   const visual = deviceVisual(device.type);
   const typeName = defaultDeviceName(device.type);
-  const ariaLabel = `${device.name || typeName}, ${typeName}${
+  const ariaLabel = `${device.name || typeName}, ${typeName}${tag?.names ? `, ${tag.names}` : ''}${
     device.managementIp ? `, ${device.managementIp}` : ''
   }${device.locked ? ', locked' : ''}${breaksRule ? ', breaks a declared rule' : ''}${
     holdsUp > 0 ? (holdsEnforced ? ', holds up an enforced rule' : ', holds up a declared rule') : ''
@@ -109,6 +114,7 @@ function IsoDeviceNodeImpl({
           style={{ fill: `color-mix(in srgb, ${accent} 14%, transparent)` }}
         />
       )}
+      {tag && <GroupPlate tag={tag} x={ax} y={ay} w={aw} h={ah} floorX={c.x} floorY={c.y} lod={lod} />}
       <ellipse
         className={styles.deviceIconHalo}
         cx={c.x}
