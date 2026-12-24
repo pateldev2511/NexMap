@@ -122,6 +122,15 @@ Shows and edits whatever you've selected.
 arrows, straight or right-angled, color, thickness); which port it uses at
 each end; and [VLAN / trunk](glossary.md#trunk) settings.
 
+**Several VLANs on one connection:** select the link and pick its VLANs under
+**VLAN / Trunk**, or type a new one like `40 Servers`. Tick **One line per VLAN**
+to draw each as its own colored line with its name. The same labels appear in
+exports and prints. VLAN colors are in the **VLANs** panel.
+
+**Right-click a link** to make it straight, right-angled or curved, or to give
+every connection the same look. Labels avoid devices and each other; to place
+one yourself, use **Label position** in the Inspector.
+
 **With nothing selected:** the project's name.
 
 ## 6 · The panels

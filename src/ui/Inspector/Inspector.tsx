@@ -34,6 +34,7 @@ import { PortTrace } from './PortTrace';
 import { deleteStakes, deviceStakes, ruleFixes, ruleFixLabel } from '@/model/ruleStakes';
 import { RichTextEditor } from './RichTextEditor';
 import { ComboBox } from './ComboBox';
+import { LinkVlans } from './LinkVlans';
 import styles from './Inspector.module.css';
 
 /**
@@ -797,12 +798,13 @@ function LinkInspector({ link }: { link: Link }) {
           <select
             value={link.routing ?? 'straight'}
             onChange={(e) => {
-              set('routing', e.target.value as 'straight' | 'orthogonal');
+              set('routing', e.target.value as Link['routing']);
               endEdit();
             }}
           >
             <option value="straight">Straight</option>
             <option value="orthogonal">Orthogonal (elbow)</option>
+            <option value="curved">Curved</option>
           </select>
         </Field>
         <Field label="Auto-route">
@@ -819,7 +821,7 @@ function LinkInspector({ link }: { link: Link }) {
           <div className={styles.ipRow}>
             <input
               type="color"
-              value={link.color ?? '#94a3b8'}
+              value={link.color ?? '#4a5a72'}
               onChange={(e) => set('color', e.target.value)}
               onBlur={endEdit}
               aria-label="Link color"
@@ -832,7 +834,7 @@ function LinkInspector({ link }: { link: Link }) {
                 set('color', undefined);
                 endEdit();
               }}
-              title="Clear manual color — fall back to health tint / default"
+              title="Clear the color: it follows the VLAN it carries, or a health warning"
             >
               Auto
             </button>
@@ -856,6 +858,43 @@ function LinkInspector({ link }: { link: Link }) {
             </span>
           </div>
         </Field>
+        <Field label="Label position">
+          <div className={styles.ipRow}>
+            <input
+              type="range"
+              min={5}
+              max={95}
+              step={1}
+              value={Math.round((link.labelAt ?? 0.5) * 100)}
+              onChange={(e) => set('labelAt', Number(e.target.value) / 100)}
+              onPointerUp={endEdit}
+              onBlur={endEdit}
+              aria-label="Label position along the link"
+              style={{ flex: '1 1 auto' }}
+            />
+            <button
+              type="button"
+              className={styles.suggestBtn}
+              disabled={link.labelAt === undefined}
+              onClick={() => {
+                set('labelAt', undefined);
+                endEdit();
+              }}
+              title="Put the label wherever it covers nothing"
+            >
+              Auto
+            </button>
+          </div>
+        </Field>
+        <button
+          type="button"
+          className={styles.suggestBtn}
+          style={{ padding: '5px 10px' }}
+          onClick={() => useProjectStore.getState().applyLinkLook(link.id)}
+          title="Give every connection this line, arrow, routing and width"
+        >
+          Use this look for all connections
+        </button>
         {(link.waypoints?.length ?? 0) > 0 && (
           <Field label="Waypoints">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -908,6 +947,7 @@ function LinkInspector({ link }: { link: Link }) {
       </div>
       <div className={styles.group}>
         <div className={styles.groupTitle}>VLAN / Trunk</div>
+        <LinkVlans link={link} />
         <Field label="Mode">
           <select
             value={link.mode ?? ''}
@@ -921,7 +961,7 @@ function LinkInspector({ link }: { link: Link }) {
             <option value="trunk">Trunk</option>
           </select>
         </Field>
-        <Field label="VLANs carried">
+        <Field label="VLANs as text">
           <input
             value={link.vlan ?? ''}
             placeholder="10,20,30"

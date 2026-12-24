@@ -57,7 +57,10 @@ test('network links are only colored by risk while the Health tab is open', asyn
   await page.goto('/');
   await page.getByRole('button', { name: /Network Designer/ }).first().click();
   await page.getByRole('button', { name: /Branch office/ }).click();
-  const amber = () => page.locator('path[class*="_link_"][style*="217, 119, 6"]').count();
+  const amber = () => 
+    page
+      .locator('[data-strand]')
+      .evaluateAll((els) => els.filter((e) => getComputedStyle(e).stroke === 'rgb(217, 119, 6)').length);
   await page.waitForTimeout(600); // health is debounced
   expect(await amber()).toBe(0);
   const health = page.getByRole('button', { name: /^Health/ });

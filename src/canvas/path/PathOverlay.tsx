@@ -1,10 +1,12 @@
 import { memo } from 'react';
 import type { Device, Link } from '@/model/types';
 import { useProjectStore } from '@/store/projectStore';
-import { linkRenderPoints, pairKey, pathD, type Pt } from '../connector';
+import { pairKey, pathD, type Pt } from '../connector';
+import { drawnLine } from '../linkScene';
 import { placeDevice } from '../sprites';
 import { GRID_SIZE } from '../viewport';
 import { isoProjectPx, type IsoTile } from '../iso';
+import { vlanLooks } from '@/model/vlanLook';
 import { usePathStore } from './pathStore';
 import styles from './Path.module.css';
 
@@ -26,13 +28,14 @@ function arrows(pts: readonly Pt[]): string {
 }
 
 /** The found route, drawn over the links it uses. Lives in the scene, under the devices. */
-export const PathLine = memo(function PathLine() {
+export const PathLine = memo(function PathLine({ iso }: { iso: boolean }) {
   const route = usePathStore((s) => s.route);
   useProjectStore((s) => (route ? s.rev : 0)); // follow the devices when they move
   const flow = useProjectStore((s) => s.flowMode);
   if (!route || flow || route.linkIds.length === 0) return null;
   const st = useProjectStore.getState();
   const legs: Pt[][] = [];
+  const vlans = vlanLooks(st.vlansAll(), st.linksAll());
   const pairs = new Map<string, Link[]>();
   for (const l of st.linksAll()) (pairs.get(pairKey(l)) ?? pairs.set(pairKey(l), []).get(pairKey(l))!).push(l);
   route.linkIds.forEach((id, i) => {
@@ -41,7 +44,7 @@ export const PathLine = memo(function PathLine() {
     const b = l && st.getDevice(l.targetId);
     if (!l || !a || !b) return;
     const group = pairs.get(pairKey(l)) ?? [l];
-    const pts = linkRenderPoints(l, a, b, group.findIndex((x) => x.id === id), group.length);
+    const pts = drawnLine(l, group, a, b, iso, vlans);
     legs.push(l.sourceId === route.deviceIds[i] ? pts : [...pts].reverse());
   });
   const d = legs.map(pathD).join(' ');
