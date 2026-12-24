@@ -3,7 +3,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { cspString } from './src/lib/csp';
+import { cspString } from './src/lib/csp.ts';
 
 // Inject the strict CSP <meta> into the PRODUCTION index.html only. The dev server is
 // left uncapped so Vite's HMR websocket and React-refresh preamble keep working. This
