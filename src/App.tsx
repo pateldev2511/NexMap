@@ -865,7 +865,7 @@ export function App() {
             />
           )}
           {persistence.error && <ErrorToast message={persistence.error} />}
-          {persistence.notice && (
+          {persistence.notice && !flash && (
             <NoticeToast message={persistence.notice} onDismiss={persistence.dismissNotice} />
           )}
           {flash && (
@@ -1229,13 +1229,12 @@ export function App() {
                 { id: 'export', label: 'Export…', hint: '⌘E', group: 'File', run: () => setExporting(true) },
                 { id: 'import', label: 'Import…', group: 'File', run: () => setImporting({}) },
                 { id: 'nextext', label: 'NexText (describe in text)…', group: 'Build', run: () => setNexText(true) },
-                { id: 'layout', label: 'Auto-layout (tidy)', group: 'View', run: () => st().autoLayout() },
                 {
-                  id: 'layout-by-site',
-                  label: 'Auto-layout by site',
-                  hint: "uses each device's Location",
+                  id: 'tidy',
+                  label: 'Tidy up',
+                  hint: 'align rows, columns and gaps; keeps your layout',
                   group: 'View',
-                  run: () => st().autoLayoutBySite(),
+                  run: () => void import('./canvas/tidyUp').then((m) => m.tidyDiagram()),
                 },
                 {
                   id: 'projection',

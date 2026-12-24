@@ -19,7 +19,7 @@ export type NexIconName =
   | 'target'
   | 'fabric'
   | 'hub'
-  | 'auto-layout'
+  | 'tidy'
   | 'zoom-in'
   | 'zoom-out'
   | 'fit-screen'
@@ -277,13 +277,15 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M12 2v3.2M12 18.8V22M2 12h3.2M18.8 12H22M5.1 5.1l2.3 2.3M16.6 16.6l2.3 2.3M18.9 5.1l-2.3 2.3M7.4 16.6l-2.3 2.3" />
     </>
   ),
-  'auto-layout': (
+  tidy: (
     <>
-      <rect x="4" y="4" width="5" height="5" rx="1.2" />
-      <rect x="15" y="4" width="5" height="5" rx="1.2" />
-      <rect x="4" y="15" width="5" height="5" rx="1.2" />
-      <rect x="15" y="15" width="5" height="5" rx="1.2" />
-      <path d="M9 6.5h6M6.5 9v6M17.5 9v6M9 17.5h6" />
+      <path d="M4 5h16" strokeDasharray="2 2.4" />
+      <rect x="4" y="8.5" width="4.4" height="4.4" rx="1.1" />
+      <rect x="9.8" y="8.5" width="4.4" height="4.4" rx="1.1" />
+      <rect x="15.6" y="8.5" width="4.4" height="4.4" rx="1.1" />
+      <rect x="4" y="15.4" width="4.4" height="4.4" rx="1.1" />
+      <rect x="9.8" y="15.4" width="4.4" height="4.4" rx="1.1" />
+      <rect x="15.6" y="15.4" width="4.4" height="4.4" rx="1.1" />
     </>
   ),
   'zoom-in': (
