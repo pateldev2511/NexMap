@@ -128,6 +128,8 @@ and export an installation packet for whoever does the work.
   and cable lists (CSV), or a complete ZIP handoff package.
 - **Document it in one click**: an as-built document with the diagram,
   inventory, IP plan, port maps and risks, as a printable page or Markdown.
+- **Starter device configs** from the design, for Cisco IOS, Arista, Junos,
+  Aruba AOS-CX, MikroTik and Linux netplan, with a TODO for anything missing.
 - **Compare two versions** of a design and get a change log.
 
 ### Test it before you build it

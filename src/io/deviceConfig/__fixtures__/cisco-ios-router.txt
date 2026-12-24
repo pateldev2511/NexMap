@@ -1,0 +1,31 @@
+! edge router (HQ network)
+! Cisco IOS / IOS-XE
+!
+! Starting point made by NexMap from the network diagram. Review it before use.
+! It holds only what the diagram records. TODO marks what is missing.
+! Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+!
+hostname edge-router
+!
+interface Gi0/0/0
+   description to ISP
+   ip address 192.0.2.2 255.255.255.252
+   no shutdown
+   exit
+!
+interface Gi0/0/1
+   description to core-sw
+   no shutdown
+   exit
+!
+interface Gi0/0/1.10
+   encapsulation dot1Q 10
+   ip address 10.0.10.1 255.255.255.0
+   no shutdown
+   exit
+!
+interface Loopback0
+   ipv6 address 2001:db8::1/64
+   exit
+!
+! TODO: no default route: the diagram does not record the next hop

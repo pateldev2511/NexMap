@@ -1,0 +1,27 @@
+# db01 (HQ network)
+# Linux netplan
+#
+# Starting point made by NexMap from the network diagram. Review it before use.
+# It holds only what the diagram records. TODO marks what is missing.
+# Not included: logins, SNMP, access rules, spanning tree, routing protocols.
+
+# Netplan does not set the hostname. Run this once instead:
+# hostnamectl set-hostname db01
+
+network:
+  version: 2
+  ethernets:
+    "eno1":
+      addresses:
+        - "10.0.10.21/24"
+      routes:
+        - to: "0.0.0.0/0"
+          via: "10.0.10.1"
+  vlans:
+    "eno1.99":
+      id: 99
+      link: "eno1"
+      addresses:
+        - "10.0.99.21/24"
+
+# TODO: the diagram does not record DNS servers

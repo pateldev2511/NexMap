@@ -106,6 +106,9 @@ const CompareDialog = lazy(() =>
   import('./ui/dialogs/CompareDialog').then((m) => ({ default: m.CompareDialog })),
 );
 const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
+const DeviceConfigsDialog = lazy(() =>
+  import('./ui/dialogs/DeviceConfigsDialog').then((m) => ({ default: m.DeviceConfigsDialog })),
+);
 
 /** Warm both designers' chunks in idle time, once per page. */
 let prefetched = false;
@@ -229,6 +232,7 @@ export function App() {
   const [subnetCalc, setSubnetCalc] = useState<{ cidr?: string } | null>(null);
   const [showCompare, setShowCompare] = useState(false);
   const [labels, setLabels] = useState<{ rackId?: string } | null>(null);
+  const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
   // since App owns the dialogs but doesn't pass props that deep.
   useEffect(
@@ -237,6 +241,7 @@ export function App() {
         if (r.dialog === 'subnet-calc') setSubnetCalc({ cidr: r.cidr });
         else if (r.dialog === 'compare') setShowCompare(true);
         else if (r.dialog === 'labels') setLabels({ rackId: r.rackId });
+        else if (r.dialog === 'configs') setConfigs({ deviceId: r.deviceId });
       }),
     [],
   );
@@ -574,6 +579,10 @@ export function App() {
                 </button>
               </>
             )}
+            <button className={shell.menuItem} onClick={() => { setConfigs({}); close(); }}>
+              <NexIcon name="inspector" />
+              <span>Device configs</span>
+            </button>
             <button className={shell.menuItem} onClick={() => { switchDesigner(); close(); }}>
               <NexIcon name="rack" />
               <span>{mode === 'rack' ? 'Open in Network designer' : 'Open in Rack designer'}</span>
@@ -855,6 +864,7 @@ export function App() {
             )}
             {showCompare && <CompareDialog onClose={() => setShowCompare(false)} />}
             {labels && <LabelDialog rackId={labels.rackId} onClose={() => setLabels(null)} />}
+            {configs && <DeviceConfigsDialog deviceId={configs.deviceId} onClose={() => setConfigs(null)} />}
             {showSettings && (
               <SettingsDialog
                 theme={theme}
@@ -891,6 +901,13 @@ export function App() {
                   hint: 'cables, devices and patch panels',
                   group: 'File',
                   run: () => setLabels({}),
+                },
+                {
+                  id: 'configs',
+                  label: 'Device configs (Cisco, Arista, Junos, Aruba, MikroTik, netplan)…',
+                  hint: 'starter configurations from the diagram',
+                  group: 'File',
+                  run: () => setConfigs({}),
                 },
               ];
               // Conductor (slice 1): summon a device by name. Type its name in the
@@ -1241,7 +1258,7 @@ export function App() {
                 },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare', 'labels']);
+              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'shortcuts', 'about', 'compare', 'labels', 'configs']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
