@@ -58,6 +58,24 @@ describe('normalizeWheel', () => {
 });
 
 describe('resolveWheel — the contract table', () => {
+  it('a trackpad pinch gets somewhere: ~70px of small deltas doubles the size', () => {
+    let scale = 1;
+    for (let i = 0; i < 14; i++) {
+      const r = resolveWheel(normalizeWheel(ev({ deltaY: -5, ctrlKey: true })), 'pan');
+      if (r.kind === 'zoom') scale *= r.factor;
+    }
+    expect(scale).toBeGreaterThan(1.9);
+    expect(scale).toBeLessThan(2.2);
+  });
+
+  it('pinching in and out by the same amount returns to where it started', () => {
+    const f = (dy: number) => {
+      const r = resolveWheel(normalizeWheel(ev({ deltaY: dy, ctrlKey: true })), 'pan');
+      return r.kind === 'zoom' ? r.factor : NaN;
+    };
+    for (const d of [0.7, 4, 18, 60, 400]) expect(f(d) * f(-d)).toBeCloseTo(1, 10);
+  });
+
   it('ctrl/pinch zooms under BOTH prefs', () => {
     const n = normalizeWheel(ev({ deltaY: -120, ctrlKey: true }));
     expect(resolveWheel(n, 'pan').kind).toBe('zoom');

@@ -335,3 +335,11 @@ describe('deviceFaceParts — hide faceplate name labels', () => {
     expect(join(deviceFaceParts(cisco, panel, 'front', true))).toContain('url(#rkLedG)');
   });
 });
+
+describe('rack art stays cheap to repaint', () => {
+  it('uses no SVG filters: blurs re-run on every repaint and sank panning to 3 fps', () => {
+    expect(RACK_ART_DEFS).not.toContain('<filter');
+    for (const type of ['switch', 'server', 'ups', 'patch-panel', 'generic'] as DeviceType[])
+      expect(join(deviceFaceParts(dev(type), panel))).not.toContain('filter=');
+  });
+});

@@ -210,6 +210,33 @@
   pointer-events: none;
 }
 
+/* One-line name card, drawn as SVG. Matches .infoCardInner. */
+.plainShadow {
+  fill: #020617;
+  opacity: 0.09;
+  pointer-events: none;
+}
+
+.plainCard {
+  cursor: text;
+}
+
+.plainCard rect {
+  fill: var(--chrome-bg);
+  stroke: var(--chrome-border);
+}
+
+.plainCard .plainSelected {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.plainCard text {
+  fill: var(--chrome-fg);
+  font: 700 12px var(--font-ui);
+  text-anchor: middle;
+}
+
 .infoCardBox {
   height: 100%;
   display: flex;
@@ -596,6 +623,11 @@
 .dimmed {
   opacity: var(--focus-dim, 0.42);
   transition: opacity 120ms ease-out;
+}
+
+/* Fading hundreds of nodes at once repaints them all, ten times over. Just switch. */
+.crowded .dimmed {
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

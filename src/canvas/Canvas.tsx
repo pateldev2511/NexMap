@@ -14,6 +14,7 @@ import { SelectionToolbar, ToolbarSep } from '@/ui/SelectionToolbar';
 import { QuickCreateMenu } from './QuickCreateMenu';
 import { placeToolbar } from '@/ui/toolbarPlace';
 import { normalizeWheel, resolveWheel, MomentumGuard } from '@/input/wheel';
+import { useGestureLayer } from '@/input/useGestureLayer';
 import { keyboardRouter } from '@/input/router';
 import { markGestureComplete } from '@/input/quiet';
 import {
@@ -28,6 +29,7 @@ import {
 import { DeviceNode } from './DeviceNode';
 import { IsoDeviceNode } from './IsoDeviceNode';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
+import { nodeLod, type NodeLod } from './deviceVisuals';
 import { IsoTextNode } from './IsoTextNode';
 import { ObjectNode } from './ObjectNode';
 import { placeDevice } from './sprites';
@@ -206,6 +208,20 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     (e: MachineEvent, mods?: { alt?: boolean; shift?: boolean }) => void
   >(() => {});
   const viewportRef = useRef<Viewport>(initialViewport);
+  // The scene groups move on the graphics card while the view is in motion.
+  const sceneRef = useRef<SVGGElement>(null);
+  const isoSceneRef = useRef<SVGGElement>(null);
+  const sceneMoving = useGestureLayer(sceneRef);
+  const isoSceneMoving = useGestureLayer(isoSceneRef);
+  const firstView = useRef(true);
+  useLayoutEffect(() => {
+    if (firstView.current) {
+      firstView.current = false;
+      return;
+    }
+    sceneMoving();
+    isoSceneMoving();
+  }, [viewport, sceneMoving, isoSceneMoving]);
   const projectionRef = useRef<'flat' | 'iso'>('flat');
   const altHeld = useRef(false);
   // Set after a right-button drag-pan so the trailing contextmenu is suppressed.
@@ -215,6 +231,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // array and only mints a new identity when the visible id-set or model rev
   // actually changes — so viewport-only frames keep the same reference and the
   // layer's memo holds (W1c).
+  const devicesStableRef = useRef<{ sig: string; arr: Device[] }>({ sig: '', arr: [] });
   const linksStableRef = useRef<{ sig: string; arr: Link[] }>({ sig: '', arr: [] });
 
   const setPending = useCallback((id: string | null) => {
@@ -305,12 +322,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   }, [focusTick]);
 
   // Object IDs carrying an error/critical issue → canvas badge.
-  const errorIds = new Set<string>();
-  for (const i of issues) {
-    if (i.severity === 'error' || i.severity === 'critical') {
-      for (const id of i.objectIds) errorIds.add(id);
-    }
-  }
+  const errorIds = useMemo(
+    () =>
+      new Set(
+        issues
+          .filter((i) => i.severity === 'error' || i.severity === 'critical')
+          .flatMap((i) => i.objectIds),
+      ),
+    [issues],
+  );
 
   useLayoutEffect(() => {
     const el = rootRef.current;
@@ -1546,7 +1566,15 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     // Margin keeps just-off-screen content mounted so panning doesn't pop nodes
     // in at the edges. Iso needs more headroom (the projection skews bounds).
     const m = projection === 'iso' ? 200 : 96;
-    return { x: b.x - m, y: b.y - m, width: b.width + 2 * m, height: b.height + 2 * m };
+    // Move the box in half-screen steps, not with every pixel: each device entering or
+    // leaving repaints the whole scene, so do it rarely and well off-screen. The step is
+    // rounded to a power of two so a zoom doesn't shift it every frame either.
+    const step = 2 ** Math.ceil(Math.log2(Math.max(64, Math.min(b.width, b.height) / 2)));
+    const x0 = Math.floor((b.x - m) / step) * step;
+    const y0 = Math.floor((b.y - m) / step) * step;
+    const x1 = Math.ceil((b.x + b.width + m) / step) * step;
+    const y1 = Math.ceil((b.y + b.height + m) / step) * step;
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
   })();
   const vis = (layerId: string) => store().isLayerVisible(layerId);
   const devices = (size.w > 0 ? store().visibleDevices(box) : []).filter((d) =>
@@ -1590,6 +1618,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     linksStableRef.current = { sig: linksSig, arr: links };
   }
   const stableLinks = linksStableRef.current.arr;
+  // Same for devices: a pan that brings nothing new into view must not walk N nodes.
+  const devicesSig = rev + '|' + devices.map((d) => d.id).join(',');
+  if (devicesStableRef.current.sig !== devicesSig) {
+    devicesStableRef.current = { sig: devicesSig, arr: devices };
+  }
+  const stableDevices = devicesStableRef.current.arr;
+  const lod = nodeLod(viewport.scale);
   const guides = store().alignGuides();
   const movableSelCount = [...selection].filter(
     (id) => store().getDevice(id) || store().getObject(id),
@@ -1631,7 +1666,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         : mode === 'connect' || mode === 'lasso'
           ? styles.connectMode
           : ''
-  }${flipping ? ' ' + styles.flip : ''}`;
+  }${flipping ? ' ' + styles.flip : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
   const gridStep = 16 * viewport.scale;
 
   return (
@@ -1718,6 +1753,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         )}
 
         <g
+          ref={sceneRef}
           transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})${
             projection === 'iso' ? ' ' + ISO_MATRIX : ''
           }`}
@@ -1969,21 +2005,20 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               );
             })()}
 
-          {projection !== 'iso' &&
-            devices.map((dev) => (
-              <DeviceNode
-                dimmed={selection.size > 0 && !selection.has(dev.id)}
-                key={dev.id}
-                device={dev}
-                selected={selection.has(dev.id)}
-                scale={viewport.scale}
-                validTarget={linkTarget === dev.id || pendingSource === dev.id}
-                hasIssue={errorIds.has(dev.id)}
-                onPointerDown={onDevicePointerDown}
-                onActivate={onActivateNode}
-                onLabelDoubleClick={onLabelDoubleClick}
-              />
-            ))}
+          {projection !== 'iso' && (
+            <DeviceLayer
+              devices={stableDevices}
+              iso={false}
+              lod={lod}
+              selection={selection}
+              targetId={linkTarget}
+              sourceId={pendingSource}
+              errorIds={errorIds}
+              onPointerDown={onDevicePointerDown}
+              onActivate={onActivateNode}
+              onLabelDoubleClick={onLabelDoubleClick}
+            />
+          )}
 
           {linkFlash &&
             (() => {
@@ -2069,26 +2104,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             sheared by the iso matrix so glyphs/labels stay crisp. */}
         {projection === 'iso' && (
           <g
+            ref={isoSceneRef}
             transform={`translate(${viewport.tx} ${viewport.ty}) scale(${viewport.scale})`}
           >
-            {[...devices]
-              .sort((a, b) => a.x + a.y - (b.x + b.y)) // painter's: far tiles first
-              .map((dev) => (
-                <IsoDeviceNode
-                  dimmed={selection.size > 0 && !selection.has(dev.id)}
-                  key={dev.id}
-                  device={dev}
-                  selected={selection.has(dev.id)}
-                  scale={viewport.scale}
-                  gridSize={GRID_SIZE}
-                  tile={ISO_TILE}
-                  validTarget={linkTarget === dev.id || pendingSource === dev.id}
-                  hasIssue={errorIds.has(dev.id)}
-                  onPointerDown={onDevicePointerDown}
-                  onActivate={onActivateNode}
-                  onLabelDoubleClick={onLabelDoubleClick}
-                />
-              ))}
+            <DeviceLayer
+              devices={stableDevices}
+              iso
+              lod={lod}
+              selection={selection}
+              targetId={linkTarget}
+              sourceId={pendingSource}
+              errorIds={errorIds}
+              onPointerDown={onDevicePointerDown}
+              onActivate={onActivateNode}
+              onLabelDoubleClick={onLabelDoubleClick}
+            />
             {texts.map((o) =>
               o.kind === 'text' ? (
                 <IsoTextNode
@@ -2489,6 +2519,55 @@ function FlatSelectionToolbar({
     </SelectionToolbar>
   );
 }
+
+/**
+ * Every visible device. Memoized as a whole on top of the per-node memo: with hundreds of
+ * devices, merely creating and comparing N elements per frame is what made panning heavy.
+ */
+const DeviceLayer = memo(function DeviceLayer({
+  devices,
+  iso,
+  lod,
+  selection,
+  targetId,
+  sourceId,
+  errorIds,
+  ...handlers
+}: {
+  devices: Device[];
+  iso: boolean;
+  lod: NodeLod;
+  selection: ReadonlySet<string>;
+  targetId: string | null;
+  sourceId: string | null;
+  errorIds: ReadonlySet<string>;
+  onPointerDown: (e: React.PointerEvent, id: string) => void;
+  onActivate: (id: string) => void;
+  onLabelDoubleClick: (e: React.MouseEvent, id: string) => void;
+}) {
+  // Painter's order in iso: far tiles first.
+  const ordered = iso ? [...devices].sort((a, b) => a.x + a.y - (b.x + b.y)) : devices;
+  return (
+    <>
+      {ordered.map((dev) => {
+        const node = {
+          device: dev,
+          lod,
+          selected: selection.has(dev.id),
+          dimmed: selection.size > 0 && !selection.has(dev.id),
+          validTarget: targetId === dev.id || sourceId === dev.id,
+          hasIssue: errorIds.has(dev.id),
+          ...handlers,
+        };
+        return iso ? (
+          <IsoDeviceNode key={dev.id} {...node} gridSize={GRID_SIZE} tile={ISO_TILE} />
+        ) : (
+          <DeviceNode key={dev.id} {...node} />
+        );
+      })}
+    </>
+  );
+});
 
 /** Where a device offers its connect handles: the middle of each side. */
 function connectHandles(d: Device): { x: number; y: number }[] {

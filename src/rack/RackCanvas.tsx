@@ -38,6 +38,7 @@ import {
 } from '@/input/machine';
 import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
+import { useGestureLayer } from '@/input/useGestureLayer';
 import { getWheelAction, getConnectMode } from '@/lib/prefs';
 import { consumeRackWheelHint, RACK_WHEEL_HINT_EVENT } from './wheelHint';
 import { markGestureComplete } from '@/input/quiet';
@@ -239,7 +240,7 @@ const RackFocusScene = memo(function RackFocusScene({
           >
             <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
             {/* layered cable: soft shadow, pale jacket highlight, colored core, plug ends */}
-            <path d={dPath} fill="none" stroke="#020617" strokeWidth={w + 5} strokeLinecap="round" opacity={op * 0.24} filter="url(#rkCableShadow)" />
+            <path d={dPath} fill="none" stroke="#020617" strokeWidth={w + 5} strokeLinecap="round" opacity={op * 0.28} transform="translate(0.6 2.2)" />
             <path d={dPath} fill="none" stroke="#f8fafc" strokeWidth={w + 2.4} strokeLinecap="round" opacity={op * 0.86} />
             <path d={dPath} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" opacity={op} />
             <path d={dPath} fill="none" stroke="#ffffff" strokeWidth={0.9} strokeLinecap="round" opacity={op * 0.5} />
@@ -355,7 +356,15 @@ export function RackCanvas({
   // changes. Wheel zooms toward the cursor; MIDDLE-mouse drags pan (left button is owned
   // by marquee / device-drag / port-cable, so panning must not steal it).
   const containerRef = useRef<HTMLDivElement>(null);
-  const [vp, setVp] = useState<Viewport>(IDENTITY);
+  const [vp, setVpState] = useState<Viewport>(IDENTITY);
+  const moving = useGestureLayer(svgRef);
+  const setVp = useCallback(
+    (next: Viewport | ((v: Viewport) => Viewport)) => {
+      moving();
+      setVpState(next);
+    },
+    [moving],
+  );
   const vpRef = useRef(vp);
   vpRef.current = vp;
   const rectOf = () => containerRef.current?.getBoundingClientRect();
@@ -865,7 +874,7 @@ export function RackCanvas({
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      style={{ transformOrigin: '0 0', transform: `translate(${vp.tx}px, ${vp.ty}px) scale(${vp.scale})` }}
+      style={{ transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
       onPointerDown={onCanvasDown}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('text/rack-preset')) return;

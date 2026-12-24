@@ -217,7 +217,7 @@ function customPhotoParts(device: Device, p: Rect, href: string): string[] {
   const fontSize = Math.max(7, Math.min(10, p.h * 0.19));
   const maxChars = Math.max(8, Math.floor((p.w - 18) / (fontSize * 0.58)));
   return [
-    `<rect x="${n(p.x)}" y="${n(p.y + 1.2)}" width="${n(p.w)}" height="${n(p.h)}" rx="3" fill="#020617" fill-opacity="0.34" filter="url(#rkDeviceShadow)"/>`,
+    `<rect x="${n(p.x)}" y="${n(p.y + 1.2)}" width="${n(p.w)}" height="${n(p.h)}" rx="3" fill="#020617" fill-opacity="0.34"/>`,
     `<image href="${escapeXml(href)}" x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" preserveAspectRatio="none"/>`,
     `<rect x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="3" fill="none" stroke="#0a0e12" stroke-width="1"/>`,
     `<rect x="${n(p.x + 1.3)}" y="${n(p.y + 1.2)}" width="${n(p.w - 2.6)}" height="${n(Math.min(p.h * 0.3, 12))}" rx="2.4" fill="#ffffff" fill-opacity="0.14"/>`,

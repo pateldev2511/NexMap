@@ -46,6 +46,13 @@ export function deviceVisual(type: DeviceType): DeviceVisual {
   return VISUALS[type] ?? VISUALS.generic;
 }
 
-/** Below this zoom, hide secondary detail; below the second, icons only (LOD). */
-export const LOD_LABEL_HIDE = 0.5;
-export const LOD_GLYPH_ONLY = 0.25;
+/** Node level of detail by zoom: names go first, then the artwork gives way to a letter. */
+export type NodeLod = 'full' | 'art' | 'glyph';
+export const LODS: Record<NodeLod, { label: boolean; art: boolean }> = {
+  full: { label: true, art: true },
+  art: { label: false, art: true },
+  glyph: { label: false, art: false },
+};
+export function nodeLod(scale: number): NodeLod {
+  return scale >= 0.5 ? 'full' : scale >= 0.25 ? 'art' : 'glyph';
+}
