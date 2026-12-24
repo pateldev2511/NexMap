@@ -132,6 +132,13 @@
   outline: none;
 }
 
+/* A field a validation finding points at; clears as soon as the finding does. */
+.cellInvalid,
+.cellInvalid:hover,
+.cellInvalid:focus {
+  border-color: var(--sev-error);
+}
+
 .rowDelete {
   display: grid;
   place-items: center;
@@ -208,8 +215,85 @@
   background: var(--sev-info);
 }
 
+.issueBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+/* The message is the row's open action — a real button, so Tab + Enter reach it. */
 .issueMsg {
   color: var(--chrome-fg);
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.issueMsg:focus-visible,
+.issueChip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* One chip per affected object of a multi-object finding (both duplicates, etc.). */
+.issueTargets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.issueChip {
+  font: inherit;
+  font-size: 11px;
+  padding: 0 7px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.issueChip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* One-click Conductor fix for issues that have a safe, deterministic remedy. */
+.fixBtn {
+  margin-left: auto;
+  align-self: center;
+  flex: none;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--chrome-bg);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fixBtn:hover {
+  color: var(--chrome-bg);
+  background: var(--accent);
+}
+
+/* Header row offering the one-shot "fix everything safe" macro. */
+.fixAllRow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome-bg);
+}
+.fixAllLabel {
+  color: var(--chrome-fg-muted);
+  font-size: 12px;
 }
 
 .cleanState {
@@ -365,4 +449,379 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--chrome-fg-muted);
+}
+/* Rules tab — declarative invariants. */
+.rules {
+  display: flex;
+  flex-direction: column;
+}
+.rulesIntro {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--chrome-fg-muted);
+  border-bottom: 1px solid var(--chrome-border);
+}
+.ruleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+.ruleToggle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ruleToggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ruleText {
+  min-width: 0;
+  flex: 1;
+}
+.ruleLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--chrome-fg);
+}
+.ruleDesc {
+  font-size: 11.5px;
+  color: var(--chrome-fg-muted);
+}
+.ruleStatus {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+}
+.ruleOff {
+  color: var(--chrome-fg-subtle);
+  font-size: 11.5px;
+}
+.ruleMet {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sev-info);
+  font-weight: 600;
+}
+.ruleMet svg {
+  width: 14px;
+  height: 14px;
+}
+.ruleViolation {
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sev-warn);
+  background: var(--chrome-bg);
+  border: 1px solid var(--sev-warn);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ruleViolation:hover {
+  color: var(--chrome-bg);
+  background: var(--sev-warn);
+}
+
+.ruleActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ruleCount {
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sev-warn);
+  background: var(--chrome-bg);
+  border: 1px solid var(--sev-warn);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ruleCount:hover {
+  color: var(--chrome-bg);
+  background: var(--sev-warn);
+}
+.ruleRestore {
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--chrome-bg);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ruleRestore:hover {
+  color: var(--chrome-bg);
+  background: var(--accent);
+}
+
+.restoreAllRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome-bg);
+}
+.restoreAllLabel {
+  flex: 1;
+  font-size: 12px;
+  color: var(--chrome-fg-muted);
+}
+
+/* The "why" list under a broken rule: one row per offender. */
+.why {
+  list-style: none;
+  margin: 0;
+  padding: 2px 12px 8px 44px;
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome-bg-2);
+}
+.whyRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--chrome-fg);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.whyRow:hover {
+  background: var(--accent-soft);
+}
+.whyName {
+  flex: none;
+  min-width: 110px;
+  font-weight: 600;
+}
+.whyReason {
+  color: var(--chrome-fg-muted);
+}
+
+/* Custom (authored) rules section. */
+.customRules {
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--chrome-border);
+}
+.customHeader {
+  padding: 8px 12px 4px;
+  font-family: var(--font-mono-pre);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chrome-fg-subtle);
+}
+.ruleRemove {
+  flex: none;
+  margin-left: 8px;
+  width: 22px;
+  height: 22px;
+  line-height: 1;
+  font-size: 16px;
+  color: var(--chrome-fg-muted);
+  background: transparent;
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ruleRemove:hover {
+  color: var(--sev-error);
+  border-color: var(--sev-error);
+}
+.customAdd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 12px 12px;
+}
+.customAddLabel {
+  font-size: 12px;
+  color: var(--chrome-fg-muted);
+}
+.customInput {
+  width: 110px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+}
+.customNum {
+  width: 52px;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+}
+.customInput:focus,
+.customNum:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.ruleRestore:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.customKind {
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.customKind:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* "held up by N" on a met rule: the devices it can't lose. */
+.ruleHeld {
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ruleHeld:hover {
+  border-color: var(--accent);
+}
+
+/* − / + on a count or connectivity rule: loosen or tighten its minimum. */
+.ruleStep {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+.ruleStep button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--chrome-fg-muted);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ruleStep button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.ruleStep button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Rules intro: the summary, then save/load rules on the right. */
+.rulesIntroRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rulesFileActions {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+}
+.rulesFileActions button {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rulesFileActions button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Enforce a declared rule: a lock; pressed reads "enforced" in the accent colour. */
+.ruleEnforce {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-right: 8px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-fg-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.ruleEnforce svg {
+  width: 12px;
+  height: 12px;
+}
+.ruleEnforce:hover {
+  opacity: 1;
+  border-color: var(--chrome-border);
+}
+.ruleEnforceOn {
+  color: var(--accent);
+  border-color: var(--accent);
+  opacity: 1;
+}
+
+/* A why-row with a quick fix beside it ("Connect to C2"). */
+.whyItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.whyItem .whyRow {
+  flex: 1;
+  min-width: 0;
+}
+.whyFix {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--chrome-bg);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.whyFix:hover {
+  color: var(--chrome-bg);
+  background: var(--accent);
 }

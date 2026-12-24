@@ -128,6 +128,9 @@ function earPart(x: number, p: Rect): string {
   );
 }
 
+/** How far a 0U strip in the rail channel reaches over a full-width rear panel. */
+export const REAR_LABEL_INSET = 11;
+
 /**
  * Printed marking: maker small, model large, then the device's own name if there is height.
  * One string per line, each tagged, so "hide names" can drop them all.
@@ -137,10 +140,12 @@ export function labelPart(
   p: Rect,
   room: number,
   ink: { model: string; maker: string },
+  /** Extra left margin: rear faces keep clear of a 0U strip in the rail channel. */
+  inset = 0,
 ): string[] {
   const line = (t: string, size: number, y: number, fill: string, extra = '') =>
-    `<text data-facelabel="1" x="${n(p.x + 9)}" y="${n(y)}" font-family="Inter Variable,Inter,ui-sans-serif,system-ui,Helvetica,Arial,sans-serif" font-size="${n(size)}" fill="${fill}" ${extra}>` +
-    `${escapeXml(clampLabel(t.trim(), labelMaxChars(room, size)))}</text>`;
+    `<text data-facelabel="1" x="${n(p.x + 9 + inset)}" y="${n(y)}" font-family="Inter Variable,Inter,ui-sans-serif,system-ui,Helvetica,Arial,sans-serif" font-size="${n(size)}" fill="${fill}" ${extra}>` +
+    `${escapeXml(clampLabel(t.trim(), labelMaxChars(room - inset, size)))}</text>`;
   const tall = p.h >= 44;
   const size = tall ? 9.4 : 8.4;
   const maker = device.vendor?.trim() ?? '';
@@ -197,6 +202,7 @@ export function sfpPart(x: number, y: number, w: number, h: number): string {
 }
 
 export function drivePart(x: number, y: number, w: number, h: number): string {
+  if (w < 3 || h < 3) return ''; // a thumbnail with no room for the bay
   return (
     `<rect data-fx="drive" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="1" fill="#2b333d" stroke="#05070a" stroke-width="0.7"/>` +
     stamp('rkDrive', x + 0.4, y + 0.4, w - 0.8, h - 0.8) +

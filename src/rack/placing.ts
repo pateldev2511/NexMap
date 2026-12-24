@@ -4,8 +4,8 @@
  */
 import type { Device, Rack } from '@/model/types';
 import { deviceRect, type Rect } from './rackLayout';
-import type { RackDevicePreset } from './rackDevicePresets';
-import { isFullDepth, nearestFreeU, slotOf, type Slot } from './rackModel';
+import { presetSpan, type RackDevicePreset } from './rackDevicePresets';
+import { isFullDepth, isFullHeightRail, nearestFreeRail, nearestFreeU, slotOf, type Slot } from './rackModel';
 
 export interface Landing {
   rackId: string;
@@ -17,24 +17,37 @@ export interface Landing {
 
 /** Aim a preset at a U: it takes the nearest free slot rather than refusing a near miss. */
 export function landing(
-  preset: Pick<RackDevicePreset, 'type' | 'span' | 'mount' | 'label'>,
+  preset: Pick<RackDevicePreset, 'type' | 'span' | 'mount' | 'label' | 'fullHeight'>,
   rack: Rack,
   devices: readonly Device[],
   side: 'front' | 'rear',
   aimedU: number,
   /** Set when moving gear that is already mounted: it doesn't block itself, and keeps its bay. */
-  moving?: { id: string; bay: Slot['bay'] },
+  moving?: { id: string; bay: Slot['bay']; depthMm?: number },
 ): Landing {
   const mount = preset.mount ?? 'rack';
   const depth = isFullDepth(preset.type) ? 'full' : 'shallow';
-  const aim = Math.max(1, Math.min(aimedU, rack.ruHeight - preset.span + 1));
+  const span = presetSpan(preset, rack.ruHeight);
+  const aim = Math.max(1, Math.min(aimedU, rack.ruHeight - span + 1));
   const occupants = devices.filter((d) => d.rackId === rack.id);
-  const u = nearestFreeU(rack, occupants, preset.span, aim, side, moving?.bay ?? 'full', depth, moving?.id, mount);
+  // A rail item takes whichever 0U channel has room nearest.
+  const rail = mount === 'rail' ? nearestFreeRail(rack, occupants, span, aim, side, 'full', moving?.id) : null;
+  const u = mount === 'rail'
+    ? (rail?.ru ?? null)
+    : nearestFreeU(rack, occupants, span, aim, side, moving?.bay ?? 'full', depth, moving?.id, mount, moving?.depthMm);
   const at = u ?? aim;
-  const range = preset.span > 1 ? `U${at}–U${at + preset.span - 1}` : `U${at}`;
+  const range = span > 1 ? `U${at}–U${at + span - 1}` : `U${at}`;
   return {
     rackId: rack.id,
-    slot: { ru: at, ruSpan: preset.span, mount, side, bay: moving?.bay ?? 'full', depth },
+    slot: {
+      ru: at,
+      ruSpan: span,
+      mount,
+      side,
+      bay: mount === 'rail' ? (rail?.bay ?? 'right') : (moving?.bay ?? 'full'),
+      depth,
+      ...(moving?.depthMm ? { depthMm: moving.depthMm } : {}),
+    },
     ok: u != null,
     label: u == null ? `No room in ${rack.name}` : `${preset.label} → ${range}`,
   };
@@ -47,12 +60,16 @@ export function moveLanding(
   devices: readonly Device[],
   side: 'front' | 'rear',
   aimedU: number,
+  racks: readonly Rack[] = [rack],
 ): Landing {
   const s = slotOf(d);
+  // A strip that runs its rack's full height does the same in the next one.
+  const from = racks.find((r) => r.id === d.rackId);
+  const fullHeight = !!from && isFullHeightRail(d, from);
   return landing(
-    { type: d.type, span: s.ruSpan, mount: s.mount, label: d.name },
+    { type: d.type, span: s.ruSpan, mount: s.mount, label: d.name, fullHeight: fullHeight },
     rack, devices, side, aimedU,
-    { id: d.id, bay: s.bay },
+    { id: d.id, bay: s.bay, depthMm: s.depthMm },
   );
 }
 

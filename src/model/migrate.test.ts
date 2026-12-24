@@ -41,7 +41,7 @@ describe('loadDocument', () => {
     const doc = createEmptyDocument(NOW) as unknown as Record<string, unknown>;
     const hostile = JSON.stringify(doc).replace(
       '"devices":[]',
-      '"devices":[{"id":"x","__proto__":{"polluted":true}}]',
+      '"devices":[{"id":"x","type":"router","name":"R","x":0,"y":0,"width":56,"height":40,"__proto__":{"polluted":true}}]',
     );
     const result = loadDocument(hostile);
     // It loads (sanitized), and Object prototype is NOT polluted.
@@ -164,6 +164,117 @@ describe('migration v1 → v2 (first-class interfaces)', () => {
   });
 });
 
+describe('migration v4 → v5 (per-port IPs)', () => {
+  // A v4 doc with a device carrying an interface — but no `ip` field yet.
+  const v4Doc = () => ({
+    schemaVersion: 4,
+    appVersion: '0.1.0',
+    project: { id: 'p', name: 'Ports', createdAt: NOW, updatedAt: NOW, description: '', units: 'px' },
+    layers: [{ id: 'L', name: 'Default', visible: true, locked: false, order: 0 }],
+    devices: [
+      {
+        id: 'd1', kind: 'device', type: 'switch', name: 'SW1', x: 0, y: 0, width: 56, height: 40,
+        layerId: 'L', interfaces: [{ id: 'i1', name: 'Gi0/1' }],
+      },
+    ],
+    links: [],
+    objects: [],
+    vlans: [],
+    subnets: [],
+    racks: [],
+    rackCables: [],
+    views: [],
+    assets: [],
+    customFields: [],
+  });
+
+  it('stamps v5 and preserves interfaces unchanged (purely additive)', () => {
+    const result = loadDocument(JSON.stringify(v4Doc()));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.doc.schemaVersion).toBe(SCHEMA_VERSION);
+      expect(result.doc.devices[0]!.interfaces).toEqual([{ id: 'i1', name: 'Gi0/1' }]);
+    }
+  });
+
+  it('reports migratedFrom: 4 for a v4 file', () => {
+    const result = loadDocument(JSON.stringify(v4Doc()));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.migratedFrom).toBe(4);
+  });
+
+  it('preserves a port IP that is already present (forward-compat)', () => {
+    const doc = v4Doc() as Record<string, unknown>;
+    (doc.devices as Record<string, unknown>[])[0]!.interfaces = [{ id: 'i1', name: 'Gi0/1', ip: '10.0.0.2' }];
+    const result = loadDocument(JSON.stringify(doc));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.doc.devices[0]!.interfaces![0]!.ip).toBe('10.0.0.2');
+    }
+  });
+});
+
+describe('migration v5 → v6 (declarative invariants)', () => {
+  const v5Doc = () => ({
+    schemaVersion: 5,
+    appVersion: '0.1.0',
+    project: { id: 'p', name: 'Rules', createdAt: NOW, updatedAt: NOW, description: '', units: 'px' },
+    layers: [{ id: 'L', name: 'Default', visible: true, locked: false, order: 0 }],
+    devices: [],
+    links: [],
+    objects: [],
+    vlans: [],
+    subnets: [],
+    racks: [],
+    rackCables: [],
+    views: [],
+    assets: [],
+    customFields: [],
+  });
+
+  it('stamps v6 and adds an empty invariants list (purely additive)', () => {
+    const result = loadDocument(JSON.stringify(v5Doc()));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.doc.schemaVersion).toBe(SCHEMA_VERSION);
+      expect(result.doc.invariants).toEqual([]);
+    }
+  });
+
+  it('reports migratedFrom: 5 for a v5 file', () => {
+    const result = loadDocument(JSON.stringify(v5Doc()));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.migratedFrom).toBe(5);
+  });
+
+  it('preserves declared invariants already present, unknown ids included (forward-compat)', () => {
+    const doc = { ...v5Doc(), schemaVersion: 6, invariants: ['no-single-point-of-failure', 'future-rule'] };
+    const result = loadDocument(JSON.stringify(doc));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.doc.invariants).toEqual(['no-single-point-of-failure', 'future-rule']);
+    }
+  });
+
+  it('migrates v5 all the way to current, adding both invariants and customRules', () => {
+    const result = loadDocument(JSON.stringify(v5Doc()));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.doc.schemaVersion).toBe(SCHEMA_VERSION);
+      expect(result.doc.invariants).toEqual([]);
+      expect(result.doc.customRules).toEqual([]);
+    }
+  });
+
+  it('preserves authored custom rules already present (forward-compat)', () => {
+    const rule = { id: 'r1', kind: 'connectivity', fromRole: 'access', toRole: 'core', min: 2 };
+    const doc = { ...v5Doc(), schemaVersion: 7, invariants: [], customRules: [rule] };
+    const result = loadDocument(JSON.stringify(doc));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.doc.customRules).toEqual([rule]);
+  });
+});
+
 // CRITICAL: v3→v4 folds the flat text/heading/subheading fields of a text object
 // into an ordered `blocks` array and DELETES the old fields. One-way door on user
 // annotations — these guard the conversion end-to-end.
@@ -254,11 +365,11 @@ describe('migration v3 → v4 (rich callouts)', () => {
   });
 });
 
-// CRITICAL (IRON RULE): v4→v5 adds the location hierarchy. Purely ADDITIVE — it must
+// CRITICAL (IRON RULE): v7→v8 adds the location hierarchy. Purely ADDITIVE — it must
 // add `locations: []` and change NOTHING else. The legacy free-text `Rack.site` /
 // `Device.location` must survive UNCONVERTED: inventing a hierarchy from free text
 // would silently restructure the user's data.
-describe('migration v4 → v5 (location hierarchy)', () => {
+describe('migration v7 → v8 (location hierarchy)', () => {
   const v4Doc = () => ({
     schemaVersion: 4,
     appVersion: '0.1.0',
@@ -363,13 +474,30 @@ describe('migration v4 → v5 (location hierarchy)', () => {
     expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
     expect(doc.devices[0]!.interfaces).toEqual([]); // v1→v2
     expect(doc.rackCables).toEqual([]); // v2→v3
-    expect(doc.locations).toEqual([]); // v4→v5
+    expect(doc.locations).toEqual([]); // v7→v8
     expect(doc.devices[0]!.name).toBe('R1');
   });
 
-  it('REFUSES v6 — the too-new boundary moved with the bump (data safety)', () => {
-    expect(SCHEMA_VERSION).toBe(5);
-    const result = loadDocument(JSON.stringify({ ...v4Doc(), schemaVersion: 6 }));
+  it('keeps the locations of a v5 file written by the unreleased branch', () => {
+    // Two builds once stamped v5: this one had `locations`, the released one per-port IPs.
+    const doc = load({ ...v4Doc(), schemaVersion: 5, locations: [{ id: 'l1', name: 'HQ', kind: 'site' }] });
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(doc.locations).toHaveLength(1);
+    expect(doc.invariants).toEqual([]);
+  });
+
+  it('keeps the declared rules and port IPs of a released v7 file', () => {
+    const v7 = { ...v4Doc(), schemaVersion: 7, invariants: ['no-single-point-of-failure'], customRules: [] };
+    (v7.devices[0]!.interfaces[0] as { ip?: string }).ip = '10.0.0.2/24';
+    const doc = load(v7);
+    expect(doc.invariants).toEqual(['no-single-point-of-failure']);
+    expect(doc.devices[0]!.interfaces![0]!.ip).toBe('10.0.0.2/24');
+    expect(doc.locations).toEqual([]);
+  });
+
+  it('REFUSES the next version — the too-new boundary moved with the bump (data safety)', () => {
+    expect(SCHEMA_VERSION).toBe(8);
+    const result = loadDocument(JSON.stringify({ ...v4Doc(), schemaVersion: 9 }));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe('too-new');
   });

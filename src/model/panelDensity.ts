@@ -22,16 +22,16 @@ export function patchPanelRows(ports: number): number {
 }
 
 /**
- * How many keystone rows a chassis of `ruSpan` U can physically carry. One row per
- * U: a 1U panel is 24 ports, a 2U panel 48.
+ * How many keystone rows a chassis of `ruSpan` U can physically carry. High-density
+ * panels stack two staggered rows in 1U (48 ports), so that is the limit per U.
  */
 export function patchPanelRowCapacity(ruSpan: number): number {
-  return Math.max(1, Math.floor(ruSpan));
+  return Math.max(1, Math.floor(ruSpan)) * 2;
 }
 
 /**
  * True when a patch panel is asked to carry more ports than its height allows —
- * e.g. 48 ports in 1U. Reported by validation rather than silently redrawn,
+ * e.g. 96 ports in 1U. Reported by validation rather than silently redrawn,
  * because existing saved projects contain exactly this and their gear must not be
  * moved without the user asking.
  */

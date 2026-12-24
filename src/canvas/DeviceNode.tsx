@@ -3,9 +3,11 @@ import type { Device } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { defaultDeviceName } from '@/model/schema';
 import { deviceVisual, LODS, type NodeLod } from './deviceVisuals';
+import { BlueprintIcon } from './BlueprintIcon';
 import { DeviceSprite } from './DeviceSprite';
 import { placeDevice } from './sprites';
 import { NodeInfoCard } from './NodeInfoCard';
+import { HoldsBadge, RuleBadge } from './RuleBadge';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
 import styles from './Canvas.module.css';
 
@@ -21,6 +23,19 @@ interface DeviceNodeProps {
   validTarget?: boolean;
   /** Carries an error/critical validation issue → badge. */
   hasIssue?: boolean;
+  /** Breaks a declared rule (Conductor invariant) → rule badge. */
+  breaksRule?: boolean;
+  /** How many met declared rules can't lose this device (0/absent → none). */
+  holdsUp?: number;
+  /** At least one rule it holds up is enforced (a delete would be blocked). */
+  holdsEnforced?: boolean;
+  /** Draw in the blueprint skin (drafting ink) instead of the flat art. */
+  blueprint?: boolean;
+  /**
+   * Flow (stress-test) only: whether this device is pulled. When defined, the node
+   * is a "fail this device" toggle and reports that as its pressed state (#87).
+   */
+  flowFailed?: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   /** Double-click the on-top name label → edit it inline. */
   onLabelDoubleClick?: (e: React.MouseEvent, id: string) => void;
@@ -40,6 +55,11 @@ function DeviceNodeImpl({
   lod,
   validTarget,
   hasIssue,
+  breaksRule,
+  holdsUp = 0,
+  holdsEnforced = false,
+  blueprint = false,
+  flowFailed,
   onPointerDown,
   onLabelDoubleClick,
   onActivate,
@@ -52,7 +72,9 @@ function DeviceNodeImpl({
   const typeName = defaultDeviceName(device.type);
   const ariaLabel = `${device.name || typeName}, ${typeName}${
     device.managementIp ? `, ${device.managementIp}` : ''
-  }${device.locked ? ', locked' : ''}`;
+  }${device.locked ? ', locked' : ''}${breaksRule ? ', breaks a declared rule' : ''}${
+    holdsUp > 0 ? (holdsEnforced ? ', holds up an enforced rule' : ', holds up a declared rule') : ''
+  }`;
   const { label: showLabel, art: detailed } = LODS[lod];
   const { width, height } = device;
   const cx = width / 2;
@@ -70,7 +92,7 @@ function DeviceNodeImpl({
       tabIndex={0}
       role="button"
       aria-label={ariaLabel}
-      aria-pressed={selected}
+      aria-pressed={flowFailed ?? selected}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -96,7 +118,9 @@ function DeviceNodeImpl({
         height={ah + 14}
         rx={14}
       />
-      {detailed ? (
+      {detailed && blueprint ? (
+        <BlueprintIcon type={device.type} cx={cx} cy={cy} size={Math.max(aw, ah)} />
+      ) : detailed ? (
         <DeviceSprite className={styles.sprite} type={device.type} view="hero" at={art} />
       ) : (
         <text className={styles.glyph} x={cx} y={cy} fill={visual.accent}>
@@ -134,6 +158,8 @@ function DeviceNodeImpl({
           <circle className={styles.issueDot} cx={0} cy={3.4} r={1} />
         </g>
       )}
+      {breaksRule && detailed && <RuleBadge x={ax} y={ay} />}
+      {holdsUp > 0 && detailed && <HoldsBadge x={ax} y={ay + ah - 6} count={holdsUp} enforced={holdsEnforced} />}
     </g>
   );
 }

@@ -1,9 +1,12 @@
+import { memo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '@/store/projectStore';
 import type { CanvasObject, Device, DeviceType, Interface, Link } from '@/model/types';
 import { coupledPartner } from '@/model/coupling';
 import { NexIcon } from '@/ui/icons/NexIcon';
-import { isValidIp, isValidCidr } from '@/lib/ipcidr';
+import { isValidIp, isValidIpWithPrefix, stripPrefix, ipInCidr } from '@/lib/ipcidr';
 import { nextFreeHost } from '@/lib/ipam';
+import { usedAddresses } from '@/sim/autoAddress';
 import { defaultDeviceName } from '@/model/schema';
 import {
   bodyText,
@@ -16,7 +19,7 @@ import {
 import { VENDORS, MODELS, ROLES } from '@/lib/deviceCatalog';
 import { MIN_LINK_WIDTH, MAX_LINK_WIDTH, DEFAULT_LINK_WIDTH } from '@/canvas/connector';
 import { parseVlanId, VLAN_MIN, VLAN_MAX } from '@/rack/vlan';
-import { catalogForType, catalogById, catalogSpecLabel } from '@/rack/rackCatalog';
+import { catalogForType, catalogById, catalogPatch, catalogSpecLabel } from '@/rack/rackCatalog';
 import {
   MIN_ICON_SCALE,
   MAX_ICON_SCALE,
@@ -26,6 +29,7 @@ import {
   DEFAULT_LABEL_HEIGHT,
 } from '@/canvas/nodeCard';
 import { PortTrace } from './PortTrace';
+import { deleteStakes, deviceStakes, ruleFixes, ruleFixLabel } from '@/model/ruleStakes';
 import { RichTextEditor } from './RichTextEditor';
 import { ComboBox } from './ComboBox';
 import styles from './Inspector.module.css';
@@ -56,6 +60,11 @@ const DEVICE_TYPES: DeviceType[] = [
   'patch-panel',
   'ups',
   'camera',
+  'laptop',
+  'ip-phone',
+  'mobile',
+  'modem',
+  'nas',
   'vpc',
   'cloud-subnet',
   'internet-gateway',
@@ -72,7 +81,7 @@ const DEVICE_TYPES: DeviceType[] = [
 function ipError(value: string | undefined): string | null {
   const v = value?.trim();
   if (!v) return null;
-  if (v.includes('/')) return isValidCidr(v) ? null : 'Not a valid CIDR.';
+  if (v.includes('/')) return isValidIpWithPrefix(v) ? null : 'Not a valid CIDR.';
   return isValidIp(v) ? null : 'Not a valid IP address.';
 }
 
@@ -90,16 +99,13 @@ function DeviceInspector({ device }: { device: Device }) {
     );
   }
 
-  /** Fill vendor/model/power/weight from a known catalog model in one undoable edit.
+  /** Fill vendor/model/power/weight/depth from a known catalog model in one undoable edit.
    *  Deliberately does NOT change a placed device's U-span or rewire ports (safe). */
   function applyModel(id: string) {
     const m = catalogById(id);
     if (!m) return;
-    updateDevice(
-      device.id,
-      { vendor: device.vendor, model: device.model, watts: device.watts, weightKg: device.weightKg },
-      { vendor: m.vendor, model: m.model, watts: m.watts || undefined, weightKg: m.weightKg || undefined },
-    );
+    const { before, after } = catalogPatch(device, m);
+    updateDevice(device.id, before, after);
     endEdit();
   }
 
@@ -110,11 +116,11 @@ function DeviceInspector({ device }: { device: Device }) {
   function suggestIp() {
     const st = useProjectStore.getState();
     const subnets = st.subnetsAll();
-    const others = st
-      .devicesAll()
-      .filter((d) => d.id !== device.id)
-      .map((d) => d.managementIp)
-      .filter((ip): ip is string => !!ip);
+    // Avoid every address in use elsewhere — other devices' management IPs AND
+    // every per-port interface IP (this device's own ports included).
+    const others = usedAddresses(st.devicesAll().filter((d) => d.id !== device.id)).concat(
+      (device.interfaces ?? []).map((i) => i.ip).filter((ip): ip is string => !!ip),
+    );
     for (const subnet of subnets) {
       const host = nextFreeHost(subnet.cidr, others, { gateway: subnet.gateway });
       if (host) {
@@ -156,7 +162,7 @@ function DeviceInspector({ device }: { device: Device }) {
             <select
               value=""
               aria-label="Apply a catalog model"
-              title="Fill vendor, power, and weight from a known model"
+              title="Fill vendor, power, weight and depth from a known model"
               onChange={(e) => { if (e.target.value) applyModel(e.target.value); }}
             >
               <option value="">Apply a known model…</option>
@@ -197,6 +203,8 @@ function DeviceInspector({ device }: { device: Device }) {
           />
         </Field>
       </div>
+
+      <RuleStakes deviceId={device.id} />
 
       <div className={styles.group}>
         <div className={styles.groupTitle}>Appearance</div>
@@ -248,6 +256,7 @@ function DeviceInspector({ device }: { device: Device }) {
           <div className={styles.ipRow}>
             <input
               className={mgmtErr ? styles.invalid : ''}
+              data-address-field={`${device.id}:mgmt`}
               value={device.managementIp ?? ''}
               placeholder="10.0.0.1 or 10.0.0.1/24"
               onChange={(e) => set('managementIp', e.target.value)}
@@ -311,6 +320,17 @@ function DeviceInspector({ device }: { device: Device }) {
             onBlur={endEdit}
           />
         </Field>
+        <Field label="Network role">
+          <select
+            value={device.topologyRole === 'logical' || device.topologyRole === 'physical-only' ? device.topologyRole : ''}
+            onChange={(e) => set('topologyRole', (e.target.value || undefined) as Device['topologyRole'])}
+            onBlur={endEdit}
+          >
+            <option value="">Auto</option>
+            <option value="logical">Network device</option>
+            <option value="physical-only">Physical-only asset</option>
+          </select>
+        </Field>
         <Field label="Description">
           <RichTextEditor
             value={device.descriptionHtml ?? ''}
@@ -330,13 +350,154 @@ function DeviceInspector({ device }: { device: Device }) {
   );
 }
 
+/**
+ * What the declared rules make of this device: the rules it breaks (and why), and
+ * the rules that hold only because of it — what a delete would break. Shown only
+ * once the design declares rules, so the Inspector stays lean until then.
+ */
+const RuleStakes = memo(function RuleStakes({ deviceId }: { deviceId: string }) {
+  // Re-read after each validation pass — not per drag frame or keystroke (`rev`).
+  useProjectStore((s) => s.ruleCheckRev);
+  const invariants = useProjectStore((s) => s.invariantsEnabled);
+  const customRules = useProjectStore((s) => s.customRules);
+  const enforced = useProjectStore((s) => s.rulesEnforced);
+  if (invariants.size === 0 && customRules.length === 0) return null;
+  const st = useProjectStore.getState();
+  const ctx = st.ruleContext();
+  const { breaks, holdsUp } = deviceStakes(deviceId, ctx, { invariants, customRules });
+  // Quick fixes for what this device breaks (same as the Rules tab and ⌘K).
+  const fixes = breaks.length > 0 ? ruleFixes(ctx, { invariants, customRules }, { onlyDevice: deviceId }) : [];
+  return (
+    <div className={styles.group} aria-label="Declared rules">
+      <div className={styles.groupTitle}>Rules</div>
+      {breaks.length === 0 && holdsUp.length === 0 && (
+        <div className={styles.stakeNone}>Meets every declared rule, and none depends on it.</div>
+      )}
+      {holdsUp.length > 0 && st.deletable([deviceId]).deviceIds.length === 0 && (
+        <div className={styles.stakeNone}>Locked, so Delete leaves it in place — this is what losing it would do.</div>
+      )}
+      {breaks.map((b) => (
+        <div key={b.id} className={`${styles.stake} ${styles.stakeBreaks}`}>
+          <div className={styles.stakeLabel}>
+            <span aria-hidden="true">✕ </span>Breaks {b.label}
+          </div>
+          <div className={styles.stakeDetail}>{b.detail}</div>
+          {fixes.some((f) => f.ruleId === b.id) && (
+            <div className={styles.stakeFixes}>
+              {fixes
+                .filter((f) => f.ruleId === b.id)
+                .map((f) => (
+                  <button key={f.key} className={styles.stakeFix} onClick={() => st.applyRuleFix(f)}>
+                    {ruleFixLabel(f)}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      ))}
+      {holdsUp.map((h) => (
+        <div key={h.id} className={`${styles.stake} ${styles.stakeHolds}`}>
+          <div className={styles.stakeLabel}>
+            <span aria-hidden="true">◆ </span>Holds up {h.label}
+            {enforced.has(h.id) && <span className={styles.stakeEnforced}> · enforced</span>}
+          </div>
+          <div className={styles.stakeDetail}>
+            {enforced.has(h.id)
+              ? `Deleting it would break the rule (${h.detail}), so the delete will be blocked.`
+              : `Delete it and the rule breaks (${h.detail}).`}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+});
+
+/**
+ * What deleting this link — or a whole multi-selection — would do to the declared
+ * rules, before you press Delete: which held rules break, whether it's the group
+ * that holds one up ("neither firewall alone; both together"), and whether an
+ * enforced rule means the delete will be blocked. Hidden until a rule is declared.
+ */
+const DeleteStakes = memo(
+  DeleteStakesImpl,
+  // A fresh ids array per parent render is the same selection: compare by content.
+  (a, b) => a.noun === b.noun && a.ids.length === b.ids.length && a.ids.every((id, i) => id === b.ids[i]),
+);
+
+function DeleteStakesImpl({ ids, noun }: { ids: readonly string[]; noun: string }) {
+  // Re-read after each validation pass — not per drag frame or keystroke (`rev`).
+  useProjectStore((s) => s.ruleCheckRev);
+  const invariants = useProjectStore((s) => s.invariantsEnabled);
+  const customRules = useProjectStore((s) => s.customRules);
+  const enforced = useProjectStore((s) => s.rulesEnforced);
+  if (invariants.size === 0 && customRules.length === 0) return null;
+  const st = useProjectStore.getState();
+  // Preview what Delete would really remove: locked things stay put.
+  const { deviceIds, linkIds, objectIds } = st.deletable(ids);
+  const locked = ids.length - deviceIds.length - linkIds.length - objectIds.length;
+  const stakes = deleteStakes([...deviceIds, ...linkIds], st.ruleContext(), { invariants, customRules });
+  return (
+    <div className={styles.group} aria-label="Declared rules">
+      <div className={styles.groupTitle}>Rules</div>
+      {locked > 0 && (
+        <div className={styles.stakeNone}>
+          {locked === ids.length
+            ? `Locked, so Delete leaves ${ids.length === 1 ? 'it' : 'them'} in place.`
+            : `${locked} locked — Delete leaves ${locked === 1 ? 'it' : 'them'}; this counts only the rest.`}
+        </div>
+      )}
+      {stakes.length === 0 && locked < ids.length && (
+        <div className={styles.stakeNone}>Deleting {noun} breaks no declared rule.</div>
+      )}
+      {stakes.map((st) => (
+        <div key={st.id} className={`${styles.stake} ${styles.stakeHolds}`}>
+          <div className={styles.stakeLabel}>
+            <span aria-hidden="true">◆ </span>Deleting {noun} breaks {st.label}
+            {enforced.has(st.id) && <span className={styles.stakeEnforced}> · enforced</span>}
+          </div>
+          <div className={styles.stakeDetail}>
+            {st.detail}
+            {st.together && ' — none of them alone holds it up; together they do'}
+            {enforced.has(st.id) ? '. The delete will be blocked.' : '.'}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function InterfacesSection({ device }: { device: Device }) {
   const addInterface = useProjectStore((s) => s.addInterface);
   const updateInterface = useProjectStore((s) => s.updateInterface);
   const deleteInterface = useProjectStore((s) => s.deleteInterface);
   const selectPort = useProjectStore((s) => s.selectPort);
   const endEdit = useProjectStore((s) => s.endEdit);
+  const subnetCount = useProjectStore((s) => s.subnetsAll().length);
   const interfaces = device.interfaces ?? [];
+
+  /**
+   * Suggest the next free host for one port. Prefers the device's management
+   * subnet (so ports line up with the device, matching bulk auto-address), then
+   * falls back to the first subnet with room. Avoids every address already in use.
+   */
+  function suggestIfaceIp(ifaceId: string) {
+    const st = useProjectStore.getState();
+    const used = usedAddresses(st.devicesAll());
+    const mgmt = device.managementIp ? stripPrefix(device.managementIp) : null;
+    const subnets = mgmt
+      ? [...st.subnetsAll()].sort(
+          (a, b) => (ipInCidr(mgmt, a.cidr) ? 0 : 1) - (ipInCidr(mgmt, b.cidr) ? 0 : 1),
+        )
+      : st.subnetsAll();
+    for (const subnet of subnets) {
+      const host = nextFreeHost(subnet.cidr, used, { gateway: subnet.gateway });
+      if (host) {
+        updateInterface(device.id, ifaceId, { ip: host });
+        endEdit();
+        return;
+      }
+    }
+  }
 
   return (
     <div className={styles.group}>
@@ -384,6 +545,32 @@ function InterfacesSection({ device }: { device: Device }) {
             onChange={(e) => updateInterface(device.id, iface.id, { vlan: parseVlanId(e.target.value) })}
             onBlur={endEdit}
           />
+          <input
+            className={`${styles.ifaceIp}${ipError(iface.ip) ? ` ${styles.invalid}` : ''}`}
+            data-address-field={`${device.id}:${iface.id}`}
+            value={iface.ip ?? ''}
+            placeholder="port IP"
+            aria-label="Interface IP"
+            title={ipError(iface.ip) ?? 'Per-port IP address'}
+            onChange={(e) =>
+              updateInterface(device.id, iface.id, { ip: e.target.value || undefined })
+            }
+            onBlur={endEdit}
+          />
+          <button
+            type="button"
+            className={styles.ifaceSuggest}
+            onClick={() => suggestIfaceIp(iface.id)}
+            disabled={subnetCount === 0}
+            aria-label={`Suggest IP for ${iface.name}`}
+            title={
+              subnetCount === 0
+                ? 'Add a subnet (IP Plan) to suggest an address'
+                : 'Suggest the next free host (prefers this device’s management subnet)'
+            }
+          >
+            +IP
+          </button>
           <button
             type="button"
             className={styles.ifaceDel}
@@ -428,7 +615,7 @@ function IfacePicker({
   );
 }
 
-function RackFields({
+export function RackFields({
   device,
   set,
   endEdit,
@@ -437,7 +624,9 @@ function RackFields({
   set: <K extends keyof Device>(key: K, value: Device[K]) => void;
   endEdit: () => void;
 }) {
-  const racks = useProjectStore((s) => s.racksAll());
+  // racksAll() allocates a fresh array per call; compare element-wise or this
+  // re-renders on every store mutation.
+  const racks = useProjectStore(useShallow((s) => s.racksAll()));
   if (racks.length === 0) return null;
   return (
     <div className={styles.group}>
@@ -563,6 +752,8 @@ function LinkInspector({ link }: { link: Link }) {
           />
         </Field>
       </div>
+
+      <DeleteStakes ids={[link.id]} noun="this link" />
       <div className={styles.group}>
         <div className={styles.groupTitle}>Connector</div>
         <Field label="Line">
@@ -1088,10 +1279,13 @@ export function Inspector() {
   } else {
     head = `${ids.length} selected`;
     body = (
-      <div className={styles.empty}>
-        {ids.length} objects selected. Press Delete to remove them, or drag to move
-        together. Per-field multi-edit comes later.
-      </div>
+      <>
+        <div className={styles.empty}>
+          {ids.length} objects selected. Press Delete to remove them, or drag to move
+          together. Per-field multi-edit comes later.
+        </div>
+        <DeleteStakes ids={ids} noun="these" />
+      </>
     );
   }
 

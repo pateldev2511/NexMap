@@ -26,12 +26,8 @@
   cursor: crosshair;
 }
 
-.connectHandle {
-  fill: var(--accent);
-  stroke: #fff;
-  stroke-width: 1.5;
-  cursor: crosshair;
-}
+/* .rubber and .connectHandle are defined in the connector/signal section below
+   (upgraded with glow + marching packets for the live connect preview). */
 
 .handleHit {
   cursor: crosshair;
@@ -132,6 +128,8 @@
    it is reserved for the one device under the pointer (SVG filters are not free). */
 .sprite {
   pointer-events: none;
+  filter: drop-shadow(0 1.5px 2px rgba(2, 6, 23, 0.32))
+    drop-shadow(0 0 5px color-mix(in srgb, var(--dev-accent, var(--accent)) 30%, transparent));
 }
 
 .node:hover .sprite,
@@ -152,12 +150,37 @@
 .node.selected .deviceTileHalo {
   fill: color-mix(in srgb, var(--accent) 10%, transparent);
   opacity: 0.9;
+  filter: drop-shadow(0 0 5px var(--accent-ring, rgba(76, 141, 255, 0.5)));
 }
 
 .node.validTarget .deviceTileHalo {
   fill: color-mix(in srgb, var(--accent) 18%, transparent);
   stroke-width: 2.4;
   opacity: 1;
+}
+
+.node:hover .deviceTileHalo {
+  opacity: 0.65;
+}
+
+/* A valid connect target breathes while a link is in flight — a magnetic cue
+   that this node will accept the drop. Shares the accent glow so the whole
+   gesture reads as one energised act. Frozen by the global reduced-motion
+   kill switch. */
+@keyframes nxTargetBreathe {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px var(--accent-ring, rgba(76, 141, 255, 0.45)));
+  }
+  50% {
+    filter: drop-shadow(0 0 9px var(--accent-ring, rgba(76, 141, 255, 0.7)));
+  }
+}
+
+.node.validTarget .deviceTileHalo,
+.node.validTarget .deviceIconHalo,
+.isoNode.validTarget .deviceIconHalo {
+  animation: nxTargetBreathe 1s ease-in-out infinite;
 }
 
 /* Callout leader line — scene-space, non-interactive; the box handles clicks. */
@@ -308,6 +331,40 @@
   pointer-events: none;
 }
 
+.ruleBadge rect {
+  fill: var(--sev-warn);
+  stroke: #fff;
+  stroke-width: 1;
+}
+
+.ruleBadge path {
+  stroke: #fff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+}
+
+.holdsBadge rect {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 1;
+}
+
+.holdsBadge .holdsRing {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.holdsBadge path {
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+}
+
 .issueDot {
   fill: #fff;
   stroke: none;
@@ -424,6 +481,217 @@
 .link.selected {
   stroke: var(--accent);
   stroke-width: 2.5;
+  filter: drop-shadow(0 0 3px var(--accent-ring, rgba(76, 141, 255, 0.5)));
+}
+
+/* ── Signal flow ─────────────────────────────────────────────────────────
+   A second channel layered over every link: short bright "packets" that march
+   source→target, so a static topology reads as a live, breathing network. One
+   shared keyframe (compositor-cheap dashoffset); per-link animation-delay gives
+   an organic, out-of-phase shimmer. The global reduced-motion kill switch
+   freezes the dash, leaving a tasteful dotted accent — never motion in the
+   periphery for users who opt out. */
+@keyframes nxSignalFlow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+.linkFlow {
+  fill: none;
+  pointer-events: none;
+  stroke-linecap: round;
+  stroke-dasharray: 2.5 13.5;
+  stroke-dashoffset: 0;
+  opacity: 0.92;
+  animation: nxSignalFlow 1.15s linear infinite;
+}
+
+.link.selected ~ .linkFlow,
+.linkFlow.selected {
+  opacity: 1;
+}
+
+/* ── Living status LEDs ────────────────────────────────────────────────────
+   Device icons (flat + iso) carry real activity lights that now breathe like
+   powered hardware instead of sitting as dead decals. The icon markup is
+   injected, so the core LED circles are tagged with a plain (:global) class and
+   desynced per-LED via an inline negative animation-delay — a bank blinks out of
+   phase. Only opacity animates (compositor-cheap); the global reduced-motion
+   kill switch freezes every LED fully lit. `nxLedWarn` (amber/red) blinks faster
+   and deeper — the same health urgency the link flow uses. */
+@keyframes nxLedPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes nxLedWarn {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.24;
+  }
+}
+
+.deviceFlat :global(.nxLed),
+.deviceIso :global(.nxLed) {
+  animation: nxLedPulse 2s ease-in-out infinite;
+}
+
+.deviceFlat :global(.nxLedWarn),
+.deviceIso :global(.nxLedWarn) {
+  animation: nxLedWarn 1.05s ease-in-out infinite;
+}
+
+/* ── Live displays ─────────────────────────────────────────────────────────
+   Monitors, VM windows and printer panels read as powered-on: a faint tint
+   breathes over the screen, and (flat only, where screens are axis-aligned) a
+   thin highlight sweeps top→bottom like a refresh scanline. The scanline's
+   travel is the screen height, passed per-instance as `--scanH` (unitless art
+   units → px). Both carry an inline base opacity so static exports stay tasteful
+   without a stylesheet; the global reduced-motion kill switch freezes them. */
+@keyframes nxScreenGlow {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  50% {
+    opacity: 0.26;
+  }
+}
+
+@keyframes nxScanSweep {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.55;
+  }
+  86% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(calc(var(--scanH, 6) * 1px));
+    opacity: 0;
+  }
+}
+
+.deviceFlat :global(.nxScreen),
+.deviceIso :global(.nxScreen) {
+  pointer-events: none;
+  animation: nxScreenGlow 2.6s ease-in-out infinite;
+}
+
+.deviceFlat :global(.nxScan) {
+  pointer-events: none;
+  animation: nxScanSweep 3.4s linear infinite;
+}
+
+/* ── Living-motion dial (Settings → Living motion) ─────────────────────────
+   A taste control on top of the accessibility kill switch. `off` freezes the
+   whole living layer (flow packets, LEDs, screens, target breathe) while leaving
+   ordinary UI transitions alone; `subtle` keeps the gentle breathing but drops
+   the traveling packets and the scanline sweep. `full` (default / no attribute)
+   leaves everything as authored. Reduced motion still overrides all of this. */
+:root[data-motion='off'] .linkFlow,
+:root[data-motion='off'] .rubberFlow,
+:root[data-motion='off'] .rubberReticle,
+:root[data-motion='off'] :global(.nxLed),
+:root[data-motion='off'] :global(.nxScreen),
+:root[data-motion='off'] :global(.nxScan),
+:root[data-motion='off'] .node.validTarget .deviceTileHalo,
+:root[data-motion='off'] .node.validTarget .deviceIconHalo,
+:root[data-motion='off'] .isoNode.validTarget .deviceIconHalo {
+  animation: none;
+}
+
+:root[data-motion='subtle'] .linkFlow,
+:root[data-motion='subtle'] :global(.nxScan) {
+  animation: none;
+}
+
+/* ── Live connect preview ────────────────────────────────────────────────
+   Dragging a new link paints a glowing, gently-bowed cable with marching
+   packets and a pulsing reticle at the cursor — the "awesome, smooth" connect
+   experience. All three share the accent so the gesture feels energised. */
+@keyframes nxRubberFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes nxReticlePulse {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+.rubberGlow {
+  fill: none;
+  pointer-events: none;
+  stroke: var(--accent);
+  stroke-width: 7;
+  stroke-linecap: round;
+  opacity: 0.18;
+  filter: blur(2px);
+}
+
+.rubber {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+}
+
+.rubberFlow {
+  fill: none;
+  pointer-events: none;
+  stroke: #fff;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-dasharray: 1 13;
+  animation: nxRubberFlow 0.9s linear infinite;
+}
+
+.rubberReticle {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nxReticlePulse 1.3s var(--ease-out, ease-out) infinite;
+}
+
+.rubberDot {
+  fill: var(--accent);
+  stroke: var(--chrome-bg, #fff);
+  stroke-width: 1.5;
+}
+
+.connectHandle {
+  fill: var(--accent);
+  stroke: var(--chrome-bg, #fff);
+  stroke-width: 1.25;
+  cursor: crosshair;
+  filter: drop-shadow(0 0 4px var(--accent-ring, rgba(76, 141, 255, 0.5)));
 }
 
 .linkLabel {
@@ -634,4 +902,331 @@
   .dimmed {
     transition: none;
   }
+}
+/* ── Flow lens: "stress-test your design" (blast radius) ───────────────────
+   A read-only overlay (FlowOverlay.tsx) on top of a dimmed scene. Click a device
+   to pull it; the red wave propagates hop-by-hop (per-element animation-delay) to
+   everything that loses its path to the network. Pure math (sim/blastRadius);
+   only opacity/transform animate; the global reduced-motion switch freezes it. */
+.flowDimmed .node,
+.flowDimmed .link,
+.flowDimmed .linkFlow,
+.flowDimmed .linkLabel,
+.flowDimmed .ifaceLabel,
+.flowDimmed .infoCardBox {
+  opacity: 0.3;
+  transition: opacity 160ms var(--ease-out, ease-out);
+}
+
+.flowLayer {
+  pointer-events: none;
+}
+
+/* Flow is a mode (#87): every device region is a "pull this" target, not a drag
+   handle — the label card and (in isometric) the tile included. */
+.flowDimmed .node,
+.flowDimmed .isoNode {
+  cursor: crosshair;
+}
+
+/* Transparent hover/click targets over every node, above the dimmed scene. */
+.flowHit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+/* A pulled (failed) device: marked with an X, its links die. */
+.flowFailedRing {
+  fill: color-mix(in srgb, var(--sev-error) 16%, transparent);
+  stroke: var(--sev-error);
+  pointer-events: none;
+}
+.flowFailedMark {
+  stroke: var(--sev-error);
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+}
+
+/* Isolated: lost its path to the network. Blooms in as the wave reaches it. */
+@keyframes nxBlastBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.flowIsolatedRing {
+  fill: color-mix(in srgb, var(--sev-error) 13%, transparent);
+  stroke: var(--sev-error);
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nxBlastBloom 300ms var(--ease-out, ease-out) both;
+}
+
+/* Hover pre-highlight: what WOULD drop if you pulled this one (intent telegraph). */
+.flowPreviewRing {
+  fill: none;
+  stroke: var(--sev-warn);
+  stroke-dasharray: 3 3;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+/* Dead links: the red wave racing out from the failure. */
+@keyframes nxBlastWave {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 16;
+  }
+  100% {
+    opacity: 0.95;
+    stroke-dashoffset: 0;
+  }
+}
+.flowDeadLink {
+  stroke: var(--sev-error);
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 6 4;
+  opacity: 0.95;
+  animation: nxBlastWave 240ms var(--ease-out, ease-out) both;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sev-error) 55%, transparent));
+}
+
+/* Screen-space verdict HUD (bottom-center, clear of the toolbar + zoom bar). */
+.flowHud {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+  font-family: var(--font-ui);
+  max-width: min(92%, 640px);
+}
+.flowHudRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 999px;
+  padding: 6px 15px 6px 7px;
+  box-shadow: 0 6px 22px rgba(2, 6, 23, 0.22);
+  pointer-events: all;
+}
+.flowHudBadge {
+  flex: none;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--accent-fg, #fff);
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.flowHudVerdict {
+  font-size: 13px;
+  font-weight: 600;
+}
+.flowTone_idle {
+  color: var(--chrome-fg-muted);
+}
+.flowTone_safe {
+  color: #10b981;
+}
+.flowTone_danger {
+  color: var(--sev-error);
+}
+.flowHudHint {
+  font-size: 11px;
+  color: var(--chrome-fg-muted);
+  pointer-events: all;
+  /* Sits over the diagram: a soft backing keeps it legible, and on a narrow canvas
+     it wraps between phrases (each control stays whole). */
+  text-align: center;
+  line-height: 1.7;
+  background: color-mix(in srgb, var(--chrome-bg) 88%, transparent);
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+.flowHudLink {
+  white-space: nowrap;
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
+/* Failed · newly unreachable · already disconnected, under the verdict. */
+.flowHudCounts {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--chrome-fg-muted);
+}
+/* "reach to [any exit ▾]": the destination the verdict is about. */
+.flowHudTarget {
+  white-space: nowrap;
+}
+.flowHudSelect {
+  font: inherit;
+  max-width: 220px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+/* A destination reachability is measured against (dashed, the signal channel). */
+.flowTargetRing {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 2 4;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* Reroute: backups that light up as survivors find a detour. Cyan (the signal
+   channel), marching toward the network, so "held via a backup" reads as relief
+   against the red death. Staggered by the same wave distance. */
+@keyframes nxRerouteBloom {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+@keyframes nxRerouteMarch {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.flowRerouteLink {
+  stroke: var(--accent-2, #22d3ee);
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 5 7;
+  opacity: 0.95;
+  animation:
+    nxRerouteBloom 280ms var(--ease-out, ease-out) both,
+    nxRerouteMarch 0.9s linear infinite;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent-2, #22d3ee) 55%, transparent));
+}
+
+.holdsBadgeEnforced rect:not(.holdsRing) {
+  stroke-width: 1.5;
+}
+
+/* ── Blueprint skin ──────────────────────────────────────────────────────
+   The drafting sheet: cyanotype paper, one pale ink, one fine pen. It's a skin,
+   not a theme — the sheet is the same blue in light and dark mode, the way a
+   printed blueprint is. Tokens are re-pointed on the SVG only, so floating
+   chrome (toolbar, zoom bar) keeps the app theme. Literal colours mirror
+   BLUEPRINT in blueprintArt.ts, which exports use. A drawing is still: no
+   travelling packets, no glow, no drop shadows. Health tints (amber/red links)
+   are kept on purpose — a sheet that hides a SPOF is worse than a plain one. */
+.blueprint {
+  background: #123e6b;
+}
+
+.blueprint .svg {
+  --canvas-bg: #123e6b;
+  --chrome-bg: #123e6b;
+  --chrome-border: #9fbbd8;
+  --chrome-fg: #e6f0fb;
+  --chrome-fg-muted: #b9cfe6;
+  --accent: #67e8f9;
+  --accent-ring: rgba(103, 232, 249, 0.45);
+}
+
+.deviceBlueprint {
+  pointer-events: none;
+}
+
+.blueprint .linkFlow {
+  display: none;
+}
+
+.blueprint .link {
+  stroke-width: 1.25;
+}
+
+.blueprint .link.selected,
+.blueprint .node.selected .deviceTileHalo {
+  filter: none;
+}
+
+/* Selection on paper is a dashed construction line, not a glowing chip. */
+.blueprint .node.selected .deviceTileHalo {
+  fill: none;
+  stroke-dasharray: 3 2;
+  stroke-width: 1.25;
+}
+
+.blueprint .node:hover .deviceTileHalo {
+  stroke-dasharray: 3 2;
+  stroke-width: 1;
+}
+
+/* Name cards become drafting labels: no card, caps, mono. The paper fill is
+   invisible on the sheet but stops a link from striking through the lettering. */
+.blueprint .infoCardInner {
+  background: #123e6b;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+}
+
+.blueprint .infoCardSelected {
+  border-color: var(--accent);
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.blueprint .infoCardName {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.blueprint .linkLabel,
+.blueprint .ifaceLabel {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+/* Zones are outlined areas on a drawing; user fills would paint over the sheet. */
+.blueprint .shapeBody {
+  fill: rgba(230, 240, 251, 0.04);
+  stroke: #b9cfe6;
+  stroke-width: 1.25;
+  stroke-dasharray: 6 3;
+}
+
+/* Callouts are lettered in the sheet's ink, whatever colour they carry on paper. */
+.blueprint .textObj {
+  fill: #e6f0fb;
 }

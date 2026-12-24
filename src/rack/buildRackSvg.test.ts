@@ -5,6 +5,10 @@ import {
   buildRackRowFacesSvg,
   buildLabelSheetSvg,
   buildConnectionsTableSvg,
+  buildPowerCordsTableSvg,
+  buildPowerStripsTableSvg,
+  powerCordRows,
+  vstackSvg,
   composeExport,
   cableScheduleRows,
   cableScheduleCsv,
@@ -69,6 +73,15 @@ describe('buildRackSvg — rack-scoped callouts', () => {
   });
 });
 
+describe('buildRackSvg — hideCableLabels', () => {
+  it('omits per-cable labels on the elevation when asked (they live in the schedule)', () => {
+    const shown = buildRackSvg(rack, [sw, srv], [cable], { background: '#fff' });
+    expect(shown).toContain('uplink'); // cable.label rendered on the elevation
+    const hidden = buildRackSvg(rack, [sw, srv], [cable], { background: '#fff', hideCableLabels: true });
+    expect(hidden).not.toContain('uplink'); // suppressed
+  });
+});
+
 describe('buildRackSvg — export-safe markup', () => {
   const svg = buildRackSvg(rack, [sw, srv], [cable], { background: '#ffffff' });
 
@@ -121,6 +134,8 @@ describe('cable schedule (E3)', () => {
         toPath: '',
         lengthFt: '',
         vlan: '',
+        crossRack: '',
+        route: '',
       },
     ]);
   });
@@ -134,7 +149,7 @@ describe('cable schedule (E3)', () => {
     ];
     const racks: Rack[] = [{ id: 'rk1', name: 'RK001', ruHeight: 42, locationId: 'r28' }];
     const placed = (d: Device): Device => ({ ...d, rackId: 'rk1', ru: 1, ruSpan: 1 });
-    const rows = cableScheduleRows([placed(sw), placed(srv)], [cable], locations, racks);
+    const rows = cableScheduleRows([placed(sw), placed(srv)], [cable], { locations, racks });
     expect(rows[0]!.fromPath).toBe('HQ/28/RK001/core-sw/Gi1/0/1');
     expect(rows[0]!.toPath).toBe('HQ/28/RK001/esxi-01/vmnic0');
     // The short labels are untouched — the SVG table's fixed columns still fit.
@@ -145,21 +160,21 @@ describe('cable schedule (E3)', () => {
     const locations: Location[] = [{ id: 'hq', name: 'HQ', kind: 'site', code: 'HQ' }];
     const racks: Rack[] = [{ id: 'rk1', name: 'RK001', ruHeight: 42, locationId: 'hq' }];
     const placed = (d: Device): Device => ({ ...d, rackId: 'rk1', ru: 1, ruSpan: 1 });
-    const csv = cableScheduleCsv([placed(sw), placed(srv)], [cable], locations, racks);
+    const csv = cableScheduleCsv([placed(sw), placed(srv)], [cable], { locations, racks });
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Color,Label,From,To,From path,To path,VLAN,Length (ft)');
+    expect(lines[0]).toBe('Color,Label,From,To,From path,To path,Cross-rack,VLAN,Length (ft),Route');
     expect(lines[1]).toContain('"HQ/RK001/core-sw/Gi1/0/1"');
-    // …and stays at the original six columns without locations.
+    // …and stays at the original columns without locations.
     expect(cableScheduleCsv([sw, srv], [cable]).split('\n')[0]).toBe(
-      'Color,Label,From,To,VLAN,Length (ft)',
+      'Color,Label,From,To,Cross-rack,VLAN,Length (ft),Route',
     );
   });
 
   it('falls back to ids when a name is missing, and CSV-quotes fields', () => {
     const csv = cableScheduleCsv([sw, srv], [cable]);
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Color,Label,From,To,VLAN,Length (ft)');
-    expect(lines[1]).toBe('"#22d3ee","uplink","core-sw:Gi1/0/1","esxi-01:vmnic0","",""');
+    expect(lines[0]).toBe('Color,Label,From,To,Cross-rack,VLAN,Length (ft),Route');
+    expect(lines[1]).toBe('"#22d3ee","uplink","core-sw:Gi1/0/1","esxi-01:vmnic0","","","",""');
   });
 
   it('shows the VLAN when both ends agree, and "a/b" when they differ', () => {
@@ -251,8 +266,6 @@ describe('buildConnectionsTableSvg + composeExport (E2 export modes)', () => {
     expect(svg).toContain('>From<');
     expect(svg).toContain('core-sw:Gi1/0/1');
     expect(svg).toContain('#22d3ee'); // color swatch fill
-    // Its own white page, so rows stay readable under a rack drawn on a dark background.
-    expect(svg).toMatch(/^<svg[^>]*><rect x="0" y="0"[^>]*fill="#ffffff"/);
     const m = svg.match(/width="(\d+)" height="(\d+)"/);
     expect(Number.isInteger(Number(m![1]))).toBe(true);
   });
@@ -295,5 +308,58 @@ describe('buildLabelSheetSvg — printable labels', () => {
     const svg = buildLabelSheetSvg([rack], [], {});
     expect(svg).toContain('Rack labels · 0');
     expect(svg).toContain('No mounted devices');
+  });
+});
+
+describe('power cords in the install packet', () => {
+  const base = { kind: 'device', x: 0, y: 0, width: 56, height: 40, layerId: 'L', mount: 'rack', side: 'front', bay: 'full' } as const;
+  const r1: Rack = { id: 'r1', name: 'MDF', ruHeight: 12 };
+  const r2: Rack = { id: 'r2', name: 'IDF', ruHeight: 12 };
+  const pdu: Device = {
+    ...base, id: 'pa', type: 'ups', name: 'pdu-a', rackId: 'r1', ru: 1, ruSpan: 12, mount: 'rail', side: 'rear', bay: 'right', powerFeed: 'A',
+    interfaces: Array.from({ length: 12 }, (_, i) => ({ id: `o${i}`, name: `C13-${i + 1}` })),
+  };
+  const esx: Device = { ...base, id: 's1', type: 'server', name: 'esxi-01', rackId: 'r1', ru: 12, ruSpan: 1, powerFeed: 'AB' };
+  const idfSw: Device = { ...base, id: 's2', type: 'switch', name: 'idf-sw', rackId: 'r2', ru: 5, ruSpan: 1 };
+
+  it('lists every cord in racks with PDUs, and skips racks with none', () => {
+    expect(powerCordRows([r1, r2], [pdu, esx, idfSw])).toEqual([
+      { rack: 'MDF', device: 'esxi-01', u: 'U12', feed: 'A', pdu: 'pdu-a', outlet: 'C13-1' },
+      { rack: 'MDF', device: 'esxi-01', u: 'U12', feed: 'B', pdu: 'no free outlet', outlet: '' },
+    ]);
+  });
+
+  it('renders an export-safe table that stacks under the connections', () => {
+    const table = buildPowerCordsTableSvg(powerCordRows([r1], [pdu, esx]), { background: '#ffffff', title: 'Power cords' });
+    expect(table.startsWith('<svg')).toBe(true);
+    expect(table).not.toContain('var(');
+    expect(table).toContain('>Power cords<');
+    expect(table).toContain('>Outlet<');
+    expect(table).toContain('>C13-1<');
+    expect(table).toContain('>no free outlet<');
+    const both = vstackSvg(buildConnectionsTableSvg([], {}), table, '#ffffff');
+    const h = (svg: string) => Number(svg.match(/height="(\d+)"/)![1]);
+    expect(h(both)).toBeGreaterThan(h(table));
+  });
+
+  it('a power-strip table with each strip’s load and both failure verdicts, only for racks with PDUs', () => {
+    const pdb: Device = { ...pdu, id: 'pb', name: 'pdu-b', bay: 'left', powerFeed: 'B', ratedAmps: 10, ratedVolts: 200 };
+    const big: Device = { ...esx, watts: 2400 };
+    const table = buildPowerStripsTableSvg([r1, r2], [pdu, pdb, big, idfSw], { background: '#ffffff', title: 'Power strips' })!;
+    expect(table).toContain('>Power strips<');
+    expect(table).toContain('>If other feed fails<');
+    expect(table).toContain('>10 A × 200 V · 2.00 kW<');
+    expect(table).toContain('>trips if A fails<');
+    expect(table).toContain('>no rating<');
+    // The verdicts cover every exported rack, like the row view's: the IDF's single-corded switch counts.
+    expect(table).toContain('>If feed A fails: 2 units lose power (1 single-corded, 1 on a tripped strip) · pdu-b trips<');
+    expect(table).not.toContain('>IDF<'); // …but the IDF has no PDU, so no row
+    expect(buildPowerStripsTableSvg([r2], [idfSw])).toBeNull();
+  });
+
+  it('a table on a dark export sits on a white card, so its text stays legible', () => {
+    const table = buildPowerCordsTableSvg(powerCordRows([r1], [pdu, esx]), { background: '#0c1015', title: 'Power cords' });
+    expect(table).toMatch(/<rect x="0" y="0" width="\d+" height="\d+" rx="6" fill="#ffffff"\/>/);
+    expect(table).not.toContain('#0c1015');
   });
 });

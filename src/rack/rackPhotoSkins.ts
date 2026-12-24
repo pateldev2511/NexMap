@@ -12,6 +12,7 @@ import type { Rect } from './rackLayout';
 import { panelKindFor, type PanelKind } from './panelKind';
 import { devicePortLayout } from './portLayouts';
 import {
+  REAR_LABEL_INSET,
   drivePart,
   fanPart,
   jackPart,
@@ -202,13 +203,13 @@ function rackPhotoSkinPartsRaw(device: Device, panel: Rect, face: RackFace = 'fr
   }
 }
 
-function base(device: Device, p: Rect, opts: { fill?: string; stroke?: string; darkText?: boolean; roomLess?: number } = {}): string[] {
+function base(device: Device, p: Rect, opts: { fill?: string; stroke?: string; darkText?: boolean; roomLess?: number; inset?: number } = {}): string[] {
   // Capped against the reserved LABEL MARGIN, not the whole panel, so a model name can
   // never run through the vents and jacks on 1U gear.
   const room = labelRoom(panelKindFor(device.type), p) - (opts.roomLess ?? 0);
   return [
     ...platePart(p, opts.fill ?? 'url(#rkBrushed)', opts.stroke),
-    ...labelPart(device, p, room, opts.darkText ? { model: '#111a26', maker: '#4b5868' } : { model: '#f3f7fc', maker: '#c3cedb' }),
+    ...labelPart(device, p, room, opts.darkText ? { model: '#111a26', maker: '#4b5868' } : { model: '#f3f7fc', maker: '#c3cedb' }, opts.inset),
     ledPart(p.x + p.w - 4, p.y + 5),
   ];
 }
@@ -357,7 +358,7 @@ function upsFrontSkin(device: Device, p: Rect): string[] {
 const rearStart = (device: Device, p: Rect) => p.x + labelRoom(panelKindFor(device.type), p) + 14;
 
 function serverRearSkin(device: Device, p: Rect): string[] {
-  const out = base(device, p, { fill: '#1b2430' });
+  const out = base(device, p, { fill: '#1b2430', inset: REAR_LABEL_INSET });
   const x0 = rearStart(device, p);
   const fanR = Math.min(p.h * 0.33, p.h >= 54 ? 13 : 10);
   const fanCount = p.h >= 54 ? 4 : 2;
@@ -381,7 +382,7 @@ function serverRearSkin(device: Device, p: Rect): string[] {
 }
 
 function networkRearSkin(device: Device, p: Rect): string[] {
-  const out = base(device, p, { fill: '#232d39' });
+  const out = base(device, p, { fill: '#232d39', inset: REAR_LABEL_INSET });
   const x0 = rearStart(device, p);
   const psuW = Math.min(58, p.w * 0.14);
   out.push(`<rect x="${n(p.x + p.w - psuW - 9)}" y="${n(p.y + 6)}" width="${n(psuW)}" height="${n(p.h - 12)}" rx="2" fill="#101821" stroke="#64748b" stroke-width="0.8"/>`);
@@ -392,7 +393,7 @@ function networkRearSkin(device: Device, p: Rect): string[] {
 }
 
 function upsRearSkin(device: Device, p: Rect): string[] {
-  const out = base(device, p, { fill: '#161d25' });
+  const out = base(device, p, { fill: '#161d25', inset: REAR_LABEL_INSET });
   const cols = 6;
   const rows = p.h >= 54 ? 2 : 1;
   const outletW = Math.min(18, (p.w - (rearStart(device, p) - p.x) - 84) / cols - 5);

@@ -1,21 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { NexIcon } from './icons/NexIcon';
+import { firstSelectable, nextSelectable } from './commandPaletteNav';
+import { paletteResults } from './commandPaletteSearch';
+import { useModalDialog } from './dialogs/useModalDialog';
 
 export interface PaletteCommand {
   id: string;
   label: string;
   hint?: string;
   run: () => void;
+  /**
+   * When true the command still shows (so it stays discoverable) but can't be
+   * run — its `hint` carries the reason ("select 2+"). Keeps Conductor moves
+   * that need a selection from firing into a no-op flash.
+   */
+  disabled?: boolean;
+  /**
+   * Section label for the empty-query view ("Build", "Address", …). Commands
+   * cluster under their group so the palette reads as a menu, not a wall; while
+   * the user is searching, groups fall away and the list is a flat ranked match.
+   */
+  group?: string;
 }
 
-/** Subsequence fuzzy match: every char of `q` appears in order within `text`. */
-function fuzzy(text: string, q: string): boolean {
-  let i = 0;
-  for (const ch of text) {
-    if (ch === q[i]) i++;
-    if (i === q.length) return true;
-  }
-  return q.length === 0;
-}
+/**
+ * Section order for the grouped (empty-query) view. Groups not listed here, and
+ * ungrouped commands, fall to the end in first-appearance order.
+ */
+const GROUP_ORDER = ['Suggested', 'Build', 'Connect', 'Address', 'Resilience', 'Repair', 'Rules', 'Edit', 'View', 'File'];
 
 /**
  * Command palette (Cmd/Ctrl+K) — fuzzy access to every app action without
@@ -23,31 +35,82 @@ function fuzzy(text: string, q: string): boolean {
  */
 export function CommandPalette({
   commands,
+  intent,
   onClose,
 }: {
   commands: PaletteCommand[];
+  /**
+   * Commands read out of the query itself ("every camera lives in CCTV" → declare
+   * that rule). They lead the results while searching — what you typed IS the
+   * command — and never appear for an empty query.
+   */
+  intent?: (query: string) => PaletteCommand[];
   onClose: () => void;
 }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const optionId = (i: number) => `${listId}-opt-${i}`;
+
+  // Modal contract (aria-modal, Tab cycling, focus pull-back, opener restore, Escape
+  // routing). Declared BEFORE the focus effect below: its effect must capture the
+  // opener while it still holds focus, so the input is focused only afterwards (and
+  // not via autoFocus, which would run first and make the input its own "opener").
+  const { dialogProps } = useModalDialog(onClose);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return commands;
-    return commands.filter(
-      (c) => fuzzy(c.label.toLowerCase(), s) || c.hint?.toLowerCase().includes(s),
-    );
-  }, [q, commands]);
+  // Ranked: literal matches (prefix, word-start, substring) beat loose ones, and a
+  // command read out of the query itself leads them all.
+  const filtered = useMemo(() => paletteResults(commands, q, intent), [q, commands, intent]);
 
-  useEffect(() => setActive(0), [q]);
+  // For the empty query, re-order commands by group so the list reads as a menu,
+  // and expose the section boundaries. `ordered` drives BOTH render and keyboard
+  // nav, so the highlight always walks the list top-to-bottom as drawn. While the
+  // user is searching, `ordered` is just `filtered` and there are no sections.
+  const { ordered, sections } = useMemo(() => {
+    if (q.trim()) return { ordered: filtered, sections: null };
+    const byGroup = new Map<string, PaletteCommand[]>();
+    for (const c of filtered) {
+      const g = c.group ?? '';
+      const arr = byGroup.get(g);
+      if (arr) arr.push(c);
+      else byGroup.set(g, [c]);
+    }
+    if (byGroup.size <= 1) return { ordered: filtered, sections: null }; // nothing to label
+    const seen = [...byGroup.keys()];
+    const rank = (g: string) => {
+      const k = GROUP_ORDER.indexOf(g);
+      return k === -1 ? GROUP_ORDER.length + seen.indexOf(g) : k;
+    };
+    const groups = [...seen].sort((a, b) => rank(a) - rank(b));
+    const ord: PaletteCommand[] = [];
+    const secs: { group: string; items: { c: PaletteCommand; i: number }[] }[] = [];
+    for (const g of groups) {
+      const items = byGroup.get(g)!.map((c) => {
+        const i = ord.length;
+        ord.push(c);
+        return { c, i };
+      });
+      secs.push({ group: g, items });
+    }
+    return { ordered: ord, sections: secs };
+  }, [q, filtered]);
+
+  useEffect(() => setActive(firstSelectable(ordered)), [ordered]);
+
+  // Keep the highlighted row visible as the arrows move it (jsdom has no scrollIntoView).
+  useEffect(() => {
+    if (active < 0) return;
+    document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, ordered]);
 
   function run(c?: PaletteCommand) {
-    if (!c) return;
+    if (!c || c.disabled) return;
     onClose();
     c.run();
   }
@@ -55,17 +118,85 @@ export function CommandPalette({
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActive((a) => Math.min(a + 1, filtered.length - 1));
+      setActive((a) => nextSelectable(ordered, a, 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
+      setActive((a) => nextSelectable(ordered, a, -1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      run(filtered[active]);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
+      run(ordered[active]);
     }
+    // Escape is the modal hook's (on the dialog element, which this input bubbles to);
+    // handling it here too would close twice.
+  }
+
+  /** One command row. `i` is its index into `filtered` (the nav/active space). */
+  function renderRow(c: PaletteCommand, i: number) {
+    return (
+      <li
+        key={c.id}
+        id={optionId(i)}
+        role="option"
+        aria-selected={i === active}
+        aria-disabled={c.disabled || undefined}
+        onMouseEnter={() => {
+          if (!c.disabled) setActive(i);
+        }}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          run(c);
+        }}
+        style={{
+          position: 'relative',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          padding: '10px 12px 10px 16px',
+          borderRadius: 'var(--r-md)',
+          cursor: c.disabled ? 'default' : 'pointer',
+          background: i === active ? 'var(--accent-soft)' : 'transparent',
+          color: 'var(--chrome-fg)',
+          opacity: c.disabled ? 0.45 : 1,
+          fontSize: 13.5,
+          fontWeight: 500,
+          transition: 'background var(--dur-1)',
+        }}
+      >
+        {i === active && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 5,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              width: 3,
+              height: 16,
+              borderRadius: 2,
+              background: 'var(--accent)',
+            }}
+          />
+        )}
+        <span>{c.label}</span>
+        {c.hint && (
+          <kbd
+            style={{
+              fontFamily: 'var(--font-mono-pre)',
+              fontSize: 10.5,
+              fontWeight: 600,
+              padding: '2px 6px',
+              borderRadius: 'var(--r-sm)',
+              border: '1px solid var(--chrome-border)',
+              background: 'var(--chrome-bg-2)',
+              color: 'var(--chrome-fg-muted)',
+            }}
+          >
+            {c.hint}
+          </kbd>
+        )}
+      </li>
+    );
   }
 
   return (
@@ -75,87 +206,118 @@ export function CommandPalette({
         position: 'fixed',
         inset: 0,
         zIndex: 80,
-        background: 'rgba(2,6,23,0.32)',
+        background: 'color-mix(in srgb, var(--deck-bg, #05080e) 42%, transparent)',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'flex-start',
-        paddingTop: '12vh',
+        paddingTop: '13vh',
+        animation: 'nx-fade var(--dur-2) var(--ease-out) both',
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
+        {...dialogProps}
+        aria-labelledby={undefined}
         aria-label="Command palette"
         style={{
-          width: 'min(560px, 92vw)',
-          background: 'var(--chrome-bg)',
-          border: '1px solid var(--chrome-border)',
-          borderRadius: 12,
-          boxShadow: '0 12px 40px rgba(0,0,0,0.28)',
+          width: 'min(580px, 92vw)',
+          fontFamily: 'var(--font-ui-pre)',
+          background: 'color-mix(in srgb, var(--chrome-bg) 94%, transparent)',
+          border: '1px solid var(--chrome-border-strong)',
+          borderRadius: 'var(--r-lg)',
+          boxShadow: 'var(--shadow-float)',
           overflow: 'hidden',
+          animation: 'nx-pop var(--dur-3) var(--ease-spring) both',
         }}
       >
-        <input
-          ref={inputRef}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Type a command…"
-          aria-label="Command"
+        <div
           style={{
-            width: '100%',
-            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
             padding: '14px 16px',
-            border: 'none',
             borderBottom: '1px solid var(--chrome-border)',
-            background: 'transparent',
-            color: 'var(--chrome-fg)',
-            fontSize: 15,
-            outline: 'none',
           }}
-        />
-        <ul
-          role="listbox"
-          style={{ listStyle: 'none', margin: 0, padding: 6, maxHeight: 360, overflowY: 'auto' }}
         >
-          {filtered.length === 0 && (
-            <li style={{ padding: '10px 12px', color: 'var(--chrome-fg-muted)', fontSize: 13 }}>
-              No matching command.
-            </li>
-          )}
-          {filtered.map((c, i) => (
-            <li
-              key={c.id}
-              role="option"
-              aria-selected={i === active}
-              onMouseEnter={() => setActive(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                run(c);
-              }}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                padding: '9px 12px',
-                borderRadius: 8,
-                cursor: 'pointer',
-                background:
-                  i === active ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'transparent',
-                color: 'var(--chrome-fg)',
-                fontSize: 13,
-              }}
-            >
-              <span>{c.label}</span>
-              {c.hint && (
-                <kbd style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--chrome-fg-muted)' }}>
-                  {c.hint}
-                </kbd>
-              )}
-            </li>
-          ))}
+          <NexIcon name="search" style={{ width: 18, height: 18, color: 'var(--accent)', flex: 'none' }} />
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Type a command…"
+            aria-label="Command"
+            role="combobox"
+            aria-expanded={ordered.length > 0}
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={ordered[active] ? optionId(active) : undefined}
+            style={{
+              flex: 1,
+              boxSizing: 'border-box',
+              padding: 0,
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--chrome-fg)',
+              fontSize: 15,
+              outline: 'none',
+            }}
+          />
+          <kbd
+            style={{
+              fontFamily: 'var(--font-mono-pre)',
+              fontSize: 10.5,
+              fontWeight: 600,
+              padding: '3px 7px',
+              borderRadius: 'var(--r-sm)',
+              border: '1px solid var(--chrome-border)',
+              background: 'var(--chrome-bg-2)',
+              color: 'var(--chrome-fg-muted)',
+            }}
+          >
+            ESC
+          </kbd>
+        </div>
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Commands"
+          style={{ listStyle: 'none', margin: 0, padding: 6, maxHeight: 376, overflowY: 'auto' }}
+        >
+          {sections
+            ? sections.map((sec) => (
+                <li key={`sec-${sec.group}`} role="presentation" style={{ listStyle: 'none' }}>
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      padding: '10px 12px 4px',
+                      fontFamily: 'var(--font-mono-pre)',
+                      fontSize: 10,
+                      fontWeight: 700,
+                      letterSpacing: '0.08em',
+                      textTransform: 'uppercase',
+                      color: 'var(--chrome-fg-subtle)',
+                    }}
+                  >
+                    {sec.group}
+                  </div>
+                  <ul role="group" aria-label={sec.group} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {sec.items.map(({ c, i }) => renderRow(c, i))}
+                  </ul>
+                </li>
+              ))
+            : ordered.map((c, i) => renderRow(c, i))}
         </ul>
+        {ordered.length === 0 && (
+          <div
+            role="status"
+            style={{ padding: '16px 12px', color: 'var(--chrome-fg-subtle)', fontSize: 13, textAlign: 'center' }}
+          >
+            No matching command.
+          </div>
+        )}
       </div>
     </div>
   );

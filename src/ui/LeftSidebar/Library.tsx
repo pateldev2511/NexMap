@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { DeviceType } from '@/model/types';
 import { DeviceThumb } from '@/canvas/DeviceSprite';
-import { useProjectStore } from '@/store/projectStore';
+import { BlueprintIcon } from '@/canvas/BlueprintIcon';
+import { useProjectStore, type Projection } from '@/store/projectStore';
 import { defaultDeviceName } from '@/model/schema';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import styles from './Library.module.css';
@@ -32,9 +33,9 @@ const GROUPS: Group[] = [
       'generic',
     ],
   },
-  { name: 'Network', types: ['wireless-controller', 'load-balancer', 'isp'] },
-  { name: 'Compute & Storage', types: ['vm', 'container', 'storage'] },
-  { name: 'Endpoints', types: ['printer', 'iot', 'camera'] },
+  { name: 'Network', types: ['wireless-controller', 'load-balancer', 'modem', 'isp'] },
+  { name: 'Compute & Storage', types: ['vm', 'container', 'storage', 'nas'] },
+  { name: 'Endpoints', types: ['laptop', 'mobile', 'ip-phone', 'printer', 'iot', 'camera'] },
   { name: 'Physical', types: ['rack', 'patch-panel', 'ups'] },
   {
     name: 'Cloud',
@@ -53,7 +54,7 @@ const GROUPS: Group[] = [
   },
 ];
 
-function LibraryItem({ type, iso }: { type: DeviceType; iso: boolean }) {
+function LibraryItem({ type, projection }: { type: DeviceType; projection: Projection }) {
   return (
     <div
       className={styles.item}
@@ -66,7 +67,13 @@ function LibraryItem({ type, iso }: { type: DeviceType; iso: boolean }) {
     >
       <span className={styles.swatch}>
         {/* Same view as the canvas it will land on. */}
-        <DeviceThumb type={type} view={iso ? 'iso' : 'hero'} width={72} height={50} />
+        {projection === 'blueprint' ? (
+          <svg width="72" height="50" viewBox="0 0 34 26" aria-hidden="true">
+            <BlueprintIcon type={type} cx={17} cy={13} size={22} ink="currentColor" />
+          </svg>
+        ) : (
+          <DeviceThumb type={type} view={projection === 'iso' ? 'iso' : 'hero'} width={72} height={50} />
+        )}
       </span>
       <span className={styles.itemLabel}>{defaultDeviceName(type)}</span>
     </div>
@@ -74,7 +81,7 @@ function LibraryItem({ type, iso }: { type: DeviceType; iso: boolean }) {
 }
 
 export function Library() {
-  const iso = useProjectStore((s) => s.projection) === 'iso';
+  const projection = useProjectStore((s) => s.projection);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Set<string>>(
     () => new Set(GROUPS.filter((g) => g.defaultOpen).map((g) => g.name)),
@@ -123,7 +130,7 @@ export function Library() {
               {isOpen && (
                 <div className={styles.grid}>
                   {g.types.map((t) => (
-                    <LibraryItem key={t} type={t} iso={iso} />
+                    <LibraryItem key={t} type={t} projection={projection} />
                   ))}
                 </div>
               )}

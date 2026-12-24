@@ -165,19 +165,19 @@ describe('patch-panel density', () => {
     expect(patchPanelRows(96)).toBe(4);
   });
 
-  it('capacity is one keystone row per U', () => {
-    expect(patchPanelRowCapacity(1)).toBe(1);
-    expect(patchPanelRowCapacity(2)).toBe(2);
+  it('capacity is two staggered keystone rows per U', () => {
+    expect(patchPanelRowCapacity(1)).toBe(2);
+    expect(patchPanelRowCapacity(2)).toBe(4);
   });
 
-  it('48 ports in 1U is over capacity; in 2U it is not', () => {
-    expect(patchPanelOverCapacity(48, 1)).toBe(true);
-    expect(patchPanelOverCapacity(48, 2)).toBe(false);
+  it('96 ports in 1U is over capacity; 48 (a high-density panel) is not', () => {
+    expect(patchPanelOverCapacity(96, 1)).toBe(true);
+    expect(patchPanelOverCapacity(48, 1)).toBe(false);
     expect(patchPanelOverCapacity(24, 1)).toBe(false);
   });
 
   it('a fractional or zero span never divides by zero', () => {
-    expect(patchPanelRowCapacity(0)).toBe(1);
+    expect(patchPanelRowCapacity(0)).toBe(2);
     expect(patchPanelOverCapacity(24, 0)).toBe(false);
   });
 });

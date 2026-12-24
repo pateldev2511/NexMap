@@ -27,26 +27,23 @@ const REJECT_FLASH_MS = 2400;
 /** One-time wheel-migration toast auto-dismiss. */
 const WHEEL_HINT_MS = 8000;
 import { ConnectPortsDialog, CABLE_COLORS, type CableSeedEnd } from './ConnectPortsDialog';
-import {
-  buildRackSvg,
-  buildRackRowFacesSvg,
-  buildLabelSheetSvg,
-  buildConnectionsTableSvg,
-  composeExport,
-  cableScheduleCsv,
-  cableScheduleRows,
-  type ExportMode,
-} from './buildRackSvg';
+import { buildLabelSheetSvg, cableScheduleCsv, type ExportMode } from './buildRackSvg';
+import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope, type ExportScopeKind } from './rackExport';
 import { analyzeCabling } from './rackHealth';
 import { rackBudget, fleetBudget } from './rackBudget';
-import { powerFeedAnalysis } from './rackPower';
-import { slotOf, canFit, nearestFreeU, isFullDepth, orderRacks, type FitResult, type Slot } from './rackModel';
-import { RACK_DEVICE_PRESETS, RACK_PRESET_GROUPS, type RackDevicePreset } from './rackDevicePresets';
+import { cordsIntoPdu, isPdu, isRackUps, nextPduFeed, powerFeedAnalysis } from './rackPower';
+import { analyzeRackPower, feedFailure, feedFailureSummary, kw, powerCordCsv, powerStripCsv, unitFate } from './powerCords';
+import { slotOf, canFit, nearestFreeU, nearestFreeRail, railChannel, isFullDepth, isFullHeightRail, orderRacks, type FitResult, type Slot } from './rackModel';
+import { RACK_DEVICE_PRESETS, RACK_PRESET_GROUPS, presetSpan, type RackDevicePreset } from './rackDevicePresets';
+import { cableLanes, managerSpanLabel, routeLabel } from './cableLanes';
+import { isCableManager } from './panelKind';
+import { planPatches } from './patchPlan';
 import { RACK_PRESETS, rackFieldsFromPreset, DEFAULT_RACK_PRESET } from './rackTypes';
 import { RackTemplatePicker } from './RackTemplatePicker';
-import { catalogById, catalogForType, catalogSpecLabel } from './rackCatalog';
+import { catalogById, catalogForType, catalogPatch, catalogSpecLabel } from './rackCatalog';
 import type { RackTemplate } from './rackTemplates';
-import { COLOR_BY_MODES, colorByLegend, type ColorByMode } from './rackColorBy';
+import { PartsListPanel } from './PartsListPanel';
+import { COLOR_BY_MODES, colorByLegend, failedFeed, type ColorByMode } from './rackColorBy';
 import { rackInsights, type RackInsight } from './rackInsights';
 import { rackHealthScore } from './rackHealthScore';
 import { bomCsv } from './rackBom';
@@ -59,11 +56,11 @@ import type { Device, RackCableEnd, TextObject } from '@/model/types';
 import styles from './RackDesigner.module.css';
 
 /** Human-readable reason for a rejected drop. */
-function rejectReason(fit: FitResult): string {
+function rejectReason(fit: FitResult, mount: 'rack' | 'rail' = 'rack'): string {
   if (fit.ok) return '';
   switch (fit.reason) {
     case 'occupied':
-      return 'That U is occupied';
+      return mount === 'rail' ? 'That rail channel is taken here' : 'That U is occupied';
     case 'bay-conflict':
       return 'That half-bay is taken';
     case 'out-of-bounds':
@@ -111,12 +108,12 @@ function GearThumb({ preset, device }: { preset?: RackDevicePreset; device?: Dev
     width: 56,
     height: 40,
     layerId: 'thumb',
+    ...(preset?.accessory ? { rackAccessory: preset.accessory } : {}),
     interfaces: Array.from({ length: Math.min(preset?.ports ?? 0, 48) }, (_, i) => ({ id: `p${i}`, name: preset?.portName(i) ?? `p${i}` })),
   };
-  const face = device ? slotOf(device).side : 'front';
   return (
     <svg className={styles.gearThumb} viewBox={`0 0 122 ${panelH + 10}`} aria-hidden="true">
-      <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS + deviceFaceParts(source, panel, face).join('') }} />
+      <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS + deviceFaceParts(source, panel, 'front').join('') }} />
     </svg>
   );
 }
@@ -161,6 +158,13 @@ function inventoryCompleteness(devices: Device[]) {
  * preset to arm it, click a U slot to drop (auto-populated ports), click a device to
  * select, drag it vertically to reposition. List-first cabling. Export PNG + CSV.
  */
+type RackPane = 'library' | 'rack' | 'inspect';
+const RACK_PANES: { id: RackPane; label: string }[] = [
+  { id: 'library', label: 'Library' },
+  { id: 'rack', label: 'Rack' },
+  { id: 'inspect', label: 'Inspect' },
+];
+
 export function RackDesigner() {
   const rev = useProjectStore((s) => s.rev);
   const selection = useProjectStore((s) => s.selection);
@@ -174,17 +178,15 @@ export function RackDesigner() {
   // The side-by-side canvas (all racks, both faces) is the DEFAULT; clicking a rack drills
   // into the focused single-rack editor for port-level work.
   const [view, setView] = useState<'focus' | 'row' | '3d'>('row');
-  // Side panels. On a small screen they are drawers over the canvas: closed to start with,
-  // one at a time, and never overwriting the saved desktop choice.
-  const narrow = useMediaQuery('(max-width: 1000px)');
+  // Side panels, collapsible on a wide screen. Narrow ones show one pane at a time instead
+  // (see `pane`), which never overwrites the saved desktop choice.
+  const narrow = useMediaQuery('(max-width: 900px)');
   const [docked, setDocked] = useState(() => ({
     library: getPanelOpen('rackLibrary', true),
     details: getPanelOpen('rackDetails', true),
   }));
-  const [drawer, setDrawer] = useState<'library' | 'details' | null>(null);
-  const panelOpen = (p: 'library' | 'details') => (narrow ? drawer === p : docked[p]);
+  const panelOpen = (p: 'library' | 'details') => narrow || docked[p];
   const togglePanel = (p: 'library' | 'details') => {
-    if (narrow) return setDrawer((d) => (d === p ? null : p));
     setPanelOpen(p === 'library' ? 'rackLibrary' : 'rackDetails', !docked[p]);
     setDocked((d) => ({ ...d, [p]: !d[p] }));
   };
@@ -203,9 +205,10 @@ export function RackDesigner() {
   const [newType, setNewType] = useState<string>(DEFAULT_RACK_PRESET.id);
   const [reject, setReject] = useState<RejectInfo | null>(null);
   const [side, setSideState] = useState<'front' | 'rear'>('front');
-  const [bay, setBay] = useState<'full' | 'left' | 'right'>('full');
+  const [bayPick, setBay] = useState<'full' | 'left' | 'right'>('full');
   const [selCable, setSelCable] = useState<string | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showParts, setShowParts] = useState(false);
   const [colorBy, setColorBy] = useState<ColorByMode>('gear');
   const [search, setSearch] = useState('');
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -213,9 +216,64 @@ export function RackDesigner() {
   const [bulkPatch, setBulkPatch] = useState<Partial<Device>>({});
   const [assetPrefix, setAssetPrefix] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<ExportScopeKind>('fleet');
+  const [exportNote, setExportNote] = useState<{ kind: 'busy' | 'error'; text: string; retry?: () => void } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'placement' | 'hardware' | 'power' | 'cabling' | 'asset'>('placement');
   const [rowReject, setRowReject] = useState<string | null>(null);
+  // Narrow screens (<900px, CSS-only breakpoint) show ONE panel at a time. Panels
+  // are hidden by CSS, never unmounted, so scroll/zoom/search/inspector tab survive.
+  const [pane, setPane] = useState<RackPane>('rack');
+  const paneFocusPending = useRef(false);
+  // Flash timers are tracked so a new flash restarts the clock and none outlive the component.
+  const rejectTimer = useRef<number | null>(null);
+  const rowRejectTimer = useRef<number | null>(null);
+  const hintTimer = useRef<number | null>(null);
+  const clearTimer = (ref: { current: number | null }) => {
+    if (ref.current != null) window.clearTimeout(ref.current);
+    ref.current = null;
+  };
+  useEffect(
+    () => () => {
+      clearTimer(rejectTimer);
+      clearTimer(rowRejectTimer);
+      clearTimer(hintTimer);
+    },
+    [],
+  );
+  const expireReject = () => {
+    clearTimer(rejectTimer);
+    rejectTimer.current = window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
+  };
+  const libRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const sideRef = useRef<HTMLDivElement>(null);
+  const paneTabRefs = useRef<Partial<Record<RackPane, HTMLButtonElement | null>>>({});
+  useEffect(() => {
+    if (!paneFocusPending.current) return;
+    paneFocusPending.current = false;
+    const el = { library: libRef, rack: stageRef, inspect: sideRef }[pane].current;
+    el?.focus({ preventScroll: true });
+  }, [pane]);
+  // Templates / parts overlays live inside the rack pane — show it when one opens.
+  useEffect(() => {
+    if (showTemplates || showParts) setPane('rack');
+  }, [showTemplates, showParts]);
+  function choosePane(next: RackPane) {
+    paneFocusPending.current = next !== pane;
+    setPane(next);
+  }
+  /** Escape inside Library/Inspect returns to the rack, unless something more specific owns Escape. */
+  function paneEscape(e: React.KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || pane === 'rack') return;
+    if (armed || selCable || connecting || showTemplates || showParts || exportOpen) return;
+    e.stopPropagation(); // keep the global router from also clearing the selection
+    // Not choosePane(): that would move focus into the stage after this handler,
+    // and the keyboard user should land back on the tab they can continue from.
+    paneFocusPending.current = false;
+    setPane('rack');
+    paneTabRefs.current.rack?.focus();
+  }
 
   // Snapshot the store collections ONCE per revision. devicesAll()/rackCablesAll() each
   // return a fresh array, so memoizing them on `rev` is what makes every downstream memo
@@ -242,6 +300,11 @@ export function RackDesigner() {
     [rev, rack?.id],
   );
   const budget = useMemo(() => (rack ? rackBudget(rack, devices) : null), [rack, devices]);
+  // "If feed A fails" color mode: what the failure takes down across every rack.
+  const failure = useMemo(() => {
+    const feed = failedFeed(colorBy);
+    return feed ? feedFailure(racks, devices, feed) : null;
+  }, [colorBy, racks, devices]);
   // Cross-rack device search → ids to highlight in the row view. Deep match: name, type,
   // vendor, model, role, owner, asset tag, serial, status, mgmt IP, VLAN (rackSearch.ts).
   const searchHits = useMemo(() => {
@@ -251,6 +314,24 @@ export function RackDesigner() {
   }, [deviceSearch, devices]);
   // Physical-cabling health (warns, never blocks).
   const cabling = useMemo(() => analyzeCabling(devices, cables), [devices, cables]);
+  // Which cable manager dresses each cord, and how full each manager in this rack is.
+  const lanes = useMemo(() => cableLanes(devices, cables), [devices, cables]);
+  const rackFill = useMemo(() => lanes.fill.filter((f) => f.manager.rackId === rack?.id), [lanes, rack?.id]);
+  // Which PDU outlet each cord in this rack plugs into (derived, never stored).
+  // The focused rack's power, worked out once per change: cords, strip and UPS loads, and
+  // what each feed's failure does. The Power tab reads these instead of recomputing per render.
+  const rackPower = useMemo(() => (rack ? analyzeRackPower(rack, inRack) : null), [rack, inRack]);
+  const powerCords = useMemo(() => rackPower?.cords ?? [], [rackPower]);
+  const rackFailures = useMemo(
+    () => (rack ? { A: feedFailure([rack], inRack, 'A'), B: feedFailure([rack], inRack, 'B') } : null),
+    [rack, inRack],
+  );
+  // Logical links between racked gear that don't have a patch cable yet.
+  const patchable = useMemo(
+    () => planPatches(devices, s().linksAll(), cables, racks).items.length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [devices, cables, racks, rev],
+  );
   const insights = useMemo(
     () => rackInsights({ racks, devices, cables, links, issues: cabling.issues, activeRackId: rack?.id, selectedDeviceId: selectedId }),
     [racks, devices, cables, links, cabling.issues, rack?.id, selectedId],
@@ -259,6 +340,11 @@ export function RackDesigner() {
   const health = useMemo(
     () => (rack ? rackHealthScore(rack, devices, cables, cabling.issues) : null),
     [rack, devices, cables, cabling.issues],
+  );
+  // What the Export handoff drawer's artifacts cover: the focused rack, or every rack.
+  const handoff = useMemo(
+    () => (rack ? handoffScope(exportScope, rack, racks, devices, cables) : null),
+    [exportScope, rack, racks, devices, cables],
   );
   // Device counts per face — surfaced on the Front/Rear toggle so flipping to an empty
   // face never looks like your gear vanished.
@@ -281,10 +367,12 @@ export function RackDesigner() {
   }, [insights]);
   const bestArmedU = useMemo(() => {
     if (!rack || !armed) return null;
-    const useBay = (armed.mount ?? 'rack') === 'rail' ? 'full' : bay;
+    const span = presetSpan(armed, rack.ruHeight);
+    const target = Math.min(21, rack.ruHeight);
+    if ((armed.mount ?? 'rack') === 'rail') return nearestFreeRail(rack, inRack, span, target, side, bayPick)?.ru ?? null;
     const depth = isFullDepth(armed.type) ? 'full' : 'shallow';
-    return nearestFreeU(rack, inRack, armed.span, Math.min(21, rack.ruHeight), side, useBay, depth);
-  }, [armed, bay, inRack, rack, side]);
+    return nearestFreeU(rack, inRack, span, target, side, bayPick, depth);
+  }, [armed, bayPick, inRack, rack, side]);
 
   /** Switch faces and drop any selection that belongs to the face we're leaving. */
   function setSide(next: 'front' | 'rear') {
@@ -380,7 +468,8 @@ export function RackDesigner() {
     const onHint = () => {
       setWheelHint(RACK_WHEEL_HINT_TEXT);
       announce(RACK_WHEEL_HINT_TEXT); // live region: role=status mounted WITH text is often silent to SRs
-      window.setTimeout(() => setWheelHint(null), WHEEL_HINT_MS);
+      clearTimer(hintTimer);
+      hintTimer.current = window.setTimeout(() => setWheelHint(null), WHEEL_HINT_MS);
     };
     window.addEventListener(RACK_WHEEL_HINT_EVENT, onHint);
     return () => window.removeEventListener(RACK_WHEEL_HINT_EVENT, onHint);
@@ -421,7 +510,7 @@ export function RackDesigner() {
     (id: string, toRack: string, face: 'front' | 'rear', u: number) => {
       const d = devices.find((x) => x.id === id);
       const target = racks.find((r) => r.id === toRack);
-      return d && target ? moveLanding(d, target, devices, face, u) : null;
+      return d && target ? moveLanding(d, target, devices, face, u, racks) : null;
     },
     [racks, devices],
   );
@@ -501,31 +590,35 @@ export function RackDesigner() {
   /** Shared by click-to-place AND drag-and-drop: validate, then create + mount, or reject. */
   function placePreset(preset: RackDevicePreset, u: number) {
     if (!rack) return;
-    const span = preset.span;
+    // The bay / channel picker shows only while a preset is armed, so it applies only to
+    // that preset; anything else (a library drag) fills the bay or picks a channel itself.
+    const bay = armed?.key === preset.key ? bayPick : 'full';
+    const span = presetSpan(preset, rack.ruHeight);
     const mount = preset.mount ?? 'rack';
-    const useBay = mount === 'rail' ? 'full' : bay; // rail items span the channel
     const depth = isFullDepth(preset.type) ? 'full' : 'shallow';
-    const slot = {
-      ru: Math.min(u, rack.ruHeight - span + 1),
-      ruSpan: span,
-      mount,
-      side,
-      bay: useBay,
-      depth,
-    } as const;
+    const ru = Math.min(u, rack.ruHeight - span + 1);
     const occ = devices.filter((d) => d.rackId === rack.id);
+    // A rail item goes in the channel the bay picks; with no pick, the right channel if
+    // it has room at this U, else the left (so a second PDU becomes the B feed).
+    const useBay = mount === 'rack' || bay !== 'full'
+      ? bay
+      : (['right', 'left'] as const).find((ch) => canFit(rack, occ, { ru, ruSpan: span, mount, side, bay: ch, depth }).ok) ?? 'right';
+    const slot = { ru, ruSpan: span, mount, side, bay: useBay, depth } as const;
+    lastPresetRef.current = preset;
     // Pre-check BEFORE creating anything — never leave an orphan device on rejection.
     const fit = canFit(rack, occ, slot);
     if (!fit.ok) {
       setReject({
         u: slot.ru,
         span,
-        reason: rejectReason(fit),
-        pulseU: nearestFreeU(rack, occ, span, slot.ru, side, useBay, depth),
+        reason: rejectReason(fit, mount),
+        pulseU: mount === 'rail'
+          ? nearestFreeRail(rack, occ, span, slot.ru, side, bay)?.ru ?? null
+          : nearestFreeU(rack, occ, span, slot.ru, side, useBay, depth),
       });
-      announce(`Placement rejected: ${rejectReason(fit)}`);
+      announce(`Placement rejected: ${rejectReason(fit, mount)}`);
+      expireReject();
       playFx('reject');
-      window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
       return;
     }
     setReject(null);
@@ -536,9 +629,8 @@ export function RackDesigner() {
   function mountPreset(preset: RackDevicePreset, rackId: string, slot: Slot) {
     // Give it a DISTINGUISHABLE auto-numbered name (so the cable
     // schedule reads "sw-01:Gi1/0/1", not five identical "Switch" rows), auto-populate
-    // ports.
-    // `generic` covers several very different presets, so its name must say which.
-    const base = preset.type === 'generic' ? preset.label : defaultDeviceName(preset.type);
+    // ports, all in one undoable edit.
+    const base = preset.name ?? defaultDeviceName(preset.type);
     const used = new Set(devices.map((d) => d.name));
     let n = devices.filter((d) => d.name === base || d.name.startsWith(`${base} `)).length + 1;
     while (used.has(`${base} ${n}`)) n++;
@@ -550,7 +642,15 @@ export function RackDesigner() {
       : [];
     const id = s().mountNewDevice(
       preset.type,
-      { name, interfaces: ifaces, watts: preset.watts || undefined, weightKg: preset.weightKg || undefined },
+      {
+        name,
+        interfaces: ifaces,
+        watts: preset.watts || undefined,
+        weightKg: preset.weightKg || undefined,
+        rackAccessory: preset.accessory,
+        // A new PDU takes the feed the rack still lacks: the first is A, the second B.
+        powerFeed: isPdu({ type: preset.type, mount: slot.mount }) ? nextPduFeed(rackId, devices) : undefined,
+      },
       rackId,
       slot,
     );
@@ -614,12 +714,12 @@ export function RackDesigner() {
       setReject({
         u: ru,
         span: slot.ruSpan,
-        reason: rejectReason(fit),
-        pulseU: nearestFreeU(rack, others, slot.ruSpan, ru, slot.side, slot.bay, slot.depth),
+        reason: rejectReason(fit, slot.mount),
+        pulseU: nearestFreeU(rack, others, slot.ruSpan, ru, slot.side, slot.bay, slot.depth, undefined, slot.mount, slot.depthMm),
       });
-      announce(`Move rejected: ${rejectReason(fit)}`);
+      announce(`Move rejected: ${rejectReason(fit, slot.mount)}`);
+      expireReject();
       playFx('reject');
-      window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
     } else if (ru !== slot.ru) {
       playFx('place');
     }
@@ -660,11 +760,8 @@ export function RackDesigner() {
     if (!selected) return;
     const model = catalogById(modelId);
     if (!model) return;
-    s().updateDevice(
-      selected.id,
-      { vendor: selected.vendor, model: selected.model, watts: selected.watts, weightKg: selected.weightKg },
-      { vendor: model.vendor, model: model.model, watts: model.watts || undefined, weightKg: model.weightKg || undefined },
-    );
+    const { before, after } = catalogPatch(selected, model);
+    s().updateDevice(selected.id, before, after);
     s().endEdit();
   }
 
@@ -714,7 +811,6 @@ export function RackDesigner() {
     else setConnectingFrom(undefined);
     setInspectorTab('cabling');
     setConnecting(true);
-    setDrawer(null);
   }
 
   function focusFirstMissingAsset() {
@@ -747,6 +843,10 @@ export function RackDesigner() {
       s().autoLengthRackCables();
       return;
     }
+    if (insight.action === 'fill-depths') {
+      s().fillDepthsFromCatalog();
+      return;
+    }
     if (insight.action === 'add-asset-tag') {
       if (insight.deviceId) focusDevice(insight.deviceId);
       setInspectorTab('asset');
@@ -761,6 +861,24 @@ export function RackDesigner() {
       } else {
         if (selectedId) setInspectorTab('power');
       }
+      return;
+    }
+    if (insight.action === 'add-pdu' && insight.rackId) {
+      const feed = insight.id.endsWith('-B') ? 'B' : 'A';
+      const id = s().addPdu(insight.rackId, feed);
+      if (id) {
+        setRackId(insight.rackId);
+        const d = s().devicesAll().find((x) => x.id === id);
+        if (d) setSideState(slotOf(d).side);
+      }
+      return;
+    }
+    if (insight.action === 'review-pdu' && insight.rackId && insight.deviceId) {
+      const d = devices.find((x) => x.id === insight.deviceId);
+      setRackId(insight.rackId);
+      if (d) setSideState(slotOf(d).side);
+      focusDevice(insight.deviceId);
+      setInspectorTab('power');
       return;
     }
     if (insight.action === 'go-to-u' && insight.deviceId && insight.rackId && insight.targetU != null) {
@@ -927,23 +1045,30 @@ export function RackDesigner() {
     const target = racks.find((r) => r.id === targetRackId);
     // Within its own rack only a pointed-at U means anything.
     if (!d || !target || (d.rackId === targetRackId && preferredU == null)) return false;
-    const sl = slotOf(d);
+    const from = racks.find((r) => r.id === d.rackId);
+    // A full-height rail item takes the target rack's height, not its old one.
+    const sl = { ...slotOf(d), ...(from && isFullHeightRail(d, from) ? { ruSpan: target.ruHeight } : {}) };
     const occ = devices.filter((x) => x.rackId === targetRackId);
     // A pointer drag (row view) says WHERE the user pointed; the panel's
     // "Move to rack" control has no cursor, so it keeps the device's old U.
     const wanted = Math.max(1, Math.min(preferredU ?? sl.ru, target.ruHeight - sl.ruSpan + 1));
-    const u = nearestFreeU(target, occ, sl.ruSpan, wanted, sl.side, sl.bay, sl.depth, deviceId, sl.mount);
+    // A rail item takes whichever channel of the target rack has room nearest.
+    const railSpot = sl.mount === 'rail' ? nearestFreeRail(target, occ, sl.ruSpan, wanted, sl.side, 'full', deviceId) : null;
+    const u = sl.mount === 'rail'
+      ? railSpot?.ru ?? null
+      : nearestFreeU(target, occ, sl.ruSpan, wanted, sl.side, sl.bay, sl.depth, deviceId, 'rack', sl.depthMm);
     const showReject = (reason: string) => {
       announce(`Move rejected: ${reason}`);
       playFx('reject');
       setReject({ u: wanted, span: sl.ruSpan, reason, pulseU: null });
       setRowReject(reason);
-      window.setTimeout(() => setReject(null), REJECT_FLASH_MS);
-      window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
+      expireReject();
+      clearTimer(rowRejectTimer);
+      rowRejectTimer.current = window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
     };
     if (u == null) { showReject(`No room in ${target.name}`); return false; }
-    const fit = s().placeInRack(deviceId, targetRackId, { ...sl, ru: u });
-    if (!fit.ok) { showReject(rejectReason(fit)); return false; }
+    const fit = s().placeInRack(deviceId, targetRackId, { ...sl, ru: u, ...(railSpot ? { bay: railSpot.bay } : {}) });
+    if (!fit.ok) { showReject(rejectReason(fit, sl.mount)); return false; }
     if (follow) setRackId(targetRackId);
     setSideState(sl.side);
     s().select([deviceId]);
@@ -957,47 +1082,87 @@ export function RackDesigner() {
     if (id) setRackId(id);
   }
 
-  /** Build the export SVG honoring the row/focus view and the chosen export mode. */
-  function exportSvg(background: string, mode: ExportMode = exportMode): string {
+  /** Open the drawer scoped to what's on screen: the focused rack, or the whole row. */
+  function openExport() {
+    setExportScope(view === 'row' ? 'fleet' : 'rack');
+    setExportNote(null);
+    setExportOpen(true);
+  }
+
+  /**
+   * Render + download one artifact. A failure says what didn't export and why, keeps the
+   * drawer open, and offers Retry — never a click that silently does nothing.
+   */
+  async function runExport(what: string, file: string, make: () => Blob | Promise<Blob>) {
+    const retry = () => void runExport(what, file, make);
+    setExportNote({ kind: 'busy', text: `Exporting ${what}…` });
+    try {
+      downloadBlob(await make(), file);
+      setExportNote(null);
+    } catch (err) {
+      const text = exportFailureMessage(what, err, handoff!);
+      setExportNote({ kind: 'error', text, retry });
+      announce(text);
+    }
+  }
+
+  /** The export SVG for the drawer's scope, honoring the focus view's face and the export mode. */
+  function exportSvg(background: string, mode: ExportMode): string {
     // Every rack-scoped callout across the project; each renderer keeps only its own.
     const allCallouts = s()
       .objectsAll()
       .filter((o): o is TextObject => o.kind === 'text' && !!o.rackScope);
-    const rackSvg =
-      view !== 'focus'
-        ? buildRackRowFacesSvg(racks, devices, cables, { showRear, background, callouts: allCallouts })
-        : buildRackSvg(rack!, devices, cables, { background, side, callouts: allCallouts });
-    if (mode === 'diagram') return rackSvg;
-    const tableSvg = buildConnectionsTableSvg(cableScheduleRows(devices, cables), { title: 'Connections' });
-    return composeExport(rackSvg, tableSvg, mode, background);
+    return buildHandoffSvg(handoff!, devices, cables, {
+      mode,
+      background,
+      ...(view === 'focus' && handoff!.kind === 'rack' ? { singleFace: { side } } : {}),
+      showRear,
+      callouts: allCallouts,
+    });
   }
-  const exportName = () => (view !== 'focus' ? 'all-racks' : rack?.name ?? 'rack');
 
+  const csvBlob = (csv: string) => new Blob([csv], { type: 'text/csv' });
+  const artifactName = (mode: ExportMode) => (mode === 'diagram' ? 'elevation' : 'install packet');
   function exportPng(mode: ExportMode = exportMode) {
-    if (!rack) return;
-    rasterize(exportSvg('#0c1015', mode), { scale: 2, mimeType: 'image/png', background: null })
-      .then(({ blob }) => downloadBlob(blob, `${exportName()}.png`))
-      .catch(() => undefined);
+    if (!handoff) return;
+    void runExport(`the ${handoff.label} ${artifactName(mode)} PNG`, handoffFileName(handoff, mode === 'diagram' ? 'elevation' : 'install-packet', 'png'), () =>
+      rasterize(exportSvg('#0c1015', mode), { scale: 2, mimeType: 'image/png', background: null }).then((r) => r.blob),
+    );
   }
   function exportPdf(mode: ExportMode = exportMode) {
-    if (!rack) return;
-    buildPdfBlob(exportSvg('#ffffff', mode), { pageSize: 'a4', orientation: 'portrait', scale: 2 })
-      .then((blob) => downloadBlob(blob, `${exportName()}.pdf`))
-      .catch(() => undefined);
+    if (!handoff) return;
+    void runExport(`the ${handoff.label} ${artifactName(mode)} PDF`, handoffFileName(handoff, mode === 'diagram' ? 'elevation' : 'install-packet', 'pdf'), () =>
+      buildPdfBlob(exportSvg('#ffffff', mode), { pageSize: 'a4', orientation: 'portrait', scale: 2 }),
+    );
   }
   function exportCsv() {
-    if (!rack) return;
-    const csv = cableScheduleCsv(devices, cables, s().locationsAll(), racks);
-    downloadBlob(new Blob([csv], { type: 'text/csv' }), `${exportName()}-cables.csv`);
+    if (!handoff) return;
+    void runExport(`the ${handoff.label} cable schedule`, handoffFileName(handoff, 'cables', 'csv'), () =>
+      csvBlob(cableScheduleCsv(devices, handoff.cables, { ...handoff.schedule, racks, locations: s().locationsAll() })),
+    );
+  }
+  function exportPowerCords() {
+    if (!handoff) return;
+    void runExport(`the ${handoff.label} power-cord list`, handoffFileName(handoff, 'power-cords', 'csv'), () =>
+      csvBlob(powerCordCsv(handoff.racks, devices)),
+    );
+  }
+  function exportPowerStrips() {
+    if (!handoff) return;
+    void runExport(`the ${handoff.label} power-strip list`, handoffFileName(handoff, 'power-strips', 'csv'), () =>
+      csvBlob(powerStripCsv(handoff.racks, devices)),
+    );
   }
   function exportLabels() {
-    rasterize(buildLabelSheetSvg(racks, devices, { background: '#ffffff' }), { scale: 2, mimeType: 'image/png', background: null })
-      .then(({ blob }) => downloadBlob(blob, `${exportName()}-labels.png`))
-      .catch(() => undefined);
+    if (!handoff) return;
+    void runExport(`the ${handoff.label} label sheet`, handoffFileName(handoff, 'labels', 'png'), () =>
+      rasterize(buildLabelSheetSvg(handoff.racks, devices, { background: '#ffffff', scope: handoff.label }), { scale: 2, mimeType: 'image/png', background: null })
+        .then((r) => r.blob),
+    );
   }
   function exportBom() {
-    // Fleet-wide bill of materials; works regardless of focus.
-    downloadBlob(new Blob([bomCsv(devices)], { type: 'text/csv' }), `${exportName()}-bom.csv`);
+    if (!handoff) return;
+    void runExport(`the ${handoff.bom.label} BOM`, handoffFileName(handoff, 'bom', 'csv'), () => csvBlob(bomCsv(handoff.bom.devices)));
   }
 
   const cableActions = (() => {
@@ -1024,6 +1189,7 @@ export function RackDesigner() {
   return (
     <div
       className={`${styles.root} ${panelOpen('library') ? '' : styles.noLibrary} ${panelOpen('details') ? '' : styles.noDetails}`}
+      data-pane={pane}
     >
       {wheelHint && (
         <div
@@ -1066,9 +1232,9 @@ export function RackDesigner() {
       <div className={styles.toolbar}>
         <div className={styles.brandBlock}>
           <span className={styles.title}>Rack designer</span>
-          <span>{view === 'focus' ? `${rack.name} · ${side}` : `${racks.length} rack${racks.length === 1 ? '' : 's'}`}</span>
+          <span>{view === 'focus' ? `${rack.name} · ${side}` : `${racks.length} rack${racks.length === 1 ? '' : 's'} · ${view === '3d' ? '3D' : 'row'} view`}</span>
         </div>
-        <div className={styles.commandGroup} aria-label="Panels">
+        {!narrow && <div className={styles.commandGroup} aria-label="Panels">
           {([['library', 'Gear', 'library'], ['details', 'Details', 'inspector']] as const).map(([p, label, icon]) => (
             <button
               key={p}
@@ -1080,10 +1246,11 @@ export function RackDesigner() {
               <NexIcon name={icon} size={15} />{label}
             </button>
           ))}
-        </div>
+        </div>}
         <div className={styles.commandGroup} aria-label="Rack commands">
           <button className={styles.btn} onClick={createRack}>+ Rack</button>
           <button className={`${styles.btn} ${showTemplates ? styles.primary : ''}`} title="Insert a pre-made rack template" onClick={() => setShowTemplates((v) => !v)}>Templates</button>
+          <button className={`${styles.btn} ${showParts ? styles.primary : ''}`} title="Paste a parts list and mount it into this rack" disabled={!rack} onClick={() => setShowParts((v) => !v)}>Parts list</button>
           <button className={styles.btn} title="Duplicate the focused rack with its gear + cabling" onClick={cloneCurrentRack}>Clone</button>
         </div>
         <div className={styles.commandGroup} aria-label="Plan and view controls">
@@ -1161,9 +1328,16 @@ export function RackDesigner() {
               </button>
               {armed && (armed.mount ?? 'rack') === 'rack' && (
                 <div className={styles.seg} title="Half-width bay: two devices share one U">
-                  <button className={bay === 'full' ? styles.on : ''} onClick={() => setBay('full')}>Full</button>
-                  <button className={bay === 'left' ? styles.on : ''} onClick={() => setBay('left')}>L</button>
-                  <button className={bay === 'right' ? styles.on : ''} onClick={() => setBay('right')}>R</button>
+                  <button className={bayPick === 'full' ? styles.on : ''} onClick={() => setBay('full')}>Full</button>
+                  <button className={bayPick === 'left' ? styles.on : ''} onClick={() => setBay('left')}>L</button>
+                  <button className={bayPick === 'right' ? styles.on : ''} onClick={() => setBay('right')}>R</button>
+                </div>
+              )}
+              {armed && armed.mount === 'rail' && (
+                <div className={styles.seg} title="Rail channel: each face has a left and a right 0U channel">
+                  <button className={bayPick === 'full' ? styles.on : ''} onClick={() => setBay('full')}>Auto</button>
+                  <button className={bayPick === 'left' ? styles.on : ''} onClick={() => setBay('left')}>L</button>
+                  <button className={bayPick === 'right' ? styles.on : ''} onClick={() => setBay('right')}>R</button>
                 </div>
               )}
             </>
@@ -1171,13 +1345,20 @@ export function RackDesigner() {
         </div>
         <div className={styles.spacer} />
         <div className={styles.commandGroup} aria-label="Export controls">
-          <button className={`${styles.btn} ${styles.primary}`} title="Open export presets" onClick={() => setExportOpen(true)}>Export handoff</button>
+          <button className={`${styles.btn} ${styles.primary}`} title="Open export presets" onClick={openExport}>Export handoff</button>
         </div>
       </div>
 
-      {narrow && drawer && <div className={styles.scrim} onPointerDown={() => setDrawer(null)} />}
       {/* library */}
-      <div className={styles.lib}>
+      <div
+        className={styles.lib}
+        id="rack-pane-library"
+        ref={libRef}
+        tabIndex={-1}
+        role="region"
+        aria-label="Device library"
+        onKeyDown={paneEscape}
+      >
         <div className={styles.panelTabs} aria-label="Rack library sections">
           <button className={styles.activeTab}>Library</button>
           <button onClick={() => setShowTemplates(true)}>Templates</button>
@@ -1209,14 +1390,13 @@ export function RackDesigner() {
                   e.dataTransfer.effectAllowed = 'copy';
                   setReject(null);
                   setDragPreset(p);
-                  if (narrow) window.setTimeout(() => setDrawer(null)); // after the drag has begun
                 }}
                 onDragEnd={() => setDragPreset(null)}
                 onClick={() => {
                   setReject(null);
                   setCableTool(false);
                   setArmed(armed?.key === p.key ? null : p);
-                  if (narrow) setDrawer(null); // get out of the way of the rack it's for
+                  if (armed?.key !== p.key) setPane('rack'); // arm → go place it
                 }}
                 aria-pressed={armed?.key === p.key}
                 title={`Click to arm, or drag onto a slot — ${p.label}`}
@@ -1225,7 +1405,7 @@ export function RackDesigner() {
                 <span className={styles.chipText}>
                   <b>{p.label}</b>
                   <small>
-                    {p.span}U · {p.ports} port{p.ports === 1 ? '' : 's'}
+                    {p.fullHeight ? 'Full height' : `${p.span}U`} · {p.ports} port{p.ports === 1 ? '' : 's'}
                     {p.watts > 0 ? ` · ${p.watts}W` : ''}
                     {p.weightKg > 0 ? ` · ${p.weightKg}kg` : ''}
                   </small>
@@ -1243,7 +1423,14 @@ export function RackDesigner() {
       </div>
 
       {/* canvas */}
-      <div className={`${styles.stage} ${armed && view === 'focus' ? styles.placing : ''}`} >
+      <div id="rack-pane-rack" ref={stageRef} tabIndex={-1} role="region" aria-label="Rack" className={`${styles.stage} ${armed && view === 'focus' ? styles.placing : ''}`}>
+        {showParts && rack && (
+          <div className={styles.templateOverlay} onClick={() => setShowParts(false)}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 640 }}>
+              <PartsListPanel rack={rack} onClose={() => setShowParts(false)} />
+            </div>
+          </div>
+        )}
         {showTemplates && (
           <div className={styles.templateOverlay} onClick={() => setShowTemplates(false)}>
             <div onClick={(e) => e.stopPropagation()}>
@@ -1342,17 +1529,20 @@ export function RackDesigner() {
               );
             })()}
             {colorBy !== 'gear' && (() => {
-              const legend = colorByLegend(devices, colorBy);
-              if (legend.length === 0) return null;
+              const legend = colorByLegend(devices, colorBy, failure);
+              if (legend.length === 0 && !failure) return null;
               return (
-                <div className={styles.capacityStrip} style={{ marginTop: -6 }} role="group" aria-label="Color legend" data-demote="chrome">
+                <>
+                {failure && <div className={styles.failureVerdict} role="status">{feedFailureSummary(failure, devices)}</div>}
+                {legend.length > 0 && <div className={styles.capacityStrip} style={{ marginTop: -6 }} role="group" aria-label="Color legend" data-demote="chrome">
                   {legend.map((e) => (
                     <span key={e.value} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span style={{ width: 11, height: 11, borderRadius: 3, background: e.color, display: 'inline-block' }} />
                       {e.value}
                     </span>
                   ))}
-                </div>
+                </div>}
+                </>
               );
             })()}
             <RackRow
@@ -1365,6 +1555,7 @@ export function RackDesigner() {
               searchHits={searchHits}
               showRear={showRear}
               colorBy={colorBy}
+              failure={failure}
               onFocusRack={(id) => { setRackId(id); setView('focus'); }}
               onSelect={(id, additive) => {
                 if (additive && id) { selectDevice(id, true); return; }
@@ -1498,7 +1689,16 @@ export function RackDesigner() {
       </div>
 
       {/* sidebar */}
-      <div className={styles.side} data-demote="panel">
+      <div
+        className={styles.side}
+        data-demote="panel"
+        id="rack-pane-inspect"
+        ref={sideRef}
+        tabIndex={-1}
+        role="region"
+        aria-label="Inspector"
+        onKeyDown={paneEscape}
+      >
         <div className={styles.sec}>
           <h3>{multi ? `Bulk edit · ${selection.size} devices` : 'Selected device'}</h3>
           {multi ? (
@@ -1614,7 +1814,9 @@ export function RackDesigner() {
               {inspectorTab === 'placement' && (
                 <div className={styles.inspectorPane}>
                   <div className={styles.kv}><span>Type</span><b>{selected.type}</b></div>
-                  <div className={styles.kv}><span>Position</span><b>U{selected.ru} · {slotOf(selected).side} · {slotOf(selected).bay}</b></div>
+                  <div className={styles.kv}><span>Position</span><b>{slotOf(selected).mount === 'rail'
+                    ? `U${selected.ru}–${selected.ru! + slotOf(selected).ruSpan - 1} · ${slotOf(selected).side} rail · ${railChannel(slotOf(selected))} channel`
+                    : `U${selected.ru} · ${slotOf(selected).side} · ${slotOf(selected).bay}`}</b></div>
                   <div className={styles.kv}><span>Ports</span><b>{selected.interfaces?.length ?? 0}</b></div>
                   <div className={styles.rowBtns}>
                     <button className={styles.btn} title="Move up 1U (↑)" onClick={() => nudge(1)}>↑ U</button>
@@ -1652,6 +1854,26 @@ export function RackDesigner() {
                   <div className={styles.field}><label>Vendor</label><input value={selected.vendor ?? ''} onChange={(e) => updateSelected('vendor', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Model</label><input value={selected.model ?? ''} onChange={(e) => updateSelected('model', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Role</label><input value={selected.role ?? ''} onChange={(e) => updateSelected('role', e.target.value)} onBlur={commitSelectedEdit} /></div>
+                  {selected.type === 'generic' && (
+                    <div className={styles.field}>
+                      <label>Accessory</label>
+                      <select
+                        value={isCableManager(selected) ? 'cable-manager' : 'none'}
+                        aria-label="Rack accessory"
+                        title="A cable manager routes patch cords; on the 0U rail it runs vertically"
+                        onChange={(e) => {
+                          const on = e.target.value === 'cable-manager';
+                          // Clearing a unit whose name reads like a manager ("cm-01") needs an explicit 'none'.
+                          const off = isCableManager({ ...selected, rackAccessory: undefined }) ? 'none' : undefined;
+                          updateSelected('rackAccessory', on ? 'cable-manager' : off);
+                          commitSelectedEdit();
+                        }}
+                      >
+                        <option value="none">None</option>
+                        <option value="cable-manager">Cable manager</option>
+                      </select>
+                    </div>
+                  )}
                   <div className={styles.field}>
                     <label>Airflow</label>
                     <select
@@ -1702,17 +1924,109 @@ export function RackDesigner() {
                 <div className={styles.inspectorPane}>
                   <div className={styles.field}><label>Watts</label><input type="number" value={selected.watts ?? ''} onChange={(e) => updateSelected('watts', (e.target.value === '' ? undefined : Number(e.target.value)) as Device['watts'])} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Weight (kg)</label><input type="number" value={selected.weightKg ?? ''} onChange={(e) => updateSelected('weightKg', (e.target.value === '' ? undefined : Number(e.target.value)) as Device['weightKg'])} onBlur={commitSelectedEdit} /></div>
+                  <div className={styles.field}><label>Depth (mm)</label><input type="number" min={0} value={selected.depthMm ?? ''} onChange={(e) => updateSelected('depthMm', (e.target.value === '' || Number(e.target.value) <= 0 ? undefined : Number(e.target.value)) as Device['depthMm'])} onBlur={commitSelectedEdit} aria-label="Depth (mm)" /></div>
                   <div className={styles.field}>
-                    <label>Power feed</label>
+                    <label>{isPdu(selected) ? 'On feed' : isRackUps(selected) ? 'Backs feed' : 'Power feed'}</label>
                     <select value={selected.powerFeed ?? 'A'} onChange={(e) => { updateSelected('powerFeed', e.target.value as Device['powerFeed']); commitSelectedEdit(); }}>
-                      <option value="A">Feed A (single)</option>
-                      <option value="B">Feed B (single)</option>
-                      <option value="AB">A + B (redundant)</option>
+                      <option value="A">{isPdu(selected) || isRackUps(selected) ? 'Feed A' : 'Feed A (single)'}</option>
+                      <option value="B">{isPdu(selected) || isRackUps(selected) ? 'Feed B' : 'Feed B (single)'}</option>
+                      {!isPdu(selected) && <option value="AB">{isRackUps(selected) ? 'Both (dual input, not checked)' : 'A + B (redundant)'}</option>}
                     </select>
                   </div>
+                  {isRackUps(selected) && (
+                    <div className={styles.field}><label>Output (W)</label><input type="number" min={0} value={selected.ratedWatts ?? ''} onChange={(e) => updateSelected('ratedWatts', (e.target.value === '' || Number(e.target.value) <= 0 ? undefined : Number(e.target.value)) as Device['ratedWatts'])} onBlur={commitSelectedEdit} aria-label="UPS output watts" placeholder="Nameplate W, not VA" /></div>
+                  )}
+                  {isRackUps(selected) && rackPower && selected.rackId === rackPower.rackId && (() => {
+                    const l = rackPower.upsLoads.find((x) => x.upsIds.includes(selected.id));
+                    if (!l) return <div className={styles.powerBalance}>{selected.powerFeed === 'AB' ? 'A dual-input UPS backs no single feed, so its load isn’t checked.' : 'Add its output rating to check the feed it backs.'}</div>;
+                    const other = l.feed === 'A' ? 'B' : 'A';
+                    const pct = (w: number) => ` (${Math.round((w / l.ratedW) * 100)}%)`;
+                    return (
+                      <div className={`${styles.powerBalance} ${l.failoverW > l.ratedW ? styles.powerOver : ''}`} aria-label="UPS load">
+                        Feed {l.feed} load {kw(l.normalW)}{pct(l.normalW)} · {kw(l.failoverW)}{pct(l.failoverW)} if feed {other} fails · {kw(l.ratedW)} output{l.upsIds.length > 1 ? ` across ${l.upsIds.length} UPSes` : ''}
+                      </div>
+                    );
+                  })()}
+                  {isPdu(selected) && (
+                    <div className={styles.field}>
+                      <label>Rating</label>
+                      <span className={styles.ratingPair}>
+                        <input type="number" min={0} value={selected.ratedAmps ?? ''} onChange={(e) => updateSelected('ratedAmps', (e.target.value === '' || Number(e.target.value) <= 0 ? undefined : Number(e.target.value)) as Device['ratedAmps'])} onBlur={commitSelectedEdit} aria-label="Rated amps" placeholder="A" />
+                        <span>A ×</span>
+                        <input type="number" min={0} value={selected.ratedVolts ?? ''} onChange={(e) => updateSelected('ratedVolts', (e.target.value === '' || Number(e.target.value) <= 0 ? undefined : Number(e.target.value)) as Device['ratedVolts'])} onBlur={commitSelectedEdit} aria-label="Rated volts" placeholder="V" />
+                        <span>V</span>
+                      </span>
+                    </div>
+                  )}
+                  {isPdu(selected) && (
+                    <div className={styles.field}>
+                      <label>Circuit</label>
+                      <select value={selected.ratedPhases === 3 ? '3' : '1'} onChange={(e) => { updateSelected('ratedPhases', (e.target.value === '3' ? 3 : undefined) as Device['ratedPhases']); commitSelectedEdit(); }} aria-label="Circuit phases">
+                        <option value="1">Single-phase</option>
+                        <option value="3">Three-phase (volts line-to-line)</option>
+                      </select>
+                    </div>
+                  )}
+                  {isPdu(selected) && (() => {
+                    const l = rackPower?.pduLoads.find((x) => x.pduId === selected.id);
+                    if (!l) return null;
+                    const other = l.feed === 'A' ? 'B' : 'A';
+                    const pct = (w: number) => (l.ratedW ? ` (${Math.round((w / l.ratedW) * 100)}%)` : '');
+                    const over = l.ratedW != null && l.failoverW > l.ratedW;
+                    return (
+                      <div className={`${styles.powerBalance} ${over ? styles.powerOver : ''}`} aria-label="PDU load">
+                        Load {kw(l.normalW)}{pct(l.normalW)} · {kw(l.failoverW)}{pct(l.failoverW)} if feed {other} fails
+                        {l.ratedW != null ? ` · rated ${kw(l.ratedW)}` : ' · add a rating to check it'}
+                      </div>
+                    );
+                  })()}
+                  {rackPower && selected.rackId === rackPower.rackId && (() => {
+                    // This rack's feeds, not the whole fleet's.
+                    const pf = powerFeedAnalysis(rackPower.devices);
+                    return <div className={styles.powerBalance}>This rack: A {kw(pf.normalA)} · B {kw(pf.normalB)} · {pf.singleCorded} single-corded</div>;
+                  })()}
                   {(() => {
-                    const pf = powerFeedAnalysis(devices);
-                    return <div className={styles.powerBalance}>A {(pf.normalA / 1000).toFixed(2)} kW · B {(pf.normalB / 1000).toFixed(2)} kW · {pf.singleCorded} single-corded</div>;
+                    // Where this unit's cords plug in, or what plugs into this PDU.
+                    const nameOf = (id: string | null) => (id ? devices.find((d) => d.id === id)?.name ?? id : '');
+                    if (isPdu(selected)) {
+                      const used = new Map(powerCords.filter((c) => c.pduId === selected.id).map((c) => [c.outlet, c.deviceId]));
+                      const outlets = selected.interfaces ?? [];
+                      if (outlets.length === 0) return null;
+                      return (
+                        <div className={styles.cordList} aria-label="Power cords">
+                          <small>Outlets · {used.size} of {outlets.length} used</small>
+                          {outlets.map((o) => (
+                            <span key={o.id}><b>{o.name}</b> {used.has(o.name) ? nameOf(used.get(o.name)!) : <i>free</i>}</span>
+                          ))}
+                        </div>
+                      );
+                    }
+                    const mine = powerCords.filter((c) => c.deviceId === selected.id);
+                    if (!cordsIntoPdu(selected) || mine.length === 0 || !powerCords.some((c) => c.pduId)) return null;
+                    return (
+                      <div className={styles.cordList} aria-label="Power cords">
+                        <small>Plugs into</small>
+                        {mine.map((c) => (
+                          <span key={c.feed}><b>Feed {c.feed}</b> {c.pduId ? `${nameOf(c.pduId)} · ${c.outlet}` : <i>no free outlet</i>}</span>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  {rackPower && rackFailures && selected.rackId === rackPower.rackId && (() => {
+                    // What this unit does when each feed fails (the row view's failure lens, for one unit).
+                    const fates = (['A', 'B'] as const).flatMap((f) => {
+                      const t = unitFate(rackPower, selected.id, f, rackFailures[f]);
+                      return t ? [{ f, t }] : [];
+                    });
+                    if (fates.length === 0) return null;
+                    return (
+                      <div className={styles.cordList} aria-label="If a feed fails">
+                        <small>If a feed fails</small>
+                        {fates.map(({ f, t }) => (
+                          <span key={f} className={t.bad ? styles.fateBad : undefined}><b>Feed {f}</b> {t.text}</span>
+                        ))}
+                      </div>
+                    );
                   })()}
                 </div>
               )}
@@ -1811,7 +2125,39 @@ export function RackDesigner() {
                 Auto-length
               </button>
             )}
+            {patchable > 0 && (
+              <button
+                className={styles.btn}
+                style={{ float: 'right', fontSize: 11, marginRight: 4 }}
+                title="Cable every link between rack-mounted gear: free ports, P-### labels, estimated lengths. One undo."
+                onClick={() => s().patchFromTopology()}
+              >
+                Patch {patchable} from topology
+              </button>
+            )}
           </h3>
+          {rackFill.length > 0 && (
+            <div className={styles.laneFill} aria-label="Cable managers">
+              {rackFill.map((f) => (
+                f.capacity == null ? (
+                  <span
+                    key={f.manager.id}
+                    title={`${f.manager.name} carries ${f.cables} cords along ${managerSpanLabel(f.manager)}. Size it with the vendor's capacity calculator.`}
+                  >
+                    {f.manager.name} {managerSpanLabel(f.manager)} · {f.cables}
+                  </span>
+                ) : (
+                  <span
+                    key={f.manager.id}
+                    className={f.cables > f.capacity ? styles.laneOver : undefined}
+                    title={`${f.manager.name} at U${f.manager.ru} dresses ${f.cables} of about ${f.capacity} cords`}
+                  >
+                    {f.manager.name} U{f.manager.ru} · {f.cables}/{f.capacity}
+                  </span>
+                )
+              ))}
+            </div>
+          )}
           {cables.length === 0 && (
             <div className={styles.emptyMicro}>No cables yet.</div>
           )}
@@ -1837,6 +2183,9 @@ export function RackDesigner() {
                 >
                   ×
                 </button>
+                {!!lanes.routes.get(c.id)?.length && (
+                  <span className={styles.route}>via {routeLabel(lanes.routes.get(c.id)!)}</span>
+                )}
               </div>
             );
           })}
@@ -1844,16 +2193,38 @@ export function RackDesigner() {
         </div>
       </div>
 
-      {exportOpen && (
+      {exportOpen && handoff && (
         <div className={styles.exportBackdrop} onClick={() => setExportOpen(false)}>
           <div className={styles.exportDrawer} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Export handoff">
             <div className={styles.exportHead}>
               <div>
                 <h3>Export handoff</h3>
-                <p>{view === 'row' ? `${racks.length} racks` : rack.name} · {devices.filter((d) => d.rackId != null).length} devices · {cables.length} cables</p>
+                <p data-testid="export-scope-summary">{handoff.label} · {handoff.mounted.length} devices · {cableCountLabel(handoff)}</p>
               </div>
               <button className={styles.x} aria-label="Close export drawer" onClick={() => setExportOpen(false)}>×</button>
             </div>
+            <div className={styles.field}>
+              <label>Covers</label>
+              <div className={styles.seg} role="group" aria-label="Export scope">
+                <button className={exportScope === 'rack' ? styles.on : ''} aria-pressed={exportScope === 'rack'} onClick={() => setExportScope('rack')}>
+                  This rack · {rack.name}
+                </button>
+                <button className={exportScope === 'fleet' ? styles.on : ''} aria-pressed={exportScope === 'fleet'} onClick={() => setExportScope('fleet')}>
+                  All racks · {racks.length}
+                </button>
+              </div>
+            </div>
+            {exportNote && (
+              <div className={exportNote.kind === 'error' ? styles.exportError : styles.exportBusy} role={exportNote.kind === 'error' ? 'alert' : 'status'}>
+                <span>{exportNote.text}</span>
+                {exportNote.retry && (
+                  <div className={styles.rowBtns}>
+                    <button className={styles.btn} onClick={exportNote.retry}>Retry</button>
+                    <button className={styles.btn} onClick={() => setExportNote(null)}>Dismiss</button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className={styles.field}>
               <label>Diagram content</label>
               <select value={exportMode} onChange={(e) => setExportMode(e.target.value as ExportMode)}>
@@ -1865,7 +2236,10 @@ export function RackDesigner() {
             <div className={styles.exportPresetGrid}>
               <div className={styles.exportPreset}>
                 <b>Install packet</b>
-                <span>Rack elevation plus cable table for field work.</span>
+                <span>Rack elevation plus cable, power-cord and power-strip tables for field work.</span>
+                <small className={styles.exportScope}>
+                  {handoff.label}: {cableCountLabel(handoff)}{handoff.kind === 'rack' && handoff.crossRack ? ', far rack named' : ''} → {handoffFileName(handoff, 'install-packet', 'pdf')}
+                </small>
                 <div className={styles.rowBtns}>
                   <button className={styles.btn} onClick={() => { setExportMode('diagram+table'); exportPdf('diagram+table'); }}>PDF</button>
                   <button className={styles.btn} onClick={() => { setExportMode('diagram+table'); exportPng('diagram+table'); }}>PNG</button>
@@ -1873,15 +2247,23 @@ export function RackDesigner() {
               </div>
               <div className={styles.exportPreset}>
                 <b>Cable schedule</b>
-                <span>Endpoint list with color, label, and length.</span>
+                <span>Endpoint list with color, label, and length, plus each power cord's PDU outlet and each strip's load.</span>
+                <small className={styles.exportScope}>
+                  {handoff.label}: {cableCountLabel(handoff)} → {handoffFileName(handoff, 'cables', 'csv')}
+                </small>
                 <div className={styles.rowBtns}>
                   <button className={styles.btn} onClick={exportCsv}>CSV</button>
+                  <button className={styles.btn} title="Which PDU outlet each unit's power cords plug into" onClick={exportPowerCords}>Power cords</button>
+                  <button className={styles.btn} title="Each PDU's rating and load, now and if the other feed fails" onClick={exportPowerStrips}>Power strips</button>
                   <button className={styles.btn} onClick={() => s().autoLengthRackCables()}>Auto-length</button>
                 </div>
               </div>
               <div className={styles.exportPreset}>
                 <b>Inventory audit</b>
                 <span>BOM plus printable device labels.</span>
+                <small className={styles.exportScope}>
+                  BOM: {handoff.bom.label}, {handoff.bom.devices.length} device{handoff.bom.devices.length === 1 ? '' : 's'} → {handoffFileName(handoff, 'bom', 'csv')} · Labels: {handoff.label}, {handoff.mounted.filter((d) => d.ru != null).length} → {handoffFileName(handoff, 'labels', 'png')}
+                </small>
                 <div className={styles.rowBtns}>
                   <button className={styles.btn} onClick={exportBom}>BOM</button>
                   <button className={styles.btn} onClick={exportLabels}>Labels</button>
@@ -1890,6 +2272,9 @@ export function RackDesigner() {
               <div className={styles.exportPreset}>
                 <b>Rack elevation</b>
                 <span>Visible rack artwork for diagrams and reviews.</span>
+                <small className={styles.exportScope}>
+                  {handoff.label}{view === 'focus' && handoff.kind === 'rack' ? `, ${side} face` : ''} → {handoffFileName(handoff, exportMode === 'diagram' ? 'elevation' : 'install-packet', 'png')}
+                </small>
                 <div className={styles.rowBtns}>
                   <button className={styles.btn} onClick={() => exportPdf()}>PDF</button>
                   <button className={`${styles.btn} ${styles.primary}`} onClick={() => exportPng()}>PNG</button>
@@ -1899,6 +2284,40 @@ export function RackDesigner() {
           </div>
         </div>
       )}
+
+      <div className={styles.paneTabs} role="tablist" aria-label="Rack designer panels">
+        {RACK_PANES.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`rack-tab-${id}`}
+            ref={(el) => {
+              paneTabRefs.current[id] = el;
+            }}
+            aria-selected={pane === id}
+            aria-controls={`rack-pane-${id}`}
+            aria-label={id === 'inspect' && selection.size > 0 ? `Inspect, ${selection.size} selected` : undefined}
+            tabIndex={pane === id ? 0 : -1}
+            className={styles.paneTab}
+            onClick={() => choosePane(id)}
+            onKeyDown={(e) => {
+              const i = RACK_PANES.findIndex((x) => x.id === id);
+              const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? RACK_PANES.length - 1 : null;
+              if (n == null) return;
+              e.preventDefault();
+              const next = RACK_PANES[(n + RACK_PANES.length) % RACK_PANES.length]!.id;
+              setPane(next);
+              paneTabRefs.current[next]?.focus();
+            }}
+          >
+            {label}
+            {id === 'inspect' && selection.size > 0 && (
+              <span className={styles.paneBadge} aria-hidden="true">{selection.size}</span>
+            )}
+          </button>
+        ))}
+      </div>
 
       {connecting && (
         <ConnectPortsDialog

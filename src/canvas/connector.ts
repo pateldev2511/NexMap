@@ -78,6 +78,37 @@ export const HEALTH_RED = '#dc2626';
 /** Concrete default used where CSS vars don't resolve (SVG/PNG/HTML export). */
 export const EXPORT_DEFAULT_STROKE = '#94a3b8';
 
+/** Default "signal" hue for the animated packet flow on an idle, healthy link.
+ *  Matches the design system's --accent-2 (cyan companion / signal channel). */
+export const SIGNAL_DEFAULT = '#22d3ee';
+
+/**
+ * The hue of the animated signal packets that travel along a link. The flow is a
+ * second visual channel layered over {@link deriveLinkStroke}: it should read as
+ * "traffic", so it leans brighter than the static cable. Precedence:
+ *   selected → live accent · health (red/amber) → that urgency colour ·
+ *   manual link colour → its own hue · otherwise → the cyan signal default.
+ * Returns a CSS value (may be a var()); callers paint it onto the flow overlay.
+ */
+export function signalColor(stroke: LinkStroke, selected: boolean): string {
+  if (selected) return 'var(--accent)';
+  if (stroke.color === HEALTH_RED || stroke.color === HEALTH_AMBER) return stroke.color;
+  if (stroke.color) return stroke.color;
+  return `var(--accent-2, ${SIGNAL_DEFAULT})`;
+}
+
+/** A gentle quadratic "cable sag" path between two points, bowing perpendicular
+ *  to the run by `bow` px (sign picks the side). Used by the live connect
+ *  preview so a new link reads as a physical cable, not a taut schematic line. */
+export function bowedPath(a: Pt, b: Pt, bow: number): string {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const mx = (a.x + b.x) / 2 + (-dy / len) * bow;
+  const my = (a.y + b.y) / 2 + (dx / len) * bow;
+  return `M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`;
+}
+
 /**
  * Resolve a link's stroke from manual overrides + topology health. ONE source of truth
  * shared by flat render, iso render, and SVG export so they never drift.
@@ -108,6 +139,9 @@ export function deriveLinkStroke(
   return { color, dashed, width };
 }
 
+/** Perpendicular gap between neighbouring parallel links at the run's midpoint. */
+export const PARALLEL_LINK_SPACING = 18;
+
 /**
  * Points for a link that may be one of several parallel links between the same
  * pair. With no explicit waypoints and a group size > 1, insert a midpoint offset
@@ -119,7 +153,7 @@ export function parallelPoints(
   target: Device,
   indexInGroup: number,
   groupSize: number,
-  spacing = 18,
+  spacing = PARALLEL_LINK_SPACING,
 ): Pt[] {
   if ((link.waypoints?.length ?? 0) > 0 || groupSize <= 1) {
     return connectorPoints(link, source, target);
@@ -144,7 +178,7 @@ export function parallelIconPoints(
   target: Device,
   indexInGroup: number,
   groupSize: number,
-  spacing = 18,
+  spacing = PARALLEL_LINK_SPACING,
 ): Pt[] {
   if ((link.waypoints?.length ?? 0) > 0 || groupSize <= 1) {
     return connectorIconPoints(link, source, target);
@@ -170,6 +204,18 @@ export function orthogonalPoints(a: Pt, b: Pt): Pt[] {
   if (a.x === b.x || a.y === b.y) return [a, b]; // already straight
   const midX = (a.x + b.x) / 2;
   return [a, { x: midX, y: a.y }, { x: midX, y: b.y }, b];
+}
+
+/**
+ * The center-to-center route a link is drawn along, before icon-edge trimming and
+ * parallel fanning: the orthogonal elbow when routed so with no waypoints, else
+ * source → waypoints → target. Culling tests this, so it must follow the renderer.
+ */
+export function routePoints(link: Link, source: Device, target: Device): Pt[] {
+  if (link.routing === 'orthogonal' && (link.waypoints?.length ?? 0) === 0) {
+    return orthogonalPoints(center(source), center(target));
+  }
+  return connectorPoints(link, source, target);
 }
 
 /** Orthogonal render points trimmed to icon boundaries. */

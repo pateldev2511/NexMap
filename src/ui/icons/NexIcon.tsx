@@ -13,6 +13,10 @@ export type NexIconName =
   | 'text'
   | 'shape'
   | 'iso'
+  | 'blueprint'
+  | 'flow'
+  | 'fabric'
+  | 'hub'
   | 'auto-layout'
   | 'zoom-in'
   | 'zoom-out'
@@ -55,7 +59,8 @@ export type NexIconName =
   | 'plug'
   | 'effects-on'
   | 'effects-off'
-  | 'trash';
+  | 'trash'
+  | 'search';
 
 interface NexIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: NexIconName;
@@ -67,6 +72,26 @@ const ICONS: Record<NexIconName, ReactNode> = {
     <>
       <rect x="4" y="4" width="9" height="9" rx="1" />
       <rect x="11" y="11" width="9" height="9" rx="1" />
+    </>
+  ),
+  // Lasso-to-fabric: scattered nodes woven into one connected mesh.
+  fabric: (
+    <>
+      <path d="M6 6l12 4M6 6l5 12M18 10l-7 8M6 6l5 12" />
+      <circle cx="6" cy="6" r="2" />
+      <circle cx="18" cy="10" r="2" />
+      <circle cx="11" cy="18" r="2" />
+    </>
+  ),
+  // Wire-to-hub: spokes radiating from one central hub node.
+  hub: (
+    <>
+      <path d="M12 12L5 5M12 12l7-7M12 12l-7 7M12 12l7 7" />
+      <circle cx="12" cy="12" r="2.5" />
+      <circle cx="5" cy="5" r="1.6" />
+      <circle cx="19" cy="5" r="1.6" />
+      <circle cx="5" cy="19" r="1.6" />
+      <circle cx="19" cy="19" r="1.6" />
     </>
   ),
   ungroup: (
@@ -113,6 +138,12 @@ const ICONS: Record<NexIconName, ReactNode> = {
     <>
       <path d="M4 10v4h3l4 3.5v-11L7 10z" />
       <path d="M15 10l5 5M20 10l-5 5" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20l-4.3-4.3" />
     </>
   ),
   'new-file': (
@@ -204,6 +235,21 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M12 3.5 20 8l-8 4.5L4 8z" />
       <path d="M4 8v8l8 4.5 8-4.5V8" />
       <path d="M12 12.5v8" />
+    </>
+  ),
+  // Blueprint view: a drafting sheet with a rolled edge and a ruled corner.
+  blueprint: (
+    <>
+      <path d="M5 4h11l3 3v13H5z" />
+      <path d="M16 4v3h3" />
+      <path d="M8 10h8M8 13h8M8 16h5" />
+    </>
+  ),
+  // Stress-test / blast radius: an impact burst radiating from a node.
+  flow: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v3.2M12 18.8V22M2 12h3.2M18.8 12H22M5.1 5.1l2.3 2.3M16.6 16.6l2.3 2.3M18.9 5.1l-2.3 2.3M7.4 16.6l-2.3 2.3" />
     </>
   ),
   'auto-layout': (

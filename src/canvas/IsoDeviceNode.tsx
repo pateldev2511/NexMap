@@ -8,6 +8,7 @@ import { placeDevice } from './sprites';
 import { isoProjectPx, type IsoTile } from './iso';
 import { NodeInfoCard } from './NodeInfoCard';
 import { DEFAULT_LABEL_HEIGHT } from './nodeCard';
+import { HoldsBadge, RuleBadge } from './RuleBadge';
 import styles from './Canvas.module.css';
 
 interface IsoDeviceNodeProps {
@@ -20,6 +21,17 @@ interface IsoDeviceNodeProps {
   tile: IsoTile;
   validTarget?: boolean;
   hasIssue?: boolean;
+  /** Breaks a declared rule (Conductor invariant) → rule badge. */
+  breaksRule?: boolean;
+  /** How many met declared rules can't lose this device (0/absent → none). */
+  holdsUp?: number;
+  /** At least one rule it holds up is enforced (a delete would be blocked). */
+  holdsEnforced?: boolean;
+  /**
+   * Flow (stress-test) only: whether this device is pulled. When defined, the node
+   * is a "fail this device" toggle and reports that as its pressed state (#87).
+   */
+  flowFailed?: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onLabelDoubleClick?: (e: React.MouseEvent, id: string) => void;
   onActivate?: (id: string) => void;
@@ -39,6 +51,10 @@ function IsoDeviceNodeImpl({
   tile,
   validTarget,
   hasIssue,
+  breaksRule,
+  holdsUp = 0,
+  holdsEnforced = false,
+  flowFailed,
   onPointerDown,
   onLabelDoubleClick,
   onActivate,
@@ -47,7 +63,9 @@ function IsoDeviceNodeImpl({
   const typeName = defaultDeviceName(device.type);
   const ariaLabel = `${device.name || typeName}, ${typeName}${
     device.managementIp ? `, ${device.managementIp}` : ''
-  }${device.locked ? ', locked' : ''}`;
+  }${device.locked ? ', locked' : ''}${breaksRule ? ', breaks a declared rule' : ''}${
+    holdsUp > 0 ? (holdsEnforced ? ', holds up an enforced rule' : ', holds up a declared rule') : ''
+  }`;
   const { label: showLabel, art: detailed } = LODS[lod];
   const { x, y, width, height } = device;
 
@@ -73,7 +91,7 @@ function IsoDeviceNodeImpl({
       tabIndex={0}
       role="button"
       aria-label={ariaLabel}
-      aria-pressed={selected}
+      aria-pressed={flowFailed ?? selected}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -135,6 +153,12 @@ function IsoDeviceNodeImpl({
           <path d="M0 -3.8v4.3" />
           <circle className={styles.issueDot} cx={0} cy={3.4} r={1} />
         </g>
+      )}
+      {breaksRule && detailed && (
+        <RuleBadge x={ax} y={ay} />
+      )}
+      {holdsUp > 0 && detailed && (
+        <HoldsBadge x={ax} y={ay + ah - 6} count={holdsUp} enforced={holdsEnforced} />
       )}
     </g>
   );

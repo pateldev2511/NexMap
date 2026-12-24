@@ -179,6 +179,24 @@
    "baseY": 0.7521
   }
  },
+ "ip-phone": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1803,
+   "bottom": 0.8197,
+   "baseX": 0.4638,
+   "baseY": 0.7117
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1715,
+   "bottom": 0.8285,
+   "baseX": 0.4644,
+   "baseY": 0.7068
+  }
+ },
  "isp": {
   "hero": {
    "left": 0.1337,
@@ -215,6 +233,24 @@
    "baseY": 0.6618
   }
  },
+ "laptop": {
+  "hero": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.1776,
+   "bottom": 0.8224,
+   "baseX": 0.4962,
+   "baseY": 0.6891
+  },
+  "iso": {
+   "left": 0.13,
+   "right": 0.87,
+   "top": 0.151,
+   "bottom": 0.849,
+   "baseX": 0.4955,
+   "baseY": 0.6753
+  }
+ },
  "load-balancer": {
   "hero": {
    "left": 0.13,
@@ -249,6 +285,60 @@
    "bottom": 0.87,
    "baseX": 0.4864,
    "baseY": 0.6958
+  }
+ },
+ "mobile": {
+  "hero": {
+   "left": 0.3105,
+   "right": 0.6895,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5013,
+   "baseY": 0.7998
+  },
+  "iso": {
+   "left": 0.3127,
+   "right": 0.6873,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5014,
+   "baseY": 0.7822
+  }
+ },
+ "modem": {
+  "hero": {
+   "left": 0.1729,
+   "right": 0.8271,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5243,
+   "baseY": 0.7802
+  },
+  "iso": {
+   "left": 0.1891,
+   "right": 0.8109,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.5281,
+   "baseY": 0.7667
+  }
+ },
+ "nas": {
+  "hero": {
+   "left": 0.1438,
+   "right": 0.8562,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4916,
+   "baseY": 0.7671
+  },
+  "iso": {
+   "left": 0.168,
+   "right": 0.832,
+   "top": 0.13,
+   "bottom": 0.87,
+   "baseX": 0.4877,
+   "baseY": 0.7381
   }
  },
  "nat-gateway": {

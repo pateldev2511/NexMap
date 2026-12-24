@@ -1,26 +1,57 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useProjectStore } from '@/store/projectStore';
-import { runExport, type ExportFormat, type ExportOptions } from '@/io/export';
-import { buildSvg } from '@/io/export/buildSvg';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useProjectStore, type Projection } from '@/store/projectStore';
+import {
+  exportDiagramSvg,
+  formatHasScope,
+  runExport,
+  sceneNetworkDoc,
+  type ExportFormat,
+  type ExportOptions,
+  type ExportScene,
+} from '@/io/export';
+import { RasterSizeError } from '@/io/export/raster';
+import { documentRules } from '@/io/export/rulesReport';
+import { networkDocToMarkdown, type DocSection } from '@/io/export/networkDoc';
 import { loadSpriteData, type SpriteData } from '@/canvas/sprites';
-import type { CanvasObject, Device, Link } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
 
 /**
  * Export dialog (Phase 3 upgrade): live preview, crop-to-selection, custom
  * filename, DPI/scale slider, transparent checkerboard preview, and a ZIP package.
+ * The preview is the very SVG the chosen format writes (exportDiagramSvg), and the
+ * ZIP package is always the whole project, so Scope isn't offered for it.
  */
 const FORMATS: { key: ExportFormat; label: string }[] = [
   { key: 'png', label: 'PNG' },
   { key: 'jpg', label: 'JPG' },
   { key: 'svg', label: 'SVG' },
   { key: 'html', label: 'HTML (viewer)' },
+  { key: 'doc-html', label: 'Documentation (HTML)' },
+  { key: 'doc-md', label: 'Documentation (Markdown)' },
   { key: 'pdf', label: 'PDF' },
   { key: 'zip', label: 'ZIP package' },
   { key: 'csv-inventory', label: 'CSV · Inventory' },
   { key: 'csv-links', label: 'CSV · Links' },
+  { key: 'csv-rules', label: 'CSV · Rules' },
 ];
+
+/** Render-irrelevant defaults for the preview's options (see previewInput). */
+const PREVIEW_BASE = {
+  scale: 2,
+  quality: 0.92,
+  pageSize: 'a4',
+  orientation: 'landscape',
+  fileName: '',
+} as const;
+
+/** Rows a section (and its subsections) lists, for the documentation outline. */
+function sectionRows(s: DocSection): number {
+  return (s.table?.rows.length ?? 0) + (s.subsections ?? []).reduce((n, c) => n + sectionRows(c), 0);
+}
+
+const MD_PREVIEW_LINES = 120;
 
 type Scope = 'all' | 'selection';
 type ExportMessage = { tone: 'success' | 'warning' | 'error'; text: string };
@@ -29,14 +60,17 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const store = useProjectStore.getState;
   const projectName = useProjectStore((s) => s.projectName);
   const selection = useProjectStore((s) => s.selection);
-  useProjectStore((s) => s.rev); // refresh preview on model change
+  const rev = useProjectStore((s) => s.rev); // refresh preview on model change
+  const { titleId, dialogProps } = useModalDialog(onClose);
   const [format, setFormat] = useState<ExportFormat>('png');
   const [scope, setScope] = useState<Scope>('all');
   const [scale, setScale] = useState(2);
   const [transparent, setTransparent] = useState(true);
   const [bgColor, setBgColor] = useState('#ffffff');
   const [includeLabels, setIncludeLabels] = useState(true);
-  const [iso, setIso] = useState(() => store().projection === 'iso');
+  const [modern, setModern] = useState(false);
+  const [projection, setProjection] = useState<Projection>(() => store().projection);
+  const blueprint = projection === 'blueprint';
   const [highlightHealth, setHighlightHealth] = useState(() => store().showHealth);
   const [quality, setQuality] = useState(0.92);
   const [fileName, setFileName] = useState('');
@@ -48,16 +82,31 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const isImage = format === 'png' || format === 'jpg' || format === 'svg';
   const supportsTransparent = format === 'png' || format === 'svg';
   const isCsv = format.startsWith('csv');
+  const isDoc = format === 'doc-html' || format === 'doc-md';
+  // doc-md has no diagram; doc-html embeds one, so it keeps the render options.
+  const hasDiagramOptions = !isCsv && format !== 'doc-md';
+  const declaredRules = useProjectStore((s) => s.invariantsEnabled.size + s.customRules.length);
+  const hasScope = formatHasScope(format);
+  const effectiveScope: Scope = hasScope ? scope : 'all';
 
-  // Scope the scene to the selection if requested.
-  const scene = useMemo(() => {
+  // Scope the scene to the selection if requested (and the format honors a scope).
+  const scene = useMemo((): ExportScene => {
+    void rev;
     const allD = store().devicesAll();
     const allL = store().linksAll();
     const allO = store().objectsAll();
     const doc = store().getDocument();
-    const semantics = { vlans: doc.vlans, subnets: doc.subnets, racks: doc.racks };
-    if (scope === 'all')
-      return { devices: allD, links: allL, objects: allO, ...semantics };
+    const whole = {
+      vlans: doc.vlans,
+      subnets: doc.subnets,
+      racks: doc.racks,
+      projectName,
+      doc,
+      // Rules describe the whole design, so they're never cut to the export scope.
+      rules: documentRules(doc),
+    };
+    if (effectiveScope === 'all')
+      return { devices: allD, links: allL, objects: allO, ...whole };
     const sel = new Set(selection);
     const selectedLinks = allL.filter((l) => sel.has(l.id));
     const endpointIds = new Set<string>();
@@ -76,66 +125,99 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           sel.has(l.sourceId) &&
           sel.has(l.targetId)),
     );
-    return { devices, links, objects, ...semantics };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, selection, store]);
+    return { devices, links, objects, ...whole };
+  }, [effectiveScope, selection, store, rev, projectName]);
 
+  // Artwork loads off the render path; until then the preview shows lettered tiles.
   const [sprites, setSprites] = useState<SpriteData>();
   useEffect(() => {
+    if (blueprint) return;
     let live = true;
-    loadSpriteData(scene.devices as Device[], iso ? 'iso' : 'hero')
+    const drawn = format === 'zip' ? scene.doc.devices : scene.devices;
+    loadSpriteData(drawn, projection === 'iso' ? 'iso' : 'hero')
       .then((s) => live && setSprites(s))
-      .catch(() => undefined); // the preview falls back to plain tiles; export itself reports it
+      .catch(() => undefined); // the export itself reports a failure
     return () => {
       live = false;
     };
-  }, [scene, iso]);
+  }, [scene, format, projection, blueprint]);
 
-  const previewSvg = useMemo(
-    () =>
-      buildSvg(scene.devices as Device[], scene.links as Link[], {
-        background: supportsTransparent && transparent ? null : bgColor,
-        includeLabels,
-        objects: scene.objects as CanvasObject[],
-        projection: iso ? 'iso' : 'flat',
-        sprites,
-        health: highlightHealth ? store().health : null,
-      }),
-    [scene, sprites, transparent, bgColor, includeLabels, supportsTransparent, iso, highlightHealth, store],
+  // One option set for the preview AND the export, so the file is what you saw.
+  const health = useProjectStore((s) => s.health);
+  const opts = useMemo(
+    (): ExportOptions => ({
+      format,
+      scale,
+      background: supportsTransparent && transparent ? null : bgColor,
+      includeLabels,
+      quality,
+      pageSize: 'a4',
+      orientation: 'landscape',
+      fileName,
+      projection,
+      health: highlightHealth ? health : null,
+      modern,
+    }),
+    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, fileName, projection, highlightHealth, health, modern],
   );
-  const previewUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(previewSvg);
+  // The preview only depends on what changes the SVG: the scope and these render
+  // fields. Scale, quality, filename and page settings never do, so they are kept
+  // out of the memo's inputs (by primitive fields) and cost no re-serialisation.
+  const isZip = format === 'zip';
+  const previewBackground = supportsTransparent && transparent ? null : bgColor;
+  const previewHealth = highlightHealth ? health : null;
+  const previewInput = useMemo(
+    () => ({
+      scene,
+      opts: {
+        ...PREVIEW_BASE,
+        format: isZip ? ('zip' as const) : ('png' as const),
+        background: previewBackground,
+        includeLabels,
+        projection,
+        health: previewHealth,
+        modern,
+        sprites,
+      } satisfies ExportOptions,
+    }),
+    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern, sprites],
+  );
+  // The as-built document, rebuilt only when the design or project name changes (the
+  // scene's identity), never for the filename or other option edits.
+  const networkDoc = useMemo(() => (isDoc ? sceneNetworkDoc(scene) : null), [isDoc, scene]);
+  const mdPreview = useMemo(
+    () =>
+      format === 'doc-md' && networkDoc
+        ? networkDocToMarkdown(networkDoc).split('\n').slice(0, MD_PREVIEW_LINES).join('\n')
+        : '',
+    [format, networkDoc],
+  );
+  const deferredInput = useDeferredValue(previewInput);
+  const previewStale = deferredInput !== previewInput;
+  const previewUrl = useMemo(
+    () =>
+      isDoc
+        ? ''
+        : 'data:image/svg+xml;charset=utf-8,' +
+          encodeURIComponent(exportDiagramSvg(deferredInput.scene, deferredInput.opts)),
+    [deferredInput, isDoc],
+  );
 
   async function doExport() {
     setBusy(true);
     setMsg(null);
     try {
-      const opts: ExportOptions = {
-        format,
-        scale,
-        background: supportsTransparent && transparent ? null : bgColor,
-        includeLabels,
-        quality,
-        pageSize: 'a4',
-        orientation: 'landscape',
-        fileName,
-        projection: iso ? 'iso' : 'flat',
-        health: highlightHealth ? store().health : null,
-      };
-      const outcome = await runExport(
-        {
-          ...scene,
-          projectName,
-          docJson: JSON.stringify(store().getDocument(), null, 2),
-        },
-        opts,
-      );
+      const outcome = await runExport(scene, opts);
       setMsg(
         outcome.warning
           ? { tone: 'warning', text: outcome.warning }
           : { tone: 'success', text: `Exported ${outcome.fileName}` },
       );
     } catch (e) {
-      setMsg({ tone: 'error', text: `Export failed: ${(e as Error).message}` });
+      const reason = (e as Error).message.replace(/[.\s]+$/, '');
+      const remedy =
+        e instanceof RasterSizeError ? ' Export SVG instead: it is vector and has no size limit.' : '';
+      setMsg({ tone: 'error', text: `Export failed: ${reason}.${remedy}` });
     } finally {
       setBusy(false);
     }
@@ -147,16 +229,18 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     objects: scene.objects.length,
   };
   const count = counts.devices + counts.links + counts.objects;
-  const empty = count === 0 && !isCsv;
+  const empty = count === 0 && !isCsv && !isDoc;
   const countSummary = `${counts.devices} device${counts.devices === 1 ? '' : 's'}, ${counts.links} link${
     counts.links === 1 ? '' : 's'
   }, ${counts.objects} object${counts.objects === 1 ? '' : 's'}`;
+  const rulesNote =
+    declaredRules === 0 ? '' : ` + ${declaredRules} declared rule${declaredRules === 1 ? '' : 's'}, checked on the whole design`;
 
   return (
     <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.dialog} onClick={(e) => e.stopPropagation()}>
+      <div className={styles.dialog} {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <div className={styles.head}>
-          <h2>Export</h2>
+          <h2 id={titleId}>Export</h2>
           <button className={styles.close} onClick={onClose} aria-label="Close">
             <NexIcon name="close" />
           </button>
@@ -174,7 +258,42 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
 
-          {!isCsv && (
+          {isDoc && networkDoc && (
+            <div
+              aria-label="Documentation preview"
+              style={{
+                marginBottom: 12,
+                borderRadius: 8,
+                border: '1px solid var(--chrome-border)',
+                maxHeight: 220,
+                overflow: 'auto',
+                padding: 10,
+                fontSize: 12,
+              }}
+            >
+              {format === 'doc-md' ? (
+                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 11 }}>{mdPreview}</pre>
+              ) : (
+                <ol style={{ margin: 0, paddingLeft: 20 }}>
+                  {networkDoc.sections.map((sec) => {
+                    const rows = sectionRows(sec);
+                    return (
+                      <li key={sec.id}>
+                        {sec.title}
+                        {rows > 0 && (
+                          <span style={{ color: 'var(--chrome-fg-muted)' }}>
+                            {` · ${rows} row${rows === 1 ? '' : 's'}`}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          )}
+
+          {!isCsv && !isDoc && (
             <div
               style={{
                 marginBottom: 12,
@@ -186,6 +305,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                     ? 'repeating-conic-gradient(#0000000d 0% 25%, transparent 0% 50%) 50% / 16px 16px'
                     : bgColor,
                 display: 'grid',
+                position: 'relative',
                 placeItems: 'center',
                 minHeight: 160,
                 maxHeight: 220,
@@ -194,24 +314,45 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               {empty ? (
                 <span style={{ color: 'var(--chrome-fg-muted)', fontSize: 12 }}>
                   Nothing to preview{' '}
-                  {scope === 'selection' ? '(no selection)' : '(empty canvas)'}
+                  {effectiveScope === 'selection' ? '(no selection)' : '(empty canvas)'}
                 </span>
               ) : (
+                <>
+                  <span
+                    aria-live="polite"
+                    style={{
+                      position: 'absolute',
+                      margin: 6,
+                      fontSize: 11,
+                      color: 'var(--chrome-fg-muted)',
+                      alignSelf: 'start',
+                      justifySelf: 'end',
+                    }}
+                  >
+                    {previewStale ? 'Updating preview…' : ''}
+                  </span>
                 <img
                   src={previewUrl}
                   alt="Export preview"
-                  style={{ maxWidth: '100%', maxHeight: 218, objectFit: 'contain' }}
+                  style={{ maxWidth: '100%', maxHeight: 218, objectFit: 'contain', opacity: previewStale ? 0.6 : 1 }}
                 />
+                </>
               )}
             </div>
           )}
 
           <div className={styles.mapGrid}>
-            <label>Scope</label>
-            <select value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-              <option value="all">Entire diagram</option>
-              <option value="selection">Selection only ({selection.size})</option>
-            </select>
+            {/* Rules describe the whole design, and a package is the whole project,
+                so neither has a scope. */}
+            {hasScope && (
+              <>
+                <label htmlFor="export-scope">Scope</label>
+                <select id="export-scope" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+                  <option value="all">Entire diagram</option>
+                  <option value="selection">Selection only ({selection.size})</option>
+                </select>
+              </>
+            )}
 
             {isRaster && (
               <>
@@ -236,7 +377,9 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               <>
                 <label>Background</label>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  {supportsTransparent && (
+                  {/* A blueprint is pale ink on its own paper — never transparent. */}
+                  {blueprint && <span>Blueprint paper</span>}
+                  {!blueprint && supportsTransparent && (
                     <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                       <input
                         type="checkbox"
@@ -246,7 +389,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                       Transparent
                     </label>
                   )}
-                  {(!supportsTransparent || !transparent) && (
+                  {!blueprint && (!supportsTransparent || !transparent) && (
                     <input
                       type="color"
                       value={bgColor}
@@ -269,7 +412,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 />
               </>
             )}
-            {!isCsv && (
+            {hasDiagramOptions && (
               <>
                 <label>Labels</label>
                 <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -280,29 +423,45 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                   />
                   Include device names
                 </label>
-                <label>Projection</label>
+                <label htmlFor="export-projection">Projection</label>
+                <select
+                  id="export-projection"
+                  value={projection}
+                  onChange={(e) => setProjection(e.target.value as Projection)}
+                >
+                  <option value="flat">Flat (2D)</option>
+                  <option value="iso">Isometric</option>
+                  <option value="blueprint">Blueprint sheet (title block, on blue paper)</option>
+                </select>
+                <label>Style</label>
                 <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                   <input
                     type="checkbox"
-                    checked={iso}
-                    onChange={(e) => setIso(e.target.checked)}
+                    checked={modern && !blueprint}
+                    disabled={blueprint}
+                    onChange={(e) => setModern(e.target.checked)}
                   />
-                  Isometric view
+                  Modern (cards, shadows, dot grid)
                 </label>
               </>
             )}
-            {!isCsv && (
-              <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                <input
-                  type="checkbox"
-                  checked={highlightHealth}
-                  onChange={(e) => setHighlightHealth(e.target.checked)}
-                />
-                Highlight risks (SPOF / conflicts)
-              </label>
+            {hasDiagramOptions && (
+              <>
+                {/* The grid is label | control pairs: this row needs its label cell. */}
+                <label>Risks</label>
+                <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={highlightHealth}
+                    onChange={(e) => setHighlightHealth(e.target.checked)}
+                  />
+                  Highlight risks (SPOF / conflicts)
+                </label>
+              </>
             )}
-            <label>Filename</label>
+            <label htmlFor="export-filename">Filename</label>
             <input
+              id="export-filename"
               value={fileName}
               placeholder={`${projectName} (auto)`}
               onChange={(e) => setFileName(e.target.value)}
@@ -310,13 +469,21 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className={styles.summary}>
-            {isCsv
+            {isDoc && networkDoc
+              ? `${networkDoc.sections.length} sections · ${scene.doc.devices.length} device${
+                  scene.doc.devices.length === 1 ? '' : 's'
+                } · whole design${format === 'doc-html' ? ' · diagram embedded, opens offline' : ''}`
+              : format === 'csv-rules'
+              ? declaredRules === 0
+                ? 'No rules declared yet — declare some in the Rules tab (or type one in ⌘K).'
+                : `Exports ${declaredRules} declared rule${declaredRules === 1 ? '' : 's'} with status and, for each broken one, every offender and why — checked against the whole design.`
+              : isCsv
               ? `Exports the ${format === 'csv-inventory' ? 'device inventory' : 'link list'} as CSV.`
               : format === 'zip'
-                ? `Bundles .nexmap + PNG + SVG + PDF + CSVs + validation report (${countSummary}).`
+                ? `Packages the whole project${scope === 'selection' ? ', not just the selection' : ''}: .nexmap + PNG + SVG + PDF + CSVs + validation report (${countSummary}${rulesNote}).`
                 : format === 'html'
-                  ? `A single self-contained .html file with a pan/zoom viewer — opens in any browser, 100% local, no NexMap needed (${countSummary}).`
-                  : `Exports ${scope === 'selection' ? 'the selection' : 'the whole diagram'} (${countSummary}).`}
+                  ? `A single self-contained .html file with a pan/zoom viewer — opens in any browser, 100% local, no NexMap needed (${countSummary}${rulesNote}).`
+                  : `Exports ${scope === 'selection' ? 'the selection' : 'the whole diagram'} (${countSummary}${format === 'pdf' ? rulesNote : ''}).`}
           </div>
           {msg && (
             <div

@@ -26,11 +26,13 @@ export function panelKindFor(type: DeviceType): PanelKind {
     case 'load-balancer':
     case 'access-point':
     case 'wireless-controller':
+    case 'modem':
       return 'appliance';
     case 'patch-panel':
       return 'patch';
     case 'server':
     case 'storage':
+    case 'nas':
     case 'vm':
     case 'container':
       return 'server';
@@ -44,10 +46,18 @@ export function panelKindFor(type: DeviceType): PanelKind {
 }
 
 /**
- * Horizontal cable managers are stored as `generic` (there is no device type for them), so
- * the name is all there is to go on: the preset's label, or the usual "cm-01".
+ * Is this device a horizontal cable manager? Its type is 'generic', so new ones are marked
+ * (`rackAccessory`). Unmarked ones are known only by a stock name — "Cable manager 2" or
+ * a template's "cm-01" — unless marked 'none'. Older designs named library-placed managers
+ * like any generic unit ("Node 3"), so those can't be told apart: mark them in the
+ * inspector's Accessory field.
  */
-export function isCableManager(d: Pick<Device, 'type' | 'name' | 'model' | 'interfaces'>): boolean {
-  if (d.type !== 'generic' || d.interfaces?.length) return false;
-  return /\bcm[-_ ]?\d|\bcable[- ](mgr|manage)/i.test(`${d.name} ${d.model ?? ''}`);
+export function isCableManager(device: Pick<Device, 'type' | 'name' | 'rackAccessory'>): boolean {
+  if (device.rackAccessory) return device.rackAccessory === 'cable-manager';
+  return device.type === 'generic' && /^(cable manager( \d+)?|cm-?\d+)$/i.test(device.name.trim());
+}
+
+/** Panel style for a specific device: a cable manager draws as one, not a blank. */
+export function panelKindForDevice(device: Pick<Device, 'type' | 'name' | 'rackAccessory'>): PanelKind {
+  return isCableManager(device) ? 'cable-mgr' : panelKindFor(device.type);
 }
