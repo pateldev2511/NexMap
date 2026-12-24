@@ -992,6 +992,10 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
 
 ### Fixed
 
+- Visiting while a new version was being deployed could leave a browser with a broken copy for up
+  to a year. The page now detects a bad start and repairs itself, and the server answers missing
+  files with an error instead of the home page.
+- **Fit to screen** keeps the diagram clear of the toolbar and minimap.
 - A dark page no longer flashes light while loading.
 - Opening a file from the welcome screen loaded it behind the welcome screen.
 - A sideways two-finger swipe could trigger the browser's Back and leave the project.
