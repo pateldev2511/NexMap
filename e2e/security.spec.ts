@@ -117,3 +117,29 @@ test('an entity bomb in an imported diagram is refused by the browser, promptly'
   expect(ms.error).toBe(true);
   expect(ms.ms).toBeLessThan(3000);
 });
+
+test('reopening the same file after a reload does not claim there is unsaved work', async ({ page }) => {
+  const doc = {
+    schemaVersion: 8, appVersion: '0.6.2',
+    project: { id: 'same', name: 'campus', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', description: '', units: 'px' },
+    layers: [{ id: 'L', name: 'Default', visible: true, locked: false, order: 0 }],
+    devices: [{ id: 'a', kind: 'device', type: 'router', name: 'R1', x: 0, y: 0, width: 56, height: 40, layerId: 'L', interfaces: [] }],
+    links: [], objects: [], vlans: [], subnets: [], racks: [], rackCables: [], views: [], locations: [],
+    invariants: [], customRules: [], interfaces: [], assets: [], customFields: [],
+  };
+  const open = () =>
+    page.getByTestId('open-file-input').setInputFiles({
+      name: 'campus.nexmap', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)),
+    });
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>).showOpenFilePicker = undefined;
+  });
+  await page.goto('/');
+  await open();
+  await expect(page.getByText(/^Autosaved/)).toBeVisible();
+  await page.goto('/');
+  await page.waitForTimeout(500); // the waiting draft has been read
+  await open();
+  await expect(page.locator('g[data-id][role="button"]')).toHaveCount(1);
+  await expect(page.getByText(/unsaved work from last time/)).toHaveCount(0);
+});
