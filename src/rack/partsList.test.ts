@@ -16,6 +16,9 @@ describe('parsePartsList · quantities', () => {
     ['Dell R650 x2', 2],
     ['Dell R650 (3)', 3],
     ['Dell R650', 1],
+    ['blanking panel, 4', 4],
+    ['patch panel, 24', 1], // a port count, not two dozen panels
+    ['Part No. C9300-48P-E  Qty: 2', 2],
     ['2\tDell R650', 2],
   ])('%s → %d', (text, qty) => {
     expect(one(text).qty).toBe(qty);
@@ -80,6 +83,25 @@ describe('parsePartsList · what each line is', () => {
 
   it('a "2U" on the line sets the height', () => {
     expect(one('shelf 3U').span).toBe(3);
+  });
+
+  it.each([
+    '10x Cat6 patch cord 3m',
+    '5 x patch cable 2m',
+    'LC fiber patch leads x12',
+    'power cord C13 x20',
+    'Rack rails for R750',
+    '2x rail kit for Dell PowerEdge R750',
+  ])('“%s” takes no U, so it is reported, not mounted', (text) => {
+    expect(one(text).preset).toBeNull();
+  });
+  it.each([
+    ['Dell PowerEdge R750 with rail kit', 'Dell PowerEdge R750'],
+    ['Part No. C9300-48P-E  Qty: 2', 'Cisco Catalyst 9300-48P'],
+    ['cable manager for patch cords', 'Cable manager'],
+    ['24-port patch panel for Cat6 cables', 'Patch panel (24)'],
+  ])('“%s” is the gear itself', (text, label) => {
+    expect(one(text).label).toBe(label);
   });
 
   it('reports what it can’t read instead of guessing; skips blanks, comments and headers', () => {

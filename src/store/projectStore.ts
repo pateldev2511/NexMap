@@ -145,6 +145,7 @@ import {
 import { planPruneDanglingLinks, planClearDanglingIfaces } from '@/model/integrity';
 import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
 import { parsePartsList, planMount } from '@/rack/partsList';
+import { planShift, type ShiftPlan } from '@/rack/rackMove';
 import { catalogPorts } from '@/rack/catalogPorts';
 import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
 import { blockedMessage, brokeMessage, evaluateDeclared, ruleFixes, type RuleFix, ruleSupports as computeRuleSupports, type RuleSupport } from '@/model/ruleStakes';
@@ -197,8 +198,10 @@ import { emptyModel, fromDocument, toDocument, type ModelState } from './modelSt
 
 // Module-private mutable internals. Kept outside React state so command mutation
 // and index maintenance don't trigger structural-sharing overhead at scale.
-let model: ModelState = emptyModel('1970-01-01T00:00:00.000Z');
-let baseDoc: NexMapDocument = createEmptyDocument('1970-01-01T00:00:00.000Z');
+/** `updatedAt` of the project the app starts with, before any save. */
+const SEED_DATE = '1970-01-01T00:00:00.000Z';
+let model: ModelState = emptyModel(SEED_DATE);
+let baseDoc: NexMapDocument = createEmptyDocument(SEED_DATE);
 const history = new History();
 const index = new SpatialIndex();
 /** Origin positions captured at drag start (transient, not in history). */
@@ -1010,6 +1013,7 @@ export interface ProjectStore {
    */
   addPdu(rackId: string, feed: 'A' | 'B'): string | null;
   updateRack(id: string, before: Partial<Rack>, after: Partial<Rack>): void;
+  /** Delete a rack as ONE undo. Its callouts go with it; its gear becomes unplaced. */
   deleteRack(id: string): void;
   /** Deep-copy a rack with its mounted gear and intra-rack cables. Returns the new id. */
   cloneRack(rackId: string): string | null;
@@ -1043,8 +1047,13 @@ export interface ProjectStore {
   // Rack designer (schema v3) — placement + physical cabling.
   /** Validate + write a device's rack slot atomically. Returns the fit result. */
   placeInRack(deviceId: string, rackId: string, slot: Slot): FitResult;
-  /** Clear a device's rack placement (move to the unplaced tray). */
-  unmountFromRack(deviceId: string): void;
+  /**
+   * Take gear out of its rack, as ONE undo. It stays in the project (the rack library's
+   * "Unplaced gear"), keeping its U height, its 0U mount and its cables.
+   */
+  unmountFromRack(deviceIds: string | readonly string[]): void;
+  /** Shift mounted gear by `delta` U, each unit in its own rack, as ONE undo. All move, or none. */
+  shiftInRacks(deviceIds: readonly string[], delta: number): ShiftPlan;
   /** Create a device already mounted in a rack, as ONE undo. Null if the slot can't take it. */
   mountNewDevice(
     type: DeviceType,
@@ -1232,9 +1241,20 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     return { x: sx, y: sy }; // give up gracefully; overlap is better than a hang
   }
 
+  /** Out of its rack, but still the same hardware: U height and 0U mount stay on the unit. */
+  function unmountCommand(d: Device): Command {
+    return new UpdateDeviceCommand(
+      d.id,
+      { rackId: d.rackId, ru: d.ru, side: d.side, bay: d.bay },
+      { rackId: undefined, ru: undefined, side: undefined, bay: undefined },
+    );
+  }
+
   /** Generated content for a title-block / legend, from current project data. */
   function docBlockContent(role: 'title-block' | 'legend', rackId?: string): CalloutBlock[] {
-    const date = model.project.updatedAt.slice(0, 10); // YYYY-MM-DD, deterministic
+    // YYYY-MM-DD of the last save. A project never saved still carries the seed date: use today.
+    const { updatedAt } = model.project;
+    const date = (updatedAt === SEED_DATE ? new Date().toISOString() : updatedAt).slice(0, 10);
     if (role === 'title-block') {
       const rack = rackId ? model.racks.get(rackId) : undefined;
       const deviceCount = rackId
@@ -4715,17 +4735,20 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const calloutIds = [...model.objects.values()]
         .filter((o) => o.kind === 'text' && o.rackScope === id)
         .map((o) => o.id);
-      if (calloutIds.length > 0) {
-        commit(
-          transaction('Delete rack', [
-            new DeleteRackCommand(id),
-            new DeleteCommand([], [], calloutIds),
-          ]),
-        );
-      } else {
-        commit(new DeleteRackCommand(id));
-      }
+      const name = model.racks.get(id)?.name;
+      // Its gear stays, unplaced: a rackId naming no rack would hide it from every view.
+      const gear = [...model.devices.values()].filter((d) => d.rackId === id);
+      commit(
+        transaction('Delete rack', [
+          new DeleteRackCommand(id),
+          ...(calloutIds.length > 0 ? [new DeleteCommand([], [], calloutIds)] : []),
+          ...gear.map(unmountCommand),
+        ]),
+      );
       history.commitCoalesceBoundary();
+      if (name && gear.length > 0) {
+        set({ flash: `Deleted ${name}. Its ${gear.length} unit${gear.length === 1 ? ' is' : 's are'} now under Unplaced gear.` });
+      }
     },
     addLocation(name, kind, parentId) {
       const l = createLocation(name, kind, parentId ? { parentId } : {});
@@ -5084,17 +5107,26 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       history.commitCoalesceBoundary();
       return device.id;
     },
-    unmountFromRack(deviceId) {
-      const d = model.devices.get(deviceId);
-      if (!d || d.rackId == null) return;
+    unmountFromRack(deviceIds) {
+      const cmds = (typeof deviceIds === 'string' ? [deviceIds] : deviceIds)
+        .map((id) => model.devices.get(id))
+        .filter((d): d is Device => d?.rackId != null)
+        .map(unmountCommand);
+      if (cmds.length === 0) return;
+      commit(transaction('Unmount', cmds));
+      history.commitCoalesceBoundary();
+    },
+    shiftInRacks(deviceIds, delta) {
+      const plan = planShift([...model.racks.values()], [...model.devices.values()], deviceIds, delta);
+      if (!plan.ok || plan.moves.length === 0) return plan;
       commit(
-        new UpdateDeviceCommand(
-          deviceId,
-          { rackId: d.rackId, ru: d.ru, ruSpan: d.ruSpan, mount: d.mount, side: d.side, bay: d.bay },
-          { rackId: undefined, ru: undefined, ruSpan: undefined, mount: undefined, side: undefined, bay: undefined },
+        transaction(
+          'Move in rack',
+          plan.moves.map((m) => new UpdateDeviceCommand(m.id, { ru: model.devices.get(m.id)!.ru }, { ru: m.ru })),
         ),
       );
       history.commitCoalesceBoundary();
+      return plan;
     },
     connectRackCable(aEnd, bEnd, color, label, lengthFt) {
       const existing = [...model.rackCables.values()];

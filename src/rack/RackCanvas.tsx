@@ -36,7 +36,7 @@ import {
   type Effect as MachineEffect,
   type PointerKind,
 } from '@/input/machine';
-import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
+import { reveal as revealBox, fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
 import { useGestureLayer } from '@/input/useGestureLayer';
 import { getWheelAction, getConnectMode } from '@/lib/prefs';
@@ -290,6 +290,7 @@ export function RackCanvas({
   reject,
   onPlaceAt,
   onDropPreset,
+  reveal,
   onSelect,
   onMarquee,
   cabling: host,
@@ -320,6 +321,8 @@ export function RackCanvas({
   onPlaceAt: (u: number) => void;
   /** A library chip was dragged + dropped onto a U (key = preset key). */
   onDropPreset: (key: string, u: number) => void;
+  /** A device to bring into view, each time `tick` changes. */
+  reveal?: { id: string; tick: number } | null;
   onSelect: (id: string | null, additive?: boolean) => void;
   /** Rubber-band selection result: device ids inside the box (additive when shift/cmd held). */
   onMarquee?: (ids: string[], additive: boolean) => void;
@@ -395,6 +398,16 @@ export function RackCanvas({
     fitNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rack.id, rack.ruHeight]);
+  // Find jumped to a device: pan to it if the zoom has it out of view.
+  const revealed = useRef(reveal?.tick);
+  useEffect(() => {
+    if (!reveal || reveal.tick === revealed.current) return;
+    revealed.current = reveal.tick;
+    const box = deviceRects.find((r) => r.id === reveal.id)?.box;
+    const r = rectOf();
+    if (box && r) setVp((v) => revealBox(v, box, r.width, r.height));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
   // An armed click-to-cable source doesn't survive face/rack switches — its
   // jack may no longer be visible.
   useEffect(() => cablingRef.current.letGo(), [side, rack.id]);
@@ -1090,23 +1103,27 @@ function RackDeviceToolbar({
         <NexIcon name="arrow-down" />
       </button>
       <ToolbarSep />
-      <select
-        value={currentRackId}
-        onChange={(e) => actions.moveToRack(e.target.value)}
-        disabled={actions.racks.length < 2}
-        aria-label="Move to rack"
-        title="Move to rack"
-      >
-        {actions.racks.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.name}
-          </option>
-        ))}
-      </select>
-      <ToolbarSep />
+      {actions.racks.length > 0 && (
+        <>
+          <select
+            value={currentRackId}
+            onChange={(e) => actions.moveToRack(e.target.value)}
+            disabled={actions.racks.length < 2}
+            aria-label="Move to rack"
+            title="Move to rack"
+          >
+            {actions.racks.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <ToolbarSep />
+        </>
+      )}
       <button
         style={{ width: 'auto', padding: '0 8px', fontSize: 11 }}
-        title="Unmount to the tray"
+        title="Take out of the rack. It stays under Unplaced gear."
         onClick={actions.unmount}
       >
         Unmount

@@ -27,7 +27,7 @@
 import { useRef, useState, useEffect, useMemo, useCallback, useDeferredValue, memo } from 'react';
 import type { Device, DeviceType, Rack, RackCable } from '@/model/types';
 import { panelKindFor, type PanelKind } from './panelKind';
-import { fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
+import { reveal as revealBox, fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import {
   initialLodTier,
   lodTier,
@@ -89,6 +89,8 @@ export interface RackRowProps {
   /** Set while library gear is being placed: where would it land if aimed here? */
   aimAt?: AimAt | null;
   onPlace?: (l: Landing) => void;
+  /** A device to bring into view, each time `tick` changes. */
+  reveal?: { id: string; tick: number } | null;
   selectedCableId?: string | null;
   onSelectCable?: (id: string | null) => void;
   /** Inline editing for the selected cable. */
@@ -433,7 +435,7 @@ const RowScene = memo(function RowScene({
 export function RackRow({
   racks, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   onFocusRack, onSelect, onReorder, onMoveDeviceToRack, cabling: host, gestureApi,
-  selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace,
+  selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace, reveal,
 }: RackRowProps) {
   const [dragRackId, setDragRackId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -518,6 +520,18 @@ export function RackRow({
     fitNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [racks.length, showRear]);
+  // Find jumped to a device: zoom in far enough to read it, unless it already is in view.
+  const revealed = useRef(reveal?.tick);
+  useEffect(() => {
+    if (!reveal || reveal.tick === revealed.current) return;
+    revealed.current = reveal.tick;
+    const box = boxes.find((b) => b.id === reveal.id)?.box;
+    const r = rect();
+    if (!box || !r) return;
+    userAdjusted.current = true;
+    setVp((v) => revealBox(v, box, r.width, r.height, 0.6));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
   const fitRef = useRef(fitNow);
   fitRef.current = fitNow;
   useEffect(() => {

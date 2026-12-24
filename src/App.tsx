@@ -4,6 +4,7 @@ import { PasswordPrompt } from './ui/dialogs/PasswordDialog';
 import { askNewLock, unlock } from './persistence/passwordPrompt';
 import { canProtect } from './persistence/vault';
 import { MoreMenu } from './ui/shell/MoreMenu';
+import { rackPaletteCommands } from '@/rack/rackCommands';
 import { onDialogRequest, requestDialog } from './ui/appEvents';
 import { FirstRun, shouldShowFirstRun } from './ui/firstrun/FirstRun';
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
@@ -1360,7 +1361,7 @@ export function App() {
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
-                  ? generic
+                  ? [...rackPaletteCommands(st().racksAll().length > 0), ...generic]
                   : [...generic.slice(0, 6), ...networkOnly, ...generic.slice(6)];
               // Declare a rule by saying it: when the query reads as a custom rule
               // ("every camera lives in CCTV"), offer it first, with a live preview of

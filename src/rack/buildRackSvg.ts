@@ -24,10 +24,12 @@ import {
   type Rect,
   type RackPlacement,
 } from './rackLayout';
-import { isFullDepth, slotOf, orderRacks } from './rackModel';
+import { isFullDepth, slotOf, orderRacks, topU } from './rackModel';
+import { cableColorName } from './cableColors';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { cablePath } from './cablePath';
 import { plugPart } from './faceParts';
+import { clampLabel } from './faceZones';
 import { cableLanes, routeLabel } from './cableLanes';
 import { feedFailure, feedFailureSummary, planPowerCords, powerStripRows, type PowerStripRow } from './powerCords';
 import { isPdu, isRackUps } from './rackPower';
@@ -36,7 +38,16 @@ import { isPdu, isRackUps } from './rackPower';
 const C = {
   uNum: '#0e7490',
   title: '#15212e',
+  titleOnDark: '#e7edf4',
 } as const;
+
+/** Headroom above each cabinet for its name. */
+const TITLE_H = 26;
+/** Whether a `#rrggbb` background is dark enough to need light text. */
+function isDark(hex: string | null | undefined): boolean {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? '');
+  return !!m && m.slice(1).reduce((sum, v) => sum + parseInt(v, 16), 0) < 384;
+}
 
 // Device front-panel art now lives in the shared rackDeviceArt.ts (Studio Realism), used
 // identically by the live editor, the multi-rack canvas, and this export renderer.
@@ -141,7 +152,7 @@ function renderCabinet(
     bayY: origin.y,
     bayW: BAY_W,
     bayH,
-    title: true,
+    title: false, // named in the headroom above, where the frame can't cover it
   }));
 
   // U-number gutter (top→bottom labels, U1 at the bottom)
@@ -190,7 +201,8 @@ export function buildRackRowSvg(
   opts: BuildRackSvgOptions = {},
 ): string {
   const face = opts.side ?? 'front';
-  const { placements, width, height } = rowLayout(racks);
+  const { placements, width, height: rowH } = rowLayout(racks);
+  const height = rowH + TITLE_H;
   // deviceId → {device, placement} for every mounted device across all racks.
   const placeOf = new Map<string, RackPlacement>();
   const devOf = new Map<string, Device>();
@@ -206,6 +218,15 @@ export function buildRackRowSvg(
   const ghostOpposite = opts.ghostOpposite ?? false;
   const parts: string[] = [RACK_ART_DEFS];
   if (opts.background) parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(opts.background)}"/>`);
+  const ink = isDark(opts.background) ? C.titleOnDark : C.title;
+  for (const p of placements) {
+    const suffix = ` · ${p.rack.ruHeight}U · ${face}`;
+    const name = clampLabel(p.rack.name, Math.floor(p.size.width / 9) - suffix.length);
+    parts.push(
+      `<text data-rack-title="1" x="${(p.offsetX + 4).toFixed(1)}" y="18" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700" fill="${ink}">${escapeXml(name + suffix)}</text>`,
+    );
+  }
+  parts.push(`<g transform="translate(0,${TITLE_H})">`);
   const showFullDepthBacks = opts.showFullDepthBacks ?? false;
   for (const p of placements) parts.push(...renderCabinet(p, devices, face, ghostOpposite, showFullDepthBacks));
 
@@ -264,10 +285,11 @@ export function buildRackRowSvg(
       }
       parts.push(...calloutSvgParts(o, boxX, target));
       outW = Math.max(outW, boxX + o.width + 8);
-      outH = Math.max(outH, o.y + o.height + 8);
+      outH = Math.max(outH, o.y + o.height + 8 + TITLE_H);
     }
   }
 
+  parts.push('</g>');
   const w = Math.round(outW);
   const h = Math.round(outH);
   return (
@@ -312,6 +334,11 @@ export interface CableScheduleRow {
   vlan: string;
   /** Cable manager(s) the cord is dressed through, e.g. "cm-01 (U22)"; "" when none. */
   route: string;
+  /** Each end's rack and U ("Core", "U41-U42"); "" when that end isn't in a rack. */
+  fromRack: string;
+  fromU: string;
+  toRack: string;
+  toU: string;
 }
 
 export interface CableScheduleOptions {
@@ -329,6 +356,13 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
   const rackName = new Map((opts.racks ?? []).map((r) => [r.id, r.name]));
   const rackOf = (deviceId: string) => byId.get(deviceId)?.rackId;
   const nameOfRack = (id: string) => rackName.get(id) ?? id;
+  const rackCol = (deviceId: string) => (rackOf(deviceId) == null ? '' : nameOfRack(rackOf(deviceId)!));
+  const uCol = (deviceId: string): string => {
+    const d = byId.get(deviceId);
+    if (!d || d.rackId == null || d.ru == null) return '';
+    const slot = slotOf(d);
+    return slot.ruSpan > 1 ? `U${slot.ru}-U${topU(slot)}` : `U${slot.ru}`;
+  };
   const lanes = cableLanes(devices, cables);
   const ifaceOf = (deviceId: string, ifaceId: string) =>
     byId.get(deviceId)?.interfaces?.find((i) => i.id === ifaceId);
@@ -367,6 +401,10 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
       fromPath: qualified(near.deviceId, near.ifaceId),
       toPath: qualified(far.deviceId, far.ifaceId),
       route: routeLabel(lanes.routes.get(c.id) ?? []),
+      fromRack: rackCol(near.deviceId),
+      fromU: uCol(near.deviceId),
+      toRack: rackCol(far.deviceId),
+      toU: uCol(far.deviceId),
     };
   });
 }
@@ -376,9 +414,9 @@ export function cableScheduleCsv(devices: Device[], cables: RackCable[], opts: C
   const rows = cableScheduleRows(devices, cables, opts);
   // Qualified paths only exist once the design has a location tree.
   const withPaths = rows.some((r) => r.fromPath !== '' || r.toPath !== '');
-  const header = ['Color', 'Label', 'From', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
+  const header = ['Color', 'Color name', 'Label', 'From rack', 'From U', 'From', 'To rack', 'To U', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
   const body = rows.map((r) =>
-    [r.color, r.label, r.from, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(csvQuoted).join(','),
+    [r.color, cableColorName(r.color), r.label, r.fromRack, r.fromU, r.from, r.toRack, r.toU, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(csvQuoted).join(','),
   );
   return [header.join(','), ...body].join('\n');
 }
@@ -406,12 +444,14 @@ interface TableCol<K extends string> {
 }
 
 // [swatch, From, To, Cross-rack, Label, VLAN, Length, Route] — fixed widths keep the literal-hex SVG simple.
-const TBL_COLS: TableCol<'color' | 'from' | 'to' | 'crossRack' | 'label' | 'vlan' | 'lengthFt' | 'route'>[] = [
+const TBL_COLS: TableCol<'color' | 'from' | 'fromU' | 'to' | 'toU' | 'crossRack' | 'label' | 'vlan' | 'lengthFt' | 'route'>[] = [
   { key: 'color', label: '', w: 30 },
   { key: 'from', label: 'From', w: 180 },
+  { key: 'fromU', label: 'U', w: 66 },
   { key: 'to', label: 'To', w: 180 },
-  { key: 'crossRack', label: 'Cross-rack', w: 130 },
-  { key: 'label', label: 'Label', w: 130 },
+  { key: 'toU', label: 'U', w: 66 },
+  { key: 'crossRack', label: 'Cross-rack', w: 110 },
+  { key: 'label', label: 'Label', w: 110 },
   { key: 'vlan', label: 'VLAN', w: 60 },
   { key: 'lengthFt', label: 'Length (ft)', w: 90 },
   { key: 'route', label: 'Route', w: 210 },
