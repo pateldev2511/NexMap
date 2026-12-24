@@ -42,7 +42,7 @@ export interface BlastResult {
   survived: Set<string>;
   /**
    * The destinations reachability is measured against: the chosen targets, else the
-   * egress set (`egressNodes`). Empty when the graph has no edges and no target.
+   * exits (`exitNodes`). Empty when the graph has no edges and no target.
    */
   destinations: string[];
   /**
@@ -197,6 +197,33 @@ export function egressNodes(
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+/** Where the network really ends: past these is the outside world. */
+const OUTSIDE: ReadonlySet<DeviceType> = new Set<DeviceType>(['isp', 'modem', 'internet-gateway']);
+
+/**
+ * The exits a stress-test measures against by default. In a part of the design that draws
+ * its way to the internet, only that counts: a firewall behind a dead ISP gets nobody out.
+ * A modem or gateway handing off to a drawn ISP is on the way, not an exit of its own.
+ * Parts with no internet drawn keep their egress nodes.
+ */
+export function exitNodes(
+  devices: Device[],
+  links: Link[],
+  adj: Adjacency = baseAdjacency(devices, links),
+): string[] {
+  const egress = egressNodes(devices, links, adj);
+  const typeOf = new Map(devices.map((d) => [d.id, d.type]));
+  const outside = egress.filter(
+    (id) =>
+      OUTSIDE.has(typeOf.get(id)!) &&
+      (typeOf.get(id) === 'isp' || ![...adj.get(id)!].some((n) => typeOf.get(n) === 'isp')),
+  );
+  if (outside.length === 0) return egress;
+  const online = bfsLayers(adj, outside);
+  const real = new Set(outside);
+  return egress.filter((id) => real.has(id) || !online.has(id));
+}
+
 /** A single representative egress for display ("rerouted via core-b" etc.). */
 export function networkAnchor(devices: Device[], links: Link[], graph?: BlastGraph): string | null {
   return graphFor(devices, links, graph).egress[0] ?? null;
@@ -217,7 +244,7 @@ export interface BlastGraph {
 
 export function prepareBlastGraph(devices: Device[], links: Link[]): BlastGraph {
   const adj = baseAdjacency(devices, links);
-  return { devices, links, adj, egress: egressNodes(devices, links, adj) };
+  return { devices, links, adj, egress: exitNodes(devices, links, adj) };
 }
 
 /** The supplied graph when it was prepared from these exact arrays, else a fresh one. */
@@ -230,9 +257,9 @@ function graphFor(devices: Device[], links: Link[], graph?: BlastGraph): BlastGr
 /**
  * Compute what the failure of `failed` does to the rest of the network.
  * `failed` may be one device (a single click) or several (cascading what-ifs).
- * By default "reachable" means reaching ANY egress node, so failing an ISP while a
- * router survives reads as holding; pass `targets` to ask about one destination
- * ("can the client still reach this ISP?").
+ * By default "reachable" means reaching ANY exit (`exitNodes`), so failing one of two ISPs
+ * reads as holding; pass `targets` to ask about one destination ("can the client still
+ * reach this ISP?").
  */
 export function blastRadius(
   devices: Device[],

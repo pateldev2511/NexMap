@@ -50,23 +50,23 @@ test('Flow names its destination and answers for the one you pick', async ({ pag
   await page.getByRole('button', { name: 'Stress-test (Flow)' }).click();
 
   const destination = page.getByLabel('Destination to measure reachability to');
-  await expect(destination.locator('option:checked')).toHaveText('any exit: ISP, R1');
+  await expect(destination.locator('option:checked')).toHaveText('any exit: ISP');
 
   // Pull the ISP with a real click on it.
   const box = (await page.locator(`[data-flow-hit="${ispId}"]`).boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   const verdict = page.getByRole('status').filter({ hasText: /Holding|down|isolated/ });
-  await expect(verdict).toHaveText('Holding — nothing lost its path to the network.1 failed · 0 newly unreachable');
+  await expect(verdict).toHaveText('Every exit is down — 3 devices lost their way out.1 failed · 3 newly unreachable');
 
-  // Ask about the ISP itself: the same failure now cuts everything off.
+  // Ask about the ISP itself: the same failure, by name.
   await destination.selectOption({ label: 'ISP' });
   await expect(verdict).toHaveText('ISP is down — 3 devices lost their path to it.1 failed · 3 newly unreachable');
 
-  // Ask about the router: holding again. Then back to any exit.
+  // Ask about the router: that holds. Then back to any exit.
   await destination.selectOption({ label: 'R1' });
   await expect(verdict).toHaveText('Holding — nothing lost its path to R1.1 failed · 0 newly unreachable');
   await destination.selectOption({ index: 0 });
-  await expect(verdict).toHaveText(/^Holding — nothing lost its path to the network\./);
+  await expect(verdict).toHaveText(/^Every exit is down/);
 });
 
 /**
