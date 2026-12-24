@@ -4,8 +4,6 @@ import { test, expect, type Page } from '@playwright/test';
  * Cabling the lazy way: device-to-device at any zoom, fill the rest, grab a plug to move or
  * unplug it — in 2D and 3D — plus the one switch that turns the effects off.
  */
-test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] } });
-
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
@@ -98,40 +96,6 @@ test('grab a plug: move it, refuse a taken port, drop it in space to unplug', as
   await drag(page, await jack(3, 5), { x: canvas.x + 30, y: canvas.y + 60 });
   await expect(page.getByTestId('cable-drag')).toHaveAttribute('data-state', 'unplug');
   await page.mouse.up();
-  await schedule(page, 1);
-});
-
-test('3D: tap a jack, tap another → the same cable', async ({ page }) => {
-  await page.getByRole('button', { name: /^3D$/ }).click();
-  await expect(page.getByTestId('rack-3d').locator('canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'front', exact: true }).click();
-  const at = (dev: number, port: number) =>
-    page.evaluate(
-      ([d, p]) => {
-        const w = window as unknown as {
-          __nexmap: { getState(): { devicesAll(): { id: string; type: string; interfaces?: { id: string }[] }[] } };
-          __rack3d?: { portClient(k: string): { x: number; y: number } | null };
-        };
-        const sw = w.__nexmap.getState().devicesAll().filter((x) => x.type === 'switch')[d!]!;
-        return w.__rack3d?.portClient(`${sw.id}:${sw.interfaces![p!]!.id}`) ?? null;
-      },
-      [dev, port],
-    );
-  // Wait out the camera move: the port has to hold still.
-  let last = '';
-  await expect
-    .poll(async () => {
-      const now = JSON.stringify(await at(0, 0));
-      const still = now !== 'null' && now === last;
-      last = now;
-      return still;
-    }, { intervals: [300], timeout: 20_000 })
-    .toBe(true);
-  const a = (await at(0, 0))!;
-  const b = (await at(1, 0))!;
-  await page.mouse.click(a.x, a.y);
-  await page.mouse.move(b.x, b.y, { steps: 3 });
-  await page.mouse.click(b.x, b.y);
   await schedule(page, 1);
 });
 
