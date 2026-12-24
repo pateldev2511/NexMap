@@ -6,14 +6,21 @@
 
 :root {
   /* Surfaces — light theme */
-  --canvas-bg: #f4f6f8;
-  --canvas-grid: #dbe1e8;
+  --canvas-bg: #f5f7fa;
+  --canvas-grid: #d5dce6;
   --chrome-bg: #ffffff;
-  --chrome-border: #e2e6ea;
-  --chrome-fg: #1c2733;
-  --chrome-fg-muted: #6b7785;
+  --chrome-border: #e6eaf0;
+  --chrome-fg: #131b26;
+  --chrome-fg-muted: #5f6c7d;
+  /* Resting fill for controls: visible, but quieter than a border. */
+  --control-bg: #f1f4f8;
+  --control-hover: #e7ecf3;
   --accent: #2563eb;
   --accent-fg: #ffffff;
+
+  /* Elevation: chrome that floats over the canvas, and chrome that sits on it. */
+  --float: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px -6px rgba(15, 23, 42, 0.16);
+  --raise: 0 1px 2px rgba(15, 23, 42, 0.1);
 
   /* Validation severity — each pairs with a glyph (non-color indicator) */
   --sev-info: #2563eb;
@@ -22,25 +29,29 @@
   --sev-critical: #7c1d6f;
 
   /* Layout */
-  --topbar-h: 44px;
+  --topbar-h: 48px;
   --left-w: 240px;
   --right-w: 300px;
   --statusbar-h: 26px;
 
   --font-ui:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-  --canvas-bg: #161a1f;
-  --canvas-grid: #262c33;
-  --chrome-bg: #1e242b;
-  --chrome-border: #2c333b;
-  --chrome-fg: #e6eaef;
-  --chrome-fg-muted: #8b96a3;
+  --canvas-bg: #0f1319;
+  --canvas-grid: #262e39;
+  --chrome-bg: #171c24;
+  --chrome-border: #272f3b;
+  --chrome-fg: #e8edf4;
+  --chrome-fg-muted: #93a0b1;
+  --control-bg: #212833;
+  --control-hover: #2b3441;
+  --float: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px -6px rgba(0, 0, 0, 0.6);
+  --raise: 0 1px 2px rgba(0, 0, 0, 0.45);
   --accent: #3b82f6;
   color-scheme: dark;
 }
@@ -81,6 +92,26 @@ body {
 button {
   font: inherit;
   cursor: pointer;
+}
+
+/* Controls give a little under the finger. Part of Effects, so it goes with them. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-fx='on'] button {
+    transition:
+      transform 90ms ease,
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  :root[data-fx='on'] button:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 :focus-visible {

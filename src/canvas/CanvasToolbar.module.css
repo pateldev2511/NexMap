@@ -7,9 +7,9 @@
   gap: 2px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 9px;
-  padding: 3px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: var(--float);
 }
 
 .tool {
@@ -19,8 +19,8 @@
   background: transparent;
   border: none;
   color: var(--chrome-fg);
-  border-radius: 6px;
-  min-height: 30px;
+  border-radius: 8px;
+  min-height: 32px;
   padding: 5px 9px;
   font-size: 12px;
   line-height: 1;
@@ -34,7 +34,7 @@
 }
 
 .tool:hover {
-  background: var(--canvas-bg);
+  background: var(--control-hover);
 }
 
 .tool:focus-visible,
@@ -50,10 +50,7 @@
 
 .key {
   font-size: 10px;
-  opacity: 0.6;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  padding: 0 3px;
+  opacity: 0.55;
   line-height: 1.3;
 }
 
@@ -83,10 +80,28 @@
 }
 
 .icon:hover:not(:disabled) {
-  background: var(--canvas-bg);
+  background: var(--control-hover);
 }
 
 .icon:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* Phones: every tool stays reachable by scrolling, starting from the first. */
+@media (max-width: 640px) {
+  .toolbar {
+    left: 8px;
+    right: 8px;
+    transform: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tool,
+  .icon {
+    flex: none;
+  }
+  .key {
+    display: none;
+  }
 }

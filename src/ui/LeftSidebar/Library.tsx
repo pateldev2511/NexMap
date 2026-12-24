@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DeviceType } from '@/model/types';
-import { IsoIcon } from '@/canvas/IsoIcon';
-import { FlatIcon } from '@/canvas/FlatIcon';
-import { deviceVisual } from '@/canvas/deviceVisuals';
+import { DeviceThumb } from '@/canvas/DeviceSprite';
 import { useProjectStore } from '@/store/projectStore';
 import { defaultDeviceName } from '@/model/schema';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -56,7 +54,6 @@ const GROUPS: Group[] = [
 ];
 
 function LibraryItem({ type, iso }: { type: DeviceType; iso: boolean }) {
-  const visual = deviceVisual(type);
   return (
     <div
       className={styles.item}
@@ -68,14 +65,8 @@ function LibraryItem({ type, iso }: { type: DeviceType; iso: boolean }) {
       title={`Drag to add ${defaultDeviceName(type)}`}
     >
       <span className={styles.swatch}>
-        {/* Match the active canvas projection: flat tiles in 2D, 3D models in iso. */}
-        <svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true">
-          {iso ? (
-            <IsoIcon type={type} accent={visual.accent} cx={17} cy={11} size={19} />
-          ) : (
-            <FlatIcon type={type} accent={visual.accent} cx={17} cy={13} size={18} />
-          )}
-        </svg>
+        {/* Same view as the canvas it will land on. */}
+        <DeviceThumb type={type} view={iso ? 'iso' : 'hero'} width={72} height={50} />
       </span>
       <span className={styles.itemLabel}>{defaultDeviceName(type)}</span>
     </div>

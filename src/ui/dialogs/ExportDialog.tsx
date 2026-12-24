@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { runExport, type ExportFormat, type ExportOptions } from '@/io/export';
 import { buildSvg } from '@/io/export/buildSvg';
+import { loadSpriteData, type SpriteData } from '@/canvas/sprites';
 import type { CanvasObject, Device, Link } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import styles from './ImportDialog.module.css';
@@ -36,7 +37,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [bgColor, setBgColor] = useState('#ffffff');
   const [includeLabels, setIncludeLabels] = useState(true);
   const [iso, setIso] = useState(() => store().projection === 'iso');
-  const [highlightHealth, setHighlightHealth] = useState(true);
+  const [highlightHealth, setHighlightHealth] = useState(() => store().showHealth);
   const [quality, setQuality] = useState(0.92);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,6 +80,17 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, selection, store]);
 
+  const [sprites, setSprites] = useState<SpriteData>();
+  useEffect(() => {
+    let live = true;
+    loadSpriteData(scene.devices as Device[], iso ? 'iso' : 'hero')
+      .then((s) => live && setSprites(s))
+      .catch(() => undefined); // the preview falls back to plain tiles; export itself reports it
+    return () => {
+      live = false;
+    };
+  }, [scene, iso]);
+
   const previewSvg = useMemo(
     () =>
       buildSvg(scene.devices as Device[], scene.links as Link[], {
@@ -86,9 +98,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         includeLabels,
         objects: scene.objects as CanvasObject[],
         projection: iso ? 'iso' : 'flat',
+        sprites,
         health: highlightHealth ? store().health : null,
       }),
-    [scene, transparent, bgColor, includeLabels, supportsTransparent, iso, highlightHealth, store],
+    [scene, sprites, transparent, bgColor, includeLabels, supportsTransparent, iso, highlightHealth, store],
   );
   const previewUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(previewSvg);
 

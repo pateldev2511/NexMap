@@ -16,9 +16,8 @@ import {
   EXPORT_DEFAULT_STROKE,
   type StrokeHealth,
 } from '@/canvas/connector';
-import { deviceIsoGroup } from '@/canvas/deviceIso';
-import { deviceIconFlatGroup } from '@/canvas/deviceVisuals';
-import { clampIconScale } from '@/canvas/nodeCard';
+import { deviceVisual } from '@/canvas/deviceVisuals';
+import { placeDevice, type SpriteData, type SpriteView } from '@/canvas/sprites';
 import { isoProjectPx, DEFAULT_TILE } from '@/canvas/iso';
 import { calloutRowsOrPlaceholder, rowAnchor } from '@/model/callout';
 import {
@@ -36,6 +35,11 @@ export interface ExportSvgOptions {
   padding?: number;
   /** Text notes + shapes/zones to include (shapes render under devices). */
   objects?: CanvasObject[];
+  /**
+   * Device artwork as data URIs (`loadSpriteData`). Building is synchronous and pure, so
+   * the caller loads it; without it devices are drawn as plain lettered tiles.
+   */
+  sprites?: SpriteData;
   /** Render the isometric projection instead of the flat scene (Phase 9.6). */
   projection?: 'flat' | 'iso';
   /** Topology-health context to tint risky links (SPOF/conflict). Null = no tint. */
@@ -180,7 +184,7 @@ export function buildSvg(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" ` +
       `viewBox="${b.minX} ${b.minY} ${w} ${h}" font-family="sans-serif">`,
   );
-  parts.push(ARROW_MARKER_DEF);
+  parts.push(ARROW_MARKER_DEF, spriteDefs(opts.sprites));
   if (opts.background) {
     parts.push(
       `<rect x="${b.minX}" y="${b.minY}" width="${w}" height="${h}" fill="${escapeXml(opts.background)}"/>`,
@@ -232,16 +236,11 @@ export function buildSvg(
   // Devices.
   for (const d of devices) {
     parts.push(`<g data-id="${escapeXml(d.id)}" transform="translate(${d.x} ${d.y})">`);
-    const iconSize =
-      Math.max(22, Math.min(d.width * 0.72, d.height * 0.82)) * clampIconScale(d.iconScale);
-    // Flat export uses the flat 2D tile icon, matching the flat canvas. (Iso
-    // export — buildSvgIso — keeps the 3D model.)
-    parts.push(
-      deviceIconFlatGroup(d.type, d.width / 2, d.height / 2 - 1, iconSize),
-    );
+    const art = deviceArt(d, 'hero', d.width / 2, d.height / 2, opts.sprites);
+    parts.push(art.svg);
     if (opts.includeLabels) {
       parts.push(
-        `<text x="${d.width / 2}" y="${d.height + 12}" fill="#1c2733" font-size="11" text-anchor="middle">${escapeXml(d.name)}</text>`,
+        `<text x="${d.width / 2}" y="${art.bottom + 14}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
       );
     }
     parts.push(`</g>`);
@@ -279,6 +278,46 @@ export function buildSvg(
 
   parts.push(`</svg>`);
   return parts.join('');
+}
+
+/** Device names sit where links leave the device, so they carry a halo of the background. */
+const NAME_STYLE =
+  'fill="#1c2733" font-size="11" font-weight="600" text-anchor="middle" stroke-width="4" stroke-linejoin="round" paint-order="stroke"';
+
+/**
+ * Embed each needed render once, however many devices use it: a 200-switch diagram carries
+ * one switch picture, not 200.
+ */
+function spriteDefs(sprites: SpriteData | undefined): string {
+  if (!sprites?.size) return '';
+  const images = [...sprites].map(
+    ([type, uri]) => `<image id="dev-${type}" href="${escapeXml(uri)}" width="1" height="1"/>`,
+  );
+  return `<defs>${images.join('')}</defs>`;
+}
+
+function deviceArt(
+  d: Device,
+  view: SpriteView,
+  cx: number,
+  cy: number,
+  sprites: SpriteData | undefined,
+): { svg: string; bottom: number } {
+  const p = placeDevice(d, view, cx, cy);
+  const { x, y, w, h } = p.box;
+  if (sprites?.has(d.type)) {
+    return {
+      svg: `<use href="#dev-${d.type}" transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${p.size.toFixed(2)})"/>`,
+      bottom: y + h,
+    };
+  }
+  const { accent, glyph } = deviceVisual(d.type);
+  return {
+    svg:
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${accent}"/>` +
+      `<text x="${cx}" y="${y + h / 2 + 4}" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">${glyph}</text>`,
+    bottom: y + h,
+  };
 }
 
 const ISO_GRID = 16;
@@ -329,7 +368,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" ` +
       `viewBox="${minX} ${minY} ${w} ${h}" font-family="sans-serif">`,
   );
-  parts.push(ARROW_MARKER_DEF);
+  parts.push(ARROW_MARKER_DEF, spriteDefs(opts.sprites));
   if (opts.background) {
     parts.push(
       `<rect x="${minX}" y="${minY}" width="${w}" height="${h}" fill="${escapeXml(opts.background)}"/>`,
@@ -407,15 +446,12 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   // --- Device tiles (upright, painter's order by x+y). ---
   const sorted = [...devices].sort((d1, d2) => d1.x + d1.y - (d2.x + d2.y));
   for (const d of sorted) {
-    const br = P(d.x + d.width, d.y + d.height);
     const c = P(d.x + d.width / 2, d.y + d.height / 2);
-    const iconSize = Math.max(24, Math.min(d.width * 0.55, d.height * 0.76));
-    const iconCy = c.y - 2;
-    parts.push(deviceIsoGroup(d.type, c.x, iconCy, iconSize));
+    const art = deviceArt(d, 'iso', c.x, c.y, opts.sprites);
+    parts.push(art.svg);
     if (opts.includeLabels) {
-      const labelY = Math.max(br.y + 8, iconCy + iconSize * 0.72);
       parts.push(
-        `<text x="${c.x}" y="${labelY + 8}" fill="#1c2733" font-size="11" text-anchor="middle">${escapeXml(d.name)}</text>`,
+        `<text x="${c.x}" y="${art.bottom + 14}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
       );
     }
   }

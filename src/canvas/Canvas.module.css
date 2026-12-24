@@ -26,19 +26,46 @@
   cursor: crosshair;
 }
 
-.rubber {
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-dasharray: 5 3;
-  fill: none;
-  pointer-events: none;
-}
-
 .connectHandle {
   fill: var(--accent);
   stroke: #fff;
-  stroke-width: 1;
+  stroke-width: 1.5;
   cursor: crosshair;
+}
+
+.handleHit {
+  cursor: crosshair;
+}
+
+.linkFlow {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(:root[data-fx='on']:not([data-reduce-motion='true'])) .linkFlow {
+    display: inline;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 0.1 14;
+    pointer-events: none;
+    animation: linkFlow 700ms linear infinite;
+  }
+
+  :global(:root[data-fx='on']) .connectHandle {
+    transition: r 120ms ease;
+  }
+
+  :global(:root[data-fx='on']) .handleHit:hover .connectHandle {
+    r: 8.5px;
+  }
+}
+
+@keyframes linkFlow {
+  to {
+    stroke-dashoffset: -14.1;
+  }
 }
 
 /* Leader anchor handle on a selected callout — drag it onto a device. */
@@ -97,18 +124,21 @@
   opacity: 1;
 }
 
-.node:hover .deviceIconHalo,
-.isoNode:hover .deviceIconHalo {
-  opacity: 0.65;
-}
-
 .node.lassoMode {
   cursor: crosshair;
 }
 
-/* Flat 2D icon (FlatIcon) + its rounded-rect selection halo framing the tile. */
-.deviceFlat {
+/* Device artwork, and the selection halo framing it. The glow follows the silhouette, so
+   it is reserved for the one device under the pointer (SVG filters are not free). */
+.sprite {
   pointer-events: none;
+}
+
+.node:hover .sprite,
+.isoNode:hover .sprite,
+.node.validTarget .sprite,
+.isoNode.validTarget .sprite {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 85%, transparent));
 }
 
 .deviceTileHalo {
@@ -130,68 +160,11 @@
   opacity: 1;
 }
 
-.node:hover .deviceTileHalo {
-  opacity: 0.65;
-}
-
-.deviceIcon3d {
-  pointer-events: none;
-}
-
-.deviceIconGround {
-  fill: #020617;
-  opacity: 0.16;
-}
-
-.deviceIconGlow,
-.deviceIconDepth,
-.deviceIconShade,
-.deviceIconBody,
-.deviceIconHighlight {
-  pointer-events: none;
-}
-
-.deviceIconGlow {
-  opacity: 0.86;
-}
-
-.deviceIconDepth {
-  opacity: 0.76;
-}
-
-.deviceIconShade {
-  opacity: 0.92;
-}
-
-.deviceIconBody {
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.24));
-}
-
-.deviceIconHighlight {
-  opacity: 0.82;
-}
-
 /* Callout leader line — scene-space, non-interactive; the box handles clicks. */
 .calloutLeader {
   fill: none;
   stroke-linecap: round;
   pointer-events: none;
-}
-
-/* Isometric 3D device model (deviceIso engine). */
-.deviceIso {
-  pointer-events: none;
-}
-
-.deviceIsoShadow {
-  fill: #020617;
-  opacity: 0.2;
-}
-
-/* Wider, fainter halo under the contact shadow for a soft grounded look. */
-.deviceIsoShadowSoft {
-  fill: #020617;
-  opacity: 0.1;
 }
 
 .node .glyph {
@@ -408,6 +381,8 @@
 .link {
   stroke: var(--chrome-fg-muted);
   stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   fill: none;
 }
 
@@ -578,9 +553,9 @@
   gap: 2px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  padding: 2px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  border-radius: 11px;
+  padding: 3px;
+  box-shadow: var(--float);
 }
 
 .zoomBar button {

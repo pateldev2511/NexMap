@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { installNetGuard } from './lib/netguard';
 import { installInputDebugLogger } from './input/debugLog';
+import '@fontsource-variable/inter'; // bundled — the app never fetches a remote font
 import './styles/global.css';
 
 // Enforce the local-first promise in production: trap any accidental network egress

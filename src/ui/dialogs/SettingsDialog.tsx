@@ -8,6 +8,7 @@ import {
   setReduceMotion,
   type ConnectMode,
 } from '@/lib/prefs';
+import { setFx, useFx } from '@/fx/fx';
 import type { WheelAction } from '@/input/wheel';
 import { canWriteBack, canOpenPicker } from '@/persistence/fsaccess';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -30,6 +31,7 @@ export function SettingsDialog({
   const [connect, setConnect] = useState<ConnectMode>(() => getConnectMode());
   const [wheel, setWheel] = useState<WheelAction>(() => getWheelAction());
   const [reduceMotion, setRM] = useState(() => getReduceMotion());
+  const effects = useFx();
   const [usage, setUsage] = useState<string>('…');
   const fsAvailable = canWriteBack || canOpenPicker;
   const idbAvailable = typeof indexedDB !== 'undefined';
@@ -131,6 +133,18 @@ export function SettingsDialog({
               <option value="pan">Pans the canvas (pinch or Ctrl+scroll zooms)</option>
               <option value="zoom">Zooms</option>
             </select>
+
+            <label>Sounds and effects</label>
+            <label
+              style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}
+            >
+              <input
+                type="checkbox"
+                checked={effects}
+                onChange={(e) => setFx(e.target.checked)}
+              />
+              Clicks, snaps and animations while cabling
+            </label>
 
             <label>Reduced motion</label>
             <label

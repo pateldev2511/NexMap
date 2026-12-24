@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { DeviceType } from '@/model/types';
 import { defaultDeviceName } from '@/model/schema';
 import { keyboardRouter } from '@/input/router';
+import { DeviceThumb } from './DeviceSprite';
 import styles from './QuickCreateMenu.module.css';
 
 /**
@@ -46,7 +47,7 @@ export function QuickCreateMenu({
   const coarse =
     typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const W = coarse ? 200 : 176;
-  const H = 34 + QUICK_CREATE_TYPES.length * (coarse ? 44 : 26);
+  const H = 34 + QUICK_CREATE_TYPES.length * (coarse ? 44 : 34);
   const cl = Math.max(8, Math.min(left, vw - W - 8));
   const ct = Math.max(8, Math.min(top, vh - H - 8));
 
@@ -108,6 +109,7 @@ export function QuickCreateMenu({
         <div className={styles.title}>{title}</div>
         {QUICK_CREATE_TYPES.map((t) => (
           <button key={t} role="menuitem" onClick={() => onPick(t)}>
+            <DeviceThumb type={t} width={34} height={24} />
             {defaultDeviceName(t)}
           </button>
         ))}
