@@ -387,6 +387,18 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   useEffect(() => {
     if (focusTick === 0) return;
     const id = store().focusTarget;
+    if (id === null && size.w > 0) {
+      // Several at once (revealObjects): fit them, never closer than 100%.
+      const b = selectionBounds(store());
+      const box = b && projection === 'iso' ? projectFlatBox(b) : b;
+      if (box) {
+        const scale = Math.min(1, fitToBox(box, size.w, size.h).scale);
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        setViewport({ scale, tx: size.w / 2 - cx * scale, ty: size.h / 2 - cy * scale });
+      }
+      return;
+    }
     const d = id ? store().getDevice(id) : undefined;
     const o = id ? store().getObject(id) : undefined;
     const target = d ?? o;

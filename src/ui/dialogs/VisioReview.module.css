@@ -1,0 +1,167 @@
+/* Visio pages and stencils inside the Import dialog. Tokens only (light + dark). */
+.block {
+  margin-bottom: 16px;
+}
+
+.blockHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.quick {
+  display: flex;
+  gap: 12px;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.muted {
+  font-size: 11.5px;
+  color: var(--chrome-fg-muted);
+}
+
+.pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-md);
+  background: var(--chrome-bg);
+  cursor: pointer;
+  transition: border-color var(--dur-1), background var(--dur-1);
+}
+
+.page:hover {
+  border-color: var(--chrome-border-strong);
+  background: var(--chrome-bg-2);
+}
+
+.page.on {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--accent-soft);
+}
+
+.page:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.thumb {
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-sm);
+  background: var(--canvas-bg);
+}
+
+.page:not(.on) .thumb {
+  opacity: 0.55;
+}
+
+.zone {
+  fill: var(--chrome-fg);
+  fill-opacity: 0.05;
+  stroke: var(--chrome-fg-subtle);
+  stroke-width: 0.75;
+}
+
+.note {
+  fill: var(--chrome-fg-subtle);
+}
+
+.wire {
+  stroke: var(--chrome-fg-subtle);
+  stroke-width: 1;
+}
+
+.pageName {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pageName > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page input,
+.option input {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  outline: none;
+  accent-color: var(--accent);
+}
+
+.stencils {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 6px 20px;
+}
+
+.stencil {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 10px;
+  align-items: center;
+}
+
+.stencilName {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: var(--r-sm);
+  background: var(--chrome-bg-2);
+  color: var(--chrome-fg);
+  font: inherit;
+  font-size: 12px;
+}
+
+.select:focus-visible,
+.option input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .stencils {
+    grid-template-columns: 1fr;
+  }
+
+  .pages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

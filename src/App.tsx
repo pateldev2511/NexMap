@@ -206,7 +206,7 @@ export function App() {
   const effects = useFx();
   const [view, setView] = useState<'editor' | 'perf'>('editor');
   const [firstRunDone, setFirstRunDone] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<{ text?: string } | null>(null);
   const [nexText, setNexText] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -234,6 +234,7 @@ export function App() {
       onDialogRequest((r) => {
         if (r.dialog === 'subnet-calc') setSubnetCalc({ cidr: r.cidr });
         else if (r.dialog === 'compare') setShowCompare(true);
+        else if (r.dialog === 'import') setImporting({ text: r.text });
       }),
     [],
   );
@@ -470,9 +471,9 @@ export function App() {
           </button>
           <button
             className={shell.topbarBtn}
-            onClick={() => setImporting(true)}
+            onClick={() => setImporting({})}
             disabled={readOnly}
-            title="Import CSV"
+            title="Import a file or command output"
           >
             <NexIcon name="import" />
             <span>Import</span>
@@ -842,7 +843,9 @@ export function App() {
           )}
           <Suspense fallback={null}>
             {nexText && <NexTextDialog onClose={() => setNexText(false)} />}
-            {importing && <ImportDialog onClose={() => setImporting(false)} />}
+            {importing && (
+              <ImportDialog initialText={importing.text} onClose={() => setImporting(null)} />
+            )}
             {exporting && <ExportDialog onClose={() => setExporting(false)} />}
             {showHelp && <ShortcutsDialog onClose={() => setShowHelp(false)} />}
             {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
@@ -1173,7 +1176,7 @@ export function App() {
                 },
                 ...ruleCommands,
                 { id: 'export', label: 'Export…', hint: '⌘E', group: 'File', run: () => setExporting(true) },
-                { id: 'import', label: 'Import…', group: 'File', run: () => setImporting(true) },
+                { id: 'import', label: 'Import…', group: 'File', run: () => setImporting({}) },
                 { id: 'nextext', label: 'NexText (describe in text)…', group: 'Build', run: () => setNexText(true) },
                 { id: 'layout', label: 'Auto-layout (tidy)', group: 'View', run: () => st().autoLayout() },
                 {

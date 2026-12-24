@@ -1,8 +1,11 @@
 import { useEffect } from 'react';
 import { useProjectStore } from '@/store/projectStore';
+import type { Device } from '@/model/types';
 import { isTextTarget } from '@/input/router';
 import { importPastedCsv, looksLikeCsv } from './clipboardImport';
-import { looksLikeShowOutput, parseShowOutput } from './showCommands';
+import { looksLikeDeviceFacts } from './factsSniff';
+import { looksLikeShowOutput, parseShowOutput, shortOf } from './showCommands';
+import { requestDialog } from '@/ui/appEvents';
 import { pasteSource, writeMarkerOnEvent } from './canvasClipboard';
 import { readFileAsDataUrl } from '../readFileAsDataUrl';
 
@@ -34,12 +37,25 @@ const activeCanvas = () => canvases[canvases.length - 1] ?? null;
 const pasteLocked = () =>
   (activeCanvas()?.readOnly ?? false) || useProjectStore.getState().readOnly;
 
+/** Does any pasted device share a (short) name or management address with the design? */
+function mentionsExisting(pasted: Device[], existing: Device[]): boolean {
+  const names = new Set(existing.map((d) => shortOf(d.name.trim().toLowerCase())));
+  const ips = new Set(existing.flatMap((d) => d.managementIp?.split('/')[0]?.trim() || []));
+  return pasted.some(
+    (d) =>
+      names.has(shortOf(d.name.trim().toLowerCase())) ||
+      (!!d.managementIp && ips.has(d.managementIp)),
+  );
+}
+
 /**
  * Paste-to-canvas (Stage 2). The ONE place keyboard paste is decided (#52) — the
  * canvas's ⌘V keydown no longer preventDefaults, so the browser's paste event
  * always arrives here carrying the system clipboard:
  *  - the canvas's own copy marker → internal device paste (store.paste)
  *  - clipboard image              → raster background underlay (size-clamped by store.addImage)
+ *  - switch/router CLI output     → new devices + links, or a review in the Import dialog
+ *                                   when it describes devices the design already has
  *  - clipboard CSV                → devices/links/subnets/vlans via the shared CSV model
  *  - nothing importable           → the internal clipboard, if there is one
  * (see canvasClipboard for why the marker tells "copied here" from "copied elsewhere since").
@@ -97,14 +113,22 @@ export function usePasteToCanvas(): void {
       // Parsing runs on the paste event itself, so keep it to what a person would
       // paste; anything larger goes through Import, which shows a preview first.
       const oversized = src.text.length > MAX_PASTED_SHOW_CHARS;
-      if (looksLikeShowOutput(oversized ? src.text.slice(0, 64_000) : src.text)) {
+      const sample = oversized ? src.text.slice(0, 64_000) : src.text;
+      const facts = looksLikeDeviceFacts(sample);
+      if (facts || looksLikeShowOutput(sample)) {
         e.preventDefault();
         if (oversized) {
           store.setFlash('That command output is too large to paste here. Use Import → Paste command output instead.');
           return;
         }
         try {
-          const res = parseShowOutput(src.text, store.defaultLayerId());
+          const res = facts ? null : parseShowOutput(src.text, store.defaultLayerId());
+          // It describes devices this design may already have: review what would change
+          // in the Import dialog instead of dropping a second copy on the canvas.
+          if (!res || mentionsExisting(res.devices, store.devicesAll())) {
+            requestDialog({ dialog: 'import', text: src.text });
+            return;
+          }
           if (res.devices.length || res.links.length) {
             store.importObjects(res.devices, res.links);
             store.select(res.devices.map((d) => d.id));
