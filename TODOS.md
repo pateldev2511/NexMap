@@ -204,7 +204,8 @@ Open follow-ups from this plan:
 
 ## Post-Phase-9 stretch
 
-- [x] **Auto-layout ("tidy")** ✅ — one-click layered layout (`lib/layout.ts`):
+- [x] **Auto-layout** — replaced by **Tidy up** (`lib/tidy.ts`), which straightens the user's
+      arrangement instead of discarding it. The original: one-click layered layout (`lib/layout.ts`):
       per connected component, root at the highest-degree node and layer by BFS
       depth (core → distribution → access → endpoints), then shelf-pack
       disconnected components into rows. Pure + deterministic (8 unit tests);

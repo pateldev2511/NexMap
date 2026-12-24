@@ -75,6 +75,7 @@ import { alongLine, carriedVlans } from './linkArt';
 import { vlanLooks as lookUpVlans } from '@/model/vlanLook';
 import { drawnLine, linkExtent } from './linkScene';
 import { useVlanLooks } from './useVlanLooks';
+import { tidyDiagram } from './tidyUp';
 import type { Box } from '@/lib/spatial-index';
 import { noteCanvasCopy } from '@/io/import/canvasClipboard';
 import { exportInventoryCsv } from '@/io/export/csvExport';
@@ -465,7 +466,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // Presentation is read-only (#35): only viewing keys act — zoom, fit, zoom
       // to selection, copy, Space-pan. The canvas's editing combos are swallowed rather than passed on
       // (⌘D would otherwise bookmark the page); everything else does nothing here.
-      // Flow (#87) is locked the same way — Delete, nudge, group, z-order, auto-layout
+      // Flow (#87) is locked the same way — Delete, nudge, group, z-order, tidy up
       // and the tool keys do nothing — but keeps find (⌘F), and Escape leaves it.
       // Escape arrives here only after the router's overlay stack (dialogs, menus)
       // and gesture-cancel stage passed on it: one layer per press.
@@ -562,7 +563,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       }
       if (mod && e.shiftKey && (e.key === 'l' || e.key === 'L')) {
         e.preventDefault();
-        store().autoLayout();
+        tidyDiagram();
         return true;
       }
       if (mod) return false; // other mod combos → the app-level stage
@@ -2640,9 +2641,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           onToggleBlueprint={() =>
             store().setProjection(projection === 'blueprint' ? 'flat' : 'blueprint')
           }
-          onAutoLayout={() => {
-            if (!store().flowMode) store().autoLayout(); // Flow never rearranges the diagram
-          }}
+          onTidy={tidyDiagram}
           flowMode={flowMode}
           onToggleFlow={() => store().setFlowMode(!flowMode)}
         />

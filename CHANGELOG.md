@@ -998,6 +998,13 @@ Measured on production builds with the CPU slowed 4x: five full racks with 480 c
   guarantees are untouched.
 - Refreshed brand assets: new app icon, Open Graph image, and theme color.
 
+### Changed
+
+- **Tidy up replaces Auto-layout.** Auto-layout threw your arrangement away and left zones, notes
+  and bent cables behind. Tidy up keeps it: rows and columns that are almost straight become
+  straight, almost-equal gaps become equal, and overlapping names move apart. Nothing changes
+  order or leaves its zone. Select devices first to tidy only those. "Auto-layout by site" is gone.
+
 ### Fixed
 
 - The 3D network view pans and zooms as smoothly as the flat one: about ten times faster on a

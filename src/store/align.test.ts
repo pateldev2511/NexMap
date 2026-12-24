@@ -72,36 +72,51 @@ describe('distributeSelection', () => {
   });
 });
 
-describe('autoLayout', () => {
-  it('repositions connected devices as one undoable entry', () => {
-    const a = s().addDeviceAt('router', 5, 5);
-    const b = s().addDeviceAt('switch', 999, 999);
-    s().connect(a, b);
-    const beforeB = { ...s().getDevice(b)! };
-    s().autoLayout();
-    const afterB = s().getDevice(b)!;
-    expect(afterB.x !== beforeB.x || afterB.y !== beforeB.y).toBe(true);
-    // single undo restores
+describe('tidyUp', () => {
+  const at = (id: string) => ({ x: s().getDevice(id)!.x, y: s().getDevice(id)!.y });
+  function row() {
+    const [a, b, c] = [s().addDeviceAt('switch', 0, 0), s().addDeviceAt('switch', 0, 0), s().addDeviceAt('switch', 0, 0)];
+    s().updateDevice(a, {}, { x: 0, y: 100 });
+    s().updateDevice(b, {}, { x: 300, y: 108 });
+    s().updateDevice(c, {}, { x: 700, y: 100 });
+    s().endEdit();
+    s().clearSelection();
+    return [a, b, c] as const;
+  }
+
+  it('straightens a row in one undoable step, and says how many moved', () => {
+    const [a, b, c] = row();
+    expect(s().tidyUp()).toBe(1);
+    expect([at(a), at(b), at(c)]).toEqual([{ x: 0, y: 100 }, { x: 300, y: 100 }, { x: 700, y: 100 }]);
     s().undo();
-    expect(s().getDevice(b)!.x).toBe(beforeB.x);
-    expect(s().getDevice(b)!.y).toBe(beforeB.y);
+    expect(at(b)).toEqual({ x: 300, y: 108 });
   });
 
-  it('leaves locked devices in place', () => {
-    const a = s().addDeviceAt('router', 0, 0);
-    const b = s().addDeviceAt('switch', 700, 700);
-    s().connect(a, b);
+  it('with a selection moves only what is selected', () => {
+    const [a, b, c] = row();
+    s().select([a, c]);
+    s().tidyUp();
+    expect(at(b)).toEqual({ x: 300, y: 108 });
+  });
+
+  it('leaves locked devices, and does nothing when tidy', () => {
+    const [a, b] = row();
     s().select([b]);
     s().toggleLockSelection();
-    const lockedPos = { ...s().getDevice(b)! };
-    s().autoLayout();
-    expect(s().getDevice(b)!.x).toBe(lockedPos.x);
-    expect(s().getDevice(b)!.y).toBe(lockedPos.y);
+    s().clearSelection();
+    s().tidyUp();
+    expect(at(b)).toEqual({ x: 300, y: 108 });
+    expect(at(a).y).toBe(108); // they came to it
+    expect(s().tidyUp()).toBe(0);
   });
 
-  it('is a no-op with no devices', () => {
-    s().autoLayout();
-    expect(s().canUndo).toBe(false);
+  it('bends of a hand-routed link stay in line with their device', () => {
+    const [a, b] = row();
+    const link = s().connect(a, b)!;
+    s().updateLink(link, {}, { waypoints: [{ x: 200, y: 128 }] }); // level with b
+    s().endEdit();
+    s().tidyUp();
+    expect(s().getLink(link)!.waypoints).toEqual([{ x: 200, y: 120 }]);
   });
 });
 
