@@ -183,6 +183,13 @@ export function parallelIconPoints(
   return [iconEdgePoint(source, mid), mid, iconEdgePoint(target, mid)];
 }
 
+/** The points a link is drawn along on the canvas, whatever its routing. */
+export function linkRenderPoints(link: Link, source: Device, target: Device, index: number, count: number): Pt[] {
+  return link.routing === 'orthogonal' && (link.waypoints?.length ?? 0) === 0
+    ? orthogonalIconPoints(source, target)
+    : parallelIconPoints(link, source, target, index, count);
+}
+
 /**
  * Convert a 2-point straight run into an orthogonal Z-elbow (horizontal-first
  * via the mid-x). Applied only to the source→target run when routing is

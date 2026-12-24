@@ -965,6 +965,13 @@
    are kept on purpose — a sheet that hides a SPOF is worse than a plain one. */
 .blueprint {
   background: #123e6b;
+  /* Group colours for a dark sheet, in either theme. */
+  --cb-0: #5ba3ee;
+  --cb-1: #e8a81c;
+  --cb-2: #12a27a;
+  --cb-3: #d4521a;
+  --cb-4: #74c0f0;
+  --cb-5: #cf7fb4;
 }
 
 .blueprint .svg {

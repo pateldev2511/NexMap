@@ -57,6 +57,7 @@ import { canOpenPicker } from './persistence/fsaccess';
 import { severityRank } from './model/validate';
 import { defaultDeviceName } from './model/schema';
 import { QUICK_CREATE_TYPES } from './canvas/QuickCreateMenu';
+import { colourCommands } from './canvas/colour/colourCommands';
 import { TEMPLATES, buildTemplate } from './model/templates';
 import shell from './ui/shell/AppShell.module.css';
 
@@ -1197,6 +1198,7 @@ export function App() {
                   run: () =>
                     st().setProjection(st().projection === 'blueprint' ? 'flat' : 'blueprint'),
                 },
+                ...colourCommands(),
                 {
                   id: 'reroute',
                   label: 'Route selected link(s) around obstacles',
