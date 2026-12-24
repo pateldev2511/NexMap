@@ -31,7 +31,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/network-dark.jpg">
-    <img src="docs/assets/screens/network.jpg" alt="The NexMap Network Designer: a device library on the left, a branch-office network diagram in the middle, and the selected PC's details on the right" width="100%">
+    <img src="docs/assets/screens/network.jpg" alt="The NexMap Network Designer: a device library on the left, a branch-office network of routers, switches, computers and a printer in the middle, and the project panel on the right" width="100%">
   </picture>
 </p>
 
@@ -109,6 +109,15 @@ click: same design, two ways to present it.
   <img src="docs/assets/nexmap-demo.gif" alt="The same network switching between the flat view and the 3D view" width="80%">
 </p>
 
+### See your VLANs, subnets and sites
+
+**Color by** tints the diagram by VLAN, subnet, site, status or vendor. Click a
+color in the legend to pick out one group. The colors can go into your exports.
+
+<p align="center">
+  <img src="docs/assets/screens/color-by-vlan-crop.jpg" alt="A network colored by VLAN: devices sit on red, blue and pink plates with VLAN labels, switches that carry several VLANs have striped outlines, and a legend counts the devices in each" width="80%">
+</p>
+
 ### Plan the server rack too
 
 The **Rack Designer** shows real-looking equipment in real racks. Mount gear
@@ -117,6 +126,13 @@ and export an installation packet for whoever does the work.
 
 <p align="center">
   <img src="docs/assets/screens/rack-crop.jpg" alt="A 42U rack in the Rack Designer filled with switches, firewalls, servers, storage and UPS units drawn like the real hardware, with its health score, space and power totals" width="70%">
+</p>
+
+Then walk around it. In **3D** you can turn the rack, move gear between slots
+and pull cables from port to port, front and back.
+
+<p align="center">
+  <img src="docs/assets/screens/rack-3d-crop.jpg" alt="The same rack in 3D, seen from the front left, with bundles of blue and orange patch cables running from the patch panels to the switches" width="70%">
 </p>
 
 ### Bring your data in, take results out
@@ -131,7 +147,10 @@ and export an installation packet for whoever does the work.
   inventory, IP plan, port maps and risks, as a printable page or Markdown.
 - **Starter device configs** from the design, for Cisco IOS, Arista, Junos,
   Aruba AOS-CX, MikroTik and Linux netplan, with a TODO for anything missing.
-- **Compare two versions** of a design and get a change log.
+- **Print labels** for cables, devices and patch panels, on Avery sheets or label
+  tape, with optional QR codes.
+- **Go back in time**: NexMap keeps versions of your design as you work. Name
+  one, compare any of them, or restore it.
 
 ### Test it before you build it
 
