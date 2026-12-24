@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Device, DeviceType } from '@/model/types';
+import { devicePortLayout } from './portLayouts';
 import { hasRackPhotoSkin, rackPhotoSkinKey, rackPhotoSkinParts } from './rackPhotoSkins';
 
 const panel = { x: 100, y: 50, w: 560, h: 64 };
@@ -59,7 +60,7 @@ describe('rackPhotoSkins — deterministic model skins', () => {
     const front = join(rackPhotoSkinParts(device, panel, 'front'));
     const rear = join(rackPhotoSkinParts(device, panel, 'rear'));
     expect(rear).not.toBe(front);
-    expect(rear).toContain('<line');
+    expect(rear).toContain('data-fx="fan"');
     expect(rear).toContain('PowerEdge');
   });
 
@@ -109,5 +110,21 @@ describe('rackPhotoSkins — deterministic model skins', () => {
     expect(hasRackPhotoSkin(device, 'front')).toBe(true);
     expect(hasRackPhotoSkin(device, 'rear')).toBe(false);
     expect(rackPhotoSkinParts(device, panel, 'rear')).toEqual([]);
+  });
+});
+
+describe('painted jacks are the clickable jacks', () => {
+  it.each([
+    ['firewall', { vendor: 'Palo Alto', model: 'PA-3220' }],
+    ['firewall', { vendor: 'Fortinet', model: 'FortiGate 100F' }],
+    ['switch', { vendor: 'Cisco', model: 'Nexus 9336C-FX2' }],
+    ['patch-panel', { vendor: 'Panduit', model: '48-port Cat6 patch' }],
+    ['server', { vendor: 'Dell', model: 'PowerEdge R750' }],
+  ] as Array<[DeviceType, Partial<Device>]>)('%s %o', (type, over) => {
+    const device = dev(type, over);
+    const svg = join(rackPhotoSkinParts(device, panel));
+    for (const p of devicePortLayout(device, panel)) {
+      expect(svg).toContain(`x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}"`);
+    }
   });
 });

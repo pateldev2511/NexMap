@@ -25,6 +25,7 @@ import {
 import { isFullDepth, slotOf, orderRacks } from './rackModel';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { cablePath } from './cablePath';
+import { plugPart } from './faceParts';
 
 /** Literal-hex export palette for labels, tables, and U numbers. */
 const C = {
@@ -225,8 +226,7 @@ export function buildRackRowSvg(
     }
     for (const p of [pa, pb]) {
       if (p) {
-        parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.8" fill="#0f172a" stroke="#f8fafc" stroke-width="1"/>`);
-        parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2" fill="${color}"/>`);
+        parts.push(plugPart(p.x, p.y, color));
       }
     }
   });
@@ -454,13 +454,15 @@ const TBL_COLS: { key: 'color' | 'from' | 'to' | 'label' | 'vlan' | 'lengthFt'; 
  * swatch per row, escaped text, integer dims). Mirrors buildRackSvg's export-safety rules
  * so it rasterizes out of document context. Empty list still yields a valid header table.
  */
-export function buildConnectionsTableSvg(rows: CableScheduleRow[], opts: { background?: string | null; title?: string } = {}): string {
+export function buildConnectionsTableSvg(rows: CableScheduleRow[], opts: { title?: string } = {}): string {
   const innerW = TBL_COLS.reduce((s, c) => s + c.w, 0);
   const width = innerW + TBL.pad * 2;
   const titleH = opts.title ? 26 : 0;
   const height = TBL.pad * 2 + titleH + TBL.headH + rows.length * TBL.rowH;
   const parts: string[] = [];
-  if (opts.background) parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(opts.background)}"/>`);
+  // Always paper: an install sheet is read (and printed) dark-on-light, whatever the rack
+  // above it is drawn on. Inheriting a dark page left alternate rows black on black.
+  parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
   if (opts.title) {
     parts.push(`<text x="${TBL.pad}" y="${TBL.pad + 16}" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700" fill="${TBL.text}">${escapeXml(opts.title)}</text>`);
   }

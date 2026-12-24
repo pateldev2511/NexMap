@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, fireEvent, act } from '@testing-library/react';
+import { LOD } from './lod';
 import { RackRow } from './RackRow';
 import { useProjectStore } from '@/store/projectStore';
 import type { Slot } from './rackModel';
@@ -57,6 +58,8 @@ const jacks = (c: HTMLElement) => c.querySelectorAll('[data-port]').length;
  * than string-matching generated SVG.
  */
 const farBlocks = (c: HTMLElement) => c.querySelectorAll('[data-far-block]').length;
+/** Zoom steps (×1/1.2) from 100% to just past midExit, whatever that is tuned to. */
+const TO_FAR = Math.ceil(Math.log(1 / LOD.midExit) / Math.log(1.2));
 const hasFaceplateArt = (c: HTMLElement) => farBlocks(c) === 0;
 
 function oneRack(devices = 3) {
@@ -106,8 +109,7 @@ describe('what each tier renders', () => {
     oneRack();
     const { container } = renderRow();
     expect(hasFaceplateArt(container)).toBe(true);
-    // 1 → 0.83 → 0.69 → 0.58 → 0.48 → 0.40, below midExit (0.45).
-    zoom(container, 'out', 5);
+    zoom(container, 'out', TO_FAR);
     expect(hasFaceplateArt(container)).toBe(false);
   });
 
@@ -115,7 +117,7 @@ describe('what each tier renders', () => {
     oneRack();
     const { container } = renderRow();
     const before = container.querySelectorAll('[data-dev-id]').length;
-    zoom(container, 'out', 5);
+    zoom(container, 'out', TO_FAR);
     expect(container.querySelectorAll('[data-dev-id]').length).toBe(before);
   });
 });
@@ -136,7 +138,7 @@ describe('hysteresis in the real renderer (E19)', () => {
     oneRack();
     const { container } = renderRow();
     // Drop out of mid into far…
-    zoom(container, 'out', 5);
+    zoom(container, 'out', TO_FAR);
     expect(farBlocks(container)).toBeGreaterThan(0);
     // …and one step back in must NOT immediately restore mid: regaining detail
     // needs the higher `enter` threshold. This is the anti-oscillation guarantee
@@ -213,7 +215,7 @@ describe('E24 perf gate — ~1k ports', () => {
 
     zoom(container, 'in', 1);
     const nearJacks = jacks(container);
-    zoom(container, 'out', 6); // well below midExit
+    zoom(container, 'out', TO_FAR + 1);
 
     // Asserted STRUCTURALLY, not by comparing two wall-clock timings. Comparing
     // elapsed times between two renders inverts under CPU contention — it flaked

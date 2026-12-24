@@ -50,9 +50,11 @@ NexMap already has the core of a usable local network designer:
   target or use the toolbar. Callouts render in flat, isometric, and every export.
 - **Connectors:** semantic links (VLAN/trunk, LACP, circuit IDs, interfaces), drag-to-relink
   endpoints, waypoints, straight/orthogonal routing, manual color, and a thickness slider.
+- **Real device artwork:** every device type is a ray-traced model, not a pictogram.
+  Re-render with `blender -b --factory-startup -P scripts/device-renders/render.py`.
 - **Flat + isometric rendering:** toggle between 2D and isometric view without
-  changing the canonical flat model. Flat mode uses detailed flat device-model
-  icons; isometric mode renders true 3D models on a lit stage with grounded
+  changing the canonical flat model. Flat mode shows each device at a
+  product-photo angle; isometric mode stands it on a lit stage with grounded
   shadows and cable-on-floor connectors, and an animated tilt plays on switch.
   Both projections cover grid, upright labels, hit testing, editing, and export.
 - **Component detail:** FossFLOW-style floating info cards above each node (name +
@@ -97,7 +99,8 @@ NexMap already has the core of a usable local network designer:
   art (Cisco/Arista/Juniper switches, Dell/HPE servers, APC UPS, Panduit patch panels,
   firewalls, PDUs) plus a parametric fallback for everything else; single-rack and
   side-by-side row views, front/rear faces, drag-to-mount at any U, port-to-port cabling
-  with color and labels, and PNG/PDF/CSV cable-schedule export. Push device names off the
+  with color and labels (magnetic ports, a Cable tool that works device-to-device at any
+  zoom, and one-click fill), a 3D room you can orbit and cable in, and PNG/PDF/CSV cable-schedule export. Push device names off the
   faceplates into a callout column with **Annotate all**, **Hide names**, and generated
   **title block** / **legend** blocks for document-grade elevations.
 - **Tooltips:** a body-level tooltip singleton that can't be clipped by scroll
@@ -116,8 +119,10 @@ These are the main reasons the project should still be treated as WIP:
   version is schema v5; migrations are forward-only and a newer-than-supported
   file is refused rather than silently downgraded.
 - Advanced routing is still basic; obstacle avoidance is future work.
+- On phones the rack designer is best for viewing and small edits; dense port work wants a
+  tablet or larger.
 - The rack designer still has two views (row and single-rack). Port-level work no
-  longer needs the single-rack drill-in, but callouts, cable mini-controls,
+  longer needs the single-rack drill-in, but callouts,
   marquee, and place-at-U remain single-rack only.
 - Cable tracing follows one unambiguous path. A port carrying two cables reports
   the ambiguity rather than guessing, and only patch panels are treated as

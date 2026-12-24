@@ -116,6 +116,6 @@ test('rack row view: a left-drag pan does not steal the next click (drill-in sti
   // …and a plain click on a rack face right after the pan drills in normally.
   await page.locator('[data-rack-face]').first().click();
   await expect(page.getByTestId('rack-canvas')).toBeVisible();
-  await page.getByRole('button', { name: /All racks/ }).click();
+  await page.getByRole('button', { name: /^Row view$/ }).click();
   await expect(row).toBeVisible();
 });

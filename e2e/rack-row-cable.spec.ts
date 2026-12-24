@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 const surface = (page: Page) => page.locator('[data-canvas-surface]').first();
 const jacks = (page: Page) => page.locator('[data-canvas-surface] [data-port]');
-const rubberBand = (page: Page) => page.getByTestId('row-cable-drag');
+const rubberBand = (page: Page) => page.getByTestId('cable-drag');
 
 const cableCount = (page: Page) =>
   page.locator('[data-canvas-surface] g[data-cable-id]').count();
@@ -47,18 +47,34 @@ async function zoomToPorts(page: Page): Promise<void> {
   throw new Error('never reached the near tier — no jacks drawn');
 }
 
-/** A jack on one device and a jack on a DIFFERENT device. */
+/**
+ * A jack on one device and a jack on a DIFFERENT device — both actually
+ * pressable. Zooming to the near tier pushes many jacks outside the clipped
+ * surface (negative y, or under the side panels), so "drawn" is not "hittable".
+ * Jack rects are `pointer-events: none` — the press lands on the owning device
+ * and `resolvePress` picks the port geometrically — so keep only jacks whose
+ * centre hit-tests to their own device, inside the surface, clear of the chrome.
+ */
 async function twoPorts(page: Page): Promise<[Locator, Locator]> {
   const all = jacks(page);
-  const n = await all.count();
-  expect(n).toBeGreaterThan(2);
-  const a = all.nth(0);
-  const aDev = (await a.getAttribute('data-port'))!.split(':')[0];
-  for (let i = n - 1; i > 0; i--) {
-    const v = (await all.nth(i).getAttribute('data-port'))!;
-    if (v.split(':')[0] !== aDev) return [a, all.nth(i)];
-  }
-  throw new Error('no second device with ports');
+  expect(await all.count()).toBeGreaterThan(2);
+  const hittable = await all.evaluateAll((els) =>
+    els.flatMap((el, i) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const dev = el.getAttribute('data-port')!.split(':')[0];
+      const ok =
+        hit?.closest('[data-canvas-surface]') &&
+        !hit.closest('[data-canvas-chrome]') &&
+        hit.closest('[data-dev-id]')?.getAttribute('data-dev-id') === dev;
+      return ok ? [{ i, dev }] : [];
+    }),
+  );
+  const first = hittable[0];
+  if (!first) throw new Error('no hittable jack in view');
+  const other = [...hittable].reverse().find((h) => h.dev !== first.dev);
+  if (!other) throw new Error('no hittable jack on a second device');
+  return [all.nth(first.i), all.nth(other.i)];
 }
 
 const centre = async (l: Locator) => {
@@ -171,12 +187,24 @@ test('panning still works at the near tier — cabling did not steal the backgro
   await zoomToPorts(page);
   const svg = page.locator('[data-canvas-surface] svg').first();
   const styleBefore = await svg.getAttribute('style');
-  const box = (await surface(page).boundingBox())!;
+  // Press background (no device, no chrome) and drag: that is a pan. At the near
+  // tier the bays fill most of the surface, so a fixed edge offset lands on a
+  // device (a device-move, not a pan) — scan for a genuinely empty point.
+  const at = await surface(page).evaluate((s) => {
+    const r = s.getBoundingClientRect();
+    for (let y = r.top + 10; y < r.bottom - 10; y += 12)
+      for (let x = r.left + 10; x < r.right - 140; x += 12) {
+        const h = document.elementFromPoint(x, y);
+        if (h && s.contains(h) && !h.closest('[data-dev-id], [data-canvas-chrome], g[role="button"]'))
+          return { x, y };
+      }
+    return null;
+  });
+  if (!at) throw new Error('no empty background point on the surface');
 
-  // Press the aisle (not a jack) and drag: that is a pan.
-  await page.mouse.move(box.x + 6, box.y + box.height / 2);
+  await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + 120, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(at.x + 120, at.y, { steps: 8 });
   await page.mouse.up();
 
   expect(await svg.getAttribute('style')).not.toBe(styleBefore);

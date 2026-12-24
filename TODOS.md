@@ -141,10 +141,18 @@ Schema v5. Suite 757 → 1070 unit tests.
       generated title blocks), README/CHANGELOG/TODOS.
 
 Open follow-ups from this plan:
-- [ ] Retire the single-rack drill-in: port callouts, cable mini-controls, marquee and
+- [ ] Retire the single-rack drill-in (cable mini-controls ported 2026-12-23): port callouts, marquee and
       place-at-U into the row canvas first.
-- [ ] Run `e2e/rack-row-cable.spec.ts` — committed but never executed (Playwright's
-      chromium was not installed in the authoring environment).
+- [x] Run `e2e/rack-row-cable.spec.ts` ✅ (2026-12-23) — first run: 4/6 failed. Three
+      were test bugs (jacks picked off-screen after zoom; `cableCount` read
+      `g[data-cable-id]`, which the row renderer never emitted — now it does; the pan
+      test's "aisle" point sat on a device). One was a REAL bug the spec existed to
+      catch: the row canvas allowed native text selection, so an Escape-cancelled
+      cable drag left a selection behind and every later press became a native
+      drag-and-drop → `pointercancel` → no cable could ever be drawn again. Fixed with
+      `user-select: none` on `.panCanvas` / `.rackEditCanvas`. 6/6 green.
+- [x] `e2e/rack-wheel.spec.ts:69` ✅ (2026-12-23) — the stacked bars pushed the row canvas
+      below the fold, so the wheel event missed it. Fixed by the slimmer rack layout.
 - [ ] Associate `Inspector`'s `Field` labels with their controls: a pre-existing a11y gap
       where no inspector field is programmatically labelled. Worked around with explicit
       `aria-label`s on the new port fields only.
@@ -495,7 +503,9 @@ not commodity styling. Run /plan-design-review before implementing (UI scope).
       `addPage()` in `pdf.ts`. Effort: CC ~30m.
 - [ ] **Auto-color cables by speed/media** (P4). Optional palette mapping 1G/10G/40G or
       copper/fiber to colors, on top of the manual swatch. Effort: CC ~15m.
-- [ ] **Cross-rack cable + length should be one undo** (P3). `ConnectPortsDialog.submit`
+- [x] **Cross-rack cable + length should be one undo** ✅ (checkbox synced 2026-12-23 —
+      already shipped in feef98c: `connectRackCable(a, b, color, label, lengthFt)`; covered
+      by rackActions.test.ts "connects two ports" which undoes both in one step) (P3). `ConnectPortsDialog.submit`
       creates the cable (`connectRackCable`) then writes `lengthFt` in a separate
       `updateRackCable` — two history entries for one action. Fold an optional `lengthFt`
       into `connectRackCable`. Found by ship adversarial review. Effort: CC ~15m.

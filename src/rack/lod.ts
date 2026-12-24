@@ -25,12 +25,12 @@ export type LodTier = 'far' | 'mid' | 'near';
  * lose it again.
  *
  * Values chosen against the rack geometry in rackLayout.ts (U_PX = 30): at ~0.5
- * scale a 1U faceplate is ~15px tall — enough to read as a box, not enough for
- * port art; by ~1.15 a jack is a comfortably clickable target.
+ * scale a 1U faceplate is ~15px tall. Faceplates hold up well below that (stamped parts
+ * make them cheap), so they stay until ~0.25, where 1U is ~7px and only colour reads; by ~1.15 a jack is a comfortably clickable target.
  */
 export const LOD = {
-  midEnter: 0.55,
-  midExit: 0.45,
+  midEnter: 0.28,
+  midExit: 0.22,
   nearEnter: 1.15,
   nearExit: 1.0,
 } as const;

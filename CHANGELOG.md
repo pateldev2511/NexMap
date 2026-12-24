@@ -12,6 +12,58 @@ Plan: `docs/designs/spatial-model-and-tracing.md`. Suite 757 → 1070 unit tests
 
 ### Added
 
+- **Hands-on cabling.** Ports are magnetic: let go near one, or anywhere on a device,
+  and the cable lands. Taken ports look taken before you drop, and refuse out loud. Pull
+  a plug out of a taken port to move it, or drop it in open space to unplug. One pure
+  rule set (`rack/portSnap.ts`) drives the single-rack, row and 3D views.
+- **Cable tool (`C` in the rack designer).** Device to device at any zoom, by drag or two
+  clicks; free ports are chosen in order. After each run, **Next pair** repeats it and
+  **Fill N more** cables the rest of both devices as one undo.
+- **Place gear in the row and 3D views.** Drag from the library, or click it and then a rack.
+  A ghost shows the slot it will take, snapping to the nearest free one.
+- **Move gear anywhere.** Drag the selected device to a new slot in 3D, or any device within or
+  between racks in the row view. Its cables stay connected.
+- **Tablet and phone layouts.** The rack designer's side panels collapse, and become drawers on
+  small screens.
+- **3D rack view.** Orbit the real racks: same faceplates, same ports, same cabling.
+  three.js is lazy-loaded and frames are drawn only when something changes.
+- **Sounds and effects**, on one switch (top bar, Settings, `Ctrl/Cmd+K`). Sounds are
+  synthesised locally, so there are no audio files. Reduced motion still wins for motion.
+- **Magnetic links on the network canvas**, with bigger connect handles and a cable that
+  follows the pointer after the first click.
+
+- **Real hardware, not icons.** All 30 device types are now modelled and ray-traced in
+  Blender, with one angle for 2D and one for 3D (`scripts/device-renders`). Used on the
+  canvas, in the palette and menus, on the start screen, and in every export.
+- **Realistic 2D faceplates.** Keyed jacks with contacts, perforated vents, bladed fans, drive
+  caddies, SFP cages, rack ears and cage-nut rails, from one kit (`rack/faceParts.ts`) shared by
+  the canvas, exports and 3D. Model names fit, and cables end in real plugs.
+- **Detailed 3D racks.** Recessed jacks with contacts, SFP cages, drive caddies, handles,
+  square-hole rails, dressed cables, and link lights that follow the cabling.
+
+### Changed
+
+- Links are coloured by risk only while the Health tab is open; conflicts still always show
+  red. Exports follow the same default.
+- Device names sit closer to their device; exports give them a halo so links don't cross them.
+- Refreshed look in both themes; Inter is bundled, never fetched. The rack designer's
+  four stacked bars are now one, giving the space to the canvas.
+- Diagrams frame themselves on open and when switching between 2D and 3D.
+- A new cable is no longer auto-selected: its edit bar covered the next ports. Use
+  **Edit** on the strip, or click the cable. Cables are now editable in the row view too.
+- Dependencies updated; jsPDF 2 → 4 clears a critical advisory in its bundled sanitizer.
+
+### Fixed
+
+- Escape during a cable drag could leave text selected, which killed every later drag.
+- Placing a device took three undos, and one undo left an invisible orphan behind.
+- Exported cable schedules printed every other row black on black.
+- Rear views printed the device name underneath the fans.
+- Palo Alto and Fortinet faceplates drew their jacks away from the clickable ports.
+- Touch: a second finger landing on a link no longer blocks pinch and two-finger pan.
+
+### Added (spatial model)
+
 - **Location hierarchy (schema v5).** A site → building → floor → room → row
   tree. Racks and devices point at a location, so every port has a
   fully-qualified address like `HQ/28/RK001/SW01/Gi1/0/13`. Paths are DERIVED on
