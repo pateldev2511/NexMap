@@ -10,6 +10,7 @@
  */
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
+import type { MergeEdits } from '@/io/import/mergePlan';
 import type {
   CalloutBlock,
   CanvasObject,
@@ -727,6 +728,8 @@ export interface ProjectStore {
   fixAllSafeIssues(): number;
   /** Apply imported devices+links as ONE atomic, undoable transaction (DA-T2). */
   importObjects(devices: Device[], links: Link[]): void;
+  /** Apply a reviewed import (adds and edits) as one undo step. */
+  applyMerge(edits: MergeEdits): void;
   /** Apply imported VLANs/subnets as one atomic, undoable transaction. */
   importSemantics(subnets: Subnet[], vlans: Vlan[]): void;
   /**
@@ -870,6 +873,8 @@ export interface ProjectStore {
   sendBackward(): void;
   /** Select an object and ask the canvas to center on it (jump-to-object). */
   focusObject(id: string): void;
+  /** Select several objects and ask the canvas to bring them all into view. */
+  revealObjects(ids: string[]): void;
   undo(): void;
   redo(): void;
   runValidation(): void;
@@ -2943,6 +2948,41 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       get().runValidation();
     },
 
+    applyMerge(edits) {
+      const pick = <T extends object>(o: T, patch: Partial<T>): Partial<T> =>
+        Object.fromEntries(Object.keys(patch).map((k) => [k, o[k as keyof T]])) as Partial<T>;
+      const cmds: Command[] = [
+        ...edits.devices.map((d) => new AddDeviceCommand(d)),
+        ...(edits.objects ?? []).map((o) => new AddObjectCommand(o)),
+        ...edits.vlans.map((v) => new AddVlanCommand(v)),
+        ...edits.devicePatches.flatMap(({ id, patch }) => {
+          const d = model.devices.get(id);
+          return d ? [new UpdateDeviceCommand(id, pick(d, patch), patch)] : [];
+        }),
+        ...edits.vlanPatches.flatMap(({ id, patch }) => {
+          const v = model.vlans.get(id);
+          return v ? [new UpdateVlanCommand(id, pick(v, patch), patch)] : [];
+        }),
+        ...edits.linkPatches.flatMap(({ id, patch }) => {
+          const l = model.links.get(id);
+          return l ? [new UpdateLinkCommand(id, pick(l, patch), patch)] : [];
+        }),
+        ...edits.links.map((l) => new AddLinkCommand(l)),
+      ];
+      if (cmds.length === 0) return;
+      history.dispatch(transaction(edits.label ?? 'Import command output', cmds), model);
+      for (const d of edits.devices) index.insert(d.id, deviceBox(d));
+      for (const o of edits.objects ?? []) index.insert(o.id, objBox(o));
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+      });
+      get().runValidation();
+    },
+
     importSemantics(subnets, vlans) {
       if (subnets.length === 0 && vlans.length === 0) return;
       beforeBigEdit('before-import');
@@ -3939,6 +3979,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         focusTarget: targetId,
         focusTick: get().focusTick + 1,
       });
+    },
+
+    revealObjects(ids) {
+      if (ids.length === 0) return;
+      set({ selection: new Set(ids), focusTarget: null, focusTick: get().focusTick + 1 });
     },
 
     undo() {
