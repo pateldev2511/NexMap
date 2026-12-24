@@ -5,6 +5,7 @@ import {
   type ProjectStore,
 } from '@/store/projectStore';
 import { loadDocument, loadRepairSummary, migrateDocument } from '@/model/migrate';
+import { sameDocument } from '@/model/sameDocument';
 import { SCHEMA_VERSION } from '@/model/schema';
 import { prefsPersistent } from '@/lib/prefs';
 import {
@@ -479,13 +480,14 @@ export function usePersistence(): Persistence {
 
   const replacesDraft = useCallback(
     (file: PickedFile): boolean => {
-      if (!recoverable) return false;
+      // A view-only tab never autosaves, and the draft is the other tab's live work.
+      if (!recoverable || store().readOnly) return false;
       const opening = loadDocument(file.text);
       if (!opening.ok || opening.doc.project.id !== recoverable.projectId) return false;
       const waiting = migrateDocument(recoverable.doc);
-      return waiting.ok && JSON.stringify(waiting.doc) !== JSON.stringify(opening.doc);
+      return waiting.ok && !sameDocument(waiting.doc, opening.doc);
     },
-    [recoverable],
+    [recoverable, store],
   );
 
   const recover = useCallback((): boolean => {
