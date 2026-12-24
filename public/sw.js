@@ -14,11 +14,16 @@
  *  - Hashed build assets (/assets/*) → cache-first. Their names change with their
  *    content, so a cached copy is never stale.
  *  - Everything else (icons, manifest) → stale-while-revalidate.
+ * The worker looks after one folder: the one it is served from (`/`, or `/app/` on
+ * nexmap.xyz, where the rest of the site is not the app's). It never answers for, stores or
+ * deletes anything outside it.
  * An HTML response is only ever cached for a navigation: the host answers a missing
  * asset with the SPA's index.html (status 200), and caching that as a script or
  * stylesheet would break the app on every later load. */
-const CACHE = 'nexmap-v2'; // bump to drop every entry cached by an older worker
-const SHELL = '/';
+// Bump to drop every entry cached by an older worker. Not `nexmap-v…`: that belongs to the
+// worker that ran at `/` before the app moved to `/app/`, and deploy/root-sw.js deletes it.
+const CACHE = 'nexmap-app-v1';
+const SHELL = new URL('./', self.location.href).pathname; // this folder, and the page in it
 const PRECACHE = []; // build files, filled in at build time
 
 const isHtml = (res) => (res.headers.get('content-type') || '').includes('text/html');
@@ -49,9 +54,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Drop old caches from previous versions.
+      // Drop this app's old caches; others on the origin belong to other pages. Below `/`,
+      // `nexmap-v…` may still be serving someone at `/`, so it is left to root-sw.js.
+      const old = SHELL === '/' ? /^nexmap-(app-)?v\d+$/ : /^nexmap-app-v\d+$/;
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((k) => k !== CACHE && old.test(k)).map((k) => caches.delete(k)));
       // Drop build files the current build no longer ships, so the cache doesn't
       // grow with every deploy. Skipped when the list is empty (an unbuilt worker).
       if (PRECACHE.length) {
@@ -59,7 +66,7 @@ self.addEventListener('activate', (event) => {
         const cache = await caches.open(CACHE);
         for (const req of await cache.keys()) {
           const path = new URL(req.url).pathname;
-          if (path.startsWith('/assets/') && !keep.has(path)) await cache.delete(req);
+          if (path.startsWith(`${SHELL}assets/`) && !keep.has(path)) await cache.delete(req);
         }
       }
       await self.clients.claim();
@@ -116,13 +123,13 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(SHELL)) return;
 
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
       if (req.mode === 'navigate') return page(req, cache);
-      if (url.pathname.startsWith('/assets/')) return asset(req, cache);
+      if (url.pathname.startsWith(`${SHELL}assets/`)) return asset(req, cache);
       return staleWhileRevalidate(event, req, cache);
     })(),
   );

@@ -42,7 +42,7 @@ test('one online visit is enough to open the Network Designer offline', async ({
 
   // A lazy chunk the first visit never loaded (the PDF exporter) is there too.
   const pdf = await page.evaluate(async () => {
-    const paths = (await (await caches.open('nexmap-v2')).keys()).map((r) => new URL(r.url).pathname);
+    const paths = (await (await caches.open('nexmap-app-v1')).keys()).map((r) => new URL(r.url).pathname);
     const res = await fetch(paths.find((p) => p.includes('jspdf'))!);
     return { ok: res.ok, type: res.headers.get('content-type') };
   });
@@ -73,17 +73,37 @@ test('a new deploy reaches the next load, replaces the old bundle and works offl
   expect(scripts).toContain(newBundle);
   await expect.poll(() => cachedPaths(page), { timeout: 15_000 }).toContain(newBundle);
   await expect.poll(() => cachedPaths(page)).not.toContain(oldBundle);
-  expect(await cachedPaths(page)).not.toContainEqual(expect.stringMatching(/^\/assets\/.*gone/));
+  expect(await cachedPaths(page)).not.toContainEqual(expect.stringMatching(/assets\/.*gone/));
 
   await host.stop();
   await page.reload();
   await expect(page.getByRole('button', { name: /Network Designer/ })).toBeVisible();
 });
 
+test('the worker keeps to its own folder, and so do the icons and manifest', async ({ page }) => {
+  await page.goto(host.url);
+  await waitUntilOfflineReady(page);
+  const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+  expect(new URL(scope).pathname).toBe(host.base);
+  for (const path of await cachedPaths(page)) expect(path.startsWith(host.base)).toBe(true);
+
+  const app = await page.evaluate(async () => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel=manifest]')!;
+    const m = await (await fetch(link.href)).json();
+    const at = (p: string) => new URL(p, link.href);
+    const icons = await Promise.all(
+      m.icons.map(async (i: { src: string }) => (await fetch(at(i.src))).headers.get('content-type')),
+    );
+    return { id: at(m.id).pathname, start: at(m.start_url).pathname, scope: at(m.scope).pathname, icons };
+  });
+  expect(app).toMatchObject({ id: '/', start: host.base, scope: host.base });
+  expect(app.icons.every((t: string) => t.startsWith('image/'))).toBe(true);
+});
+
 test('an interrupted cache fill does not claim offline readiness, and the next visit recovers', async ({
   page,
 }) => {
-  host.fail('/icon.svg');
+  host.fail(`${host.base}icon.svg`);
   await page.goto(host.url);
   await expect(page.getByRole('button', { name: /Network Designer/ })).toBeVisible();
   // Give the failed install time to settle: no worker controls the page, no toast.

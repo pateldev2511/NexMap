@@ -34,6 +34,7 @@ import type { VisioFile, VisioPlan } from '@/io/import/visioImport';
 import { WarningLine } from './WarningLine';
 import { MergeReview } from './MergeReview';
 import { useMergeReview } from './useMergeReview';
+import { DESKTOP_FILE_MESSAGE, isDesktopFileText } from '@/model/origin';
 import type { Subnet, Vlan } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { readFileAsDataUrl } from '@/io/readFileAsDataUrl';
@@ -254,6 +255,10 @@ export function ImportDialog({
     }
 
     const raw = await file.text();
+    if (isDesktopFileText(raw)) {
+      emptyImport(file.name, DESKTOP_FILE_MESSAGE);
+      return;
+    }
 
     // SVG → sanitized background underlay (DOMPurify lazy-loaded — only here).
     if (ext === 'svg') {

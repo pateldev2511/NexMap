@@ -10,6 +10,8 @@
  * There is no recovery: a lost password means a lost file, and the UI says so.
  */
 
+import { DESKTOP_FILE_MESSAGE, isDesktopFile, MADE_WITH } from '@/model/origin';
+
 const MARK = 'nexmap-protected';
 const VERSION = 1;
 /** OWASP's 2023 floor for PBKDF2-HMAC-SHA-256. */
@@ -29,6 +31,8 @@ export interface Lock {
 interface Envelope {
   format: typeof MARK;
   version: number;
+  /** Outside the encrypted part, so the other app's file is refused before a password is asked. */
+  madeWith?: string;
   kdf: { name: 'PBKDF2-SHA-256'; iterations: number; salt: string };
   cipher: { name: 'AES-256-GCM'; iv: string };
   data: string;
@@ -97,6 +101,7 @@ export async function protectText(text: string, lock: Lock): Promise<string> {
   const envelope: Envelope = {
     format: MARK,
     version: VERSION,
+    madeWith: MADE_WITH,
     kdf: { name: 'PBKDF2-SHA-256', iterations: lock.iterations, salt },
     cipher: { name: 'AES-256-GCM', iv: toBase64(iv) },
     data: toBase64(new Uint8Array(data)),
@@ -112,8 +117,8 @@ export function isProtected(text: string): boolean {
 export type Unlocker = (password: string) => Promise<{ text: string; lock: Lock }>;
 
 /**
- * Check a protected file's envelope. Throws, in words for the user, when it is damaged or from
- * a newer version; otherwise returns what tries a password (WrongPasswordError when it's wrong).
+ * Check a protected file's envelope. Throws, in words for the user, when it is damaged, from
+ * a newer version or the desktop app's; otherwise returns what tries a password (WrongPasswordError when it's wrong).
  */
 export function readProtected(text: string): Unlocker {
   let e: Partial<Envelope> | null;
@@ -122,6 +127,7 @@ export function readProtected(text: string): Unlocker {
   } catch {
     throw new Error('This protected file is damaged and could not be read.');
   }
+  if (isDesktopFile(e)) throw new Error(DESKTOP_FILE_MESSAGE);
   if (e?.format === MARK && typeof e.version === 'number' && e.version > VERSION)
     throw new Error('This file was protected by a newer NexMap. Update NexMap to open it.');
   const salt = fromBase64(e?.kdf?.salt);

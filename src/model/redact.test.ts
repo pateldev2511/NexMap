@@ -60,7 +60,7 @@ describe('redactDocument', () => {
     const loose: string[] = [];
     const walk = (v: unknown, path: string) => {
       if (typeof v === 'string') {
-        if (!v.includes(MARK) && !plain.has(v) && !/^\d|T00:00|^#/.test(v) && !/(layerId|\.id|appVersion|layers.*)$/.test(path)) loose.push(`${path}=${v}`);
+        if (!v.includes(MARK) && !plain.has(v) && !/^\d|T00:00|^#/.test(v) && !/(layerId|\.id|appVersion|madeWith|layers.*)$/.test(path)) loose.push(`${path}=${v}`);
       } else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
     };
     walk(secret(), '');

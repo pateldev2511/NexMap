@@ -1,3 +1,4 @@
+import { REPOSITORY, WEBSITE } from '@/lib/links';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { VideoReel } from '@/ui/deck/VideoReel';
 import { useModalDialog } from './useModalDialog';
@@ -55,11 +56,11 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           </div>
 
           <div style={{ display: 'flex', gap: 16, fontSize: 13, flexWrap: 'wrap' }}>
-            <a href="https://nexmap.xyz/" target="_blank" rel="noreferrer noopener">
-              nexmap.xyz
+            <a href={WEBSITE} target="_blank" rel="noreferrer noopener">
+              NexMap website
             </a>
             <a
-              href="https://github.com/pateldev2511/NexMap"
+              href={REPOSITORY}
               target="_blank"
               rel="noreferrer noopener"
             >

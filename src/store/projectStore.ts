@@ -146,6 +146,7 @@ import {
   type InvariantViolation,
 } from '@/model/invariants';
 import { planPruneDanglingLinks, planClearDanglingIfaces } from '@/model/integrity';
+import { MADE_WITH } from '@/model/origin';
 import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
 import { parsePartsList, planMount } from '@/rack/partsList';
 import { planOntoDiagram } from '@/rack/ontoDiagram';
@@ -4258,7 +4259,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     importRules(text, fileName) {
       const read = readRulesFile(text);
       if (!read.ok) {
-        set({ flash: `Couldn’t load rules from “${fileName}” — ${read.error}.` });
+        set({ flash: read.desktop ? read.error : `Couldn’t load rules from “${fileName}” — ${read.error}.` });
         return;
       }
       const m = mergeRules(
@@ -4572,6 +4573,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       // the serialized doc here so they travel with the file (built-in v6 + custom v7).
       return {
         ...toDocument(model, baseDoc),
+        madeWith: MADE_WITH, // every save, export, autosave and version is written from here
         invariants: [...get().invariantsEnabled],
         customRules: get().customRules,
         enforcedRules: [...get().rulesEnforced],

@@ -5,12 +5,14 @@
  *  - Older schema → migrate forward through the registry, one version at a time.
  *  - Newer schema than this app supports → REFUSE. Never load-and-resave, which
  *    would silently drop the newer fields and destroy the user's data.
+ *  - Made by the desktop app → REFUSE: the two apps' projects are separate.
  *  - Strip prototype-pollution keys (__proto__/constructor/prototype) from any
  *    parsed JSON before it touches the model (DA-S3).
  *  - After migration, validate the structure the editor indexes (required lists,
  *    entry shapes, unique ids) before the document is adopted (#26).
  */
 import { legacyToBlocks } from './callout';
+import { DESKTOP_FILE_MESSAGE, isDesktopFile, MADE_WITH } from './origin';
 import {
   isRemoteHref,
   isSafeColor,
@@ -137,7 +139,7 @@ export type LoadResult =
     }
   | {
       ok: false;
-      reason: 'corrupt' | 'too-new' | 'invalid';
+      reason: 'corrupt' | 'too-new' | 'invalid' | 'desktop';
       message: string;
       /** For a structural refusal: the offending field, e.g. `devices[3].id`. */
       path?: string;
@@ -213,6 +215,10 @@ function migrateUnsafe(parsed: unknown): LoadResult {
   if (!isPlainObject(parsed)) {
     return { ok: false, reason: 'invalid', message: 'Document root is not an object.' };
   }
+  // First: its schema number is the desktop app's own and says nothing here.
+  if (isDesktopFile(parsed)) {
+    return { ok: false, reason: 'desktop', message: DESKTOP_FILE_MESSAGE };
+  }
 
   let doc = stripDangerousKeys(parsed);
 
@@ -275,6 +281,9 @@ function migrateUnsafe(parsed: unknown): LoadResult {
       path: problem.path,
     };
   }
+
+  // From here on it is ours, however it is written out again (a copy of an old version too).
+  doc.madeWith = MADE_WITH;
 
   // `doc` is our own deep copy (stripDangerousKeys), so repairing in place is safe.
   const { warnings, repairs } = sanitizeDocumentCounted(doc);

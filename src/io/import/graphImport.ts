@@ -7,6 +7,7 @@
 import { createDevice, createLink } from '@/model/schema';
 import type { Device, DeviceType, Link } from '@/model/types';
 import { stripDangerousKeys } from '@/model/migrate';
+import { DESKTOP_FILE_MESSAGE, isDesktopFile } from '@/model/origin';
 import { describeAmbiguous, deviceNameResolver, parseDeviceType } from './csvImport';
 
 // Keyword inference for free-text labels ("Core Router" → router). Order matters:
@@ -576,6 +577,8 @@ export function parseTopologyJson(text: string, layerId: string): ImportResult {
   } catch {
     return { devices: [], links: [], warnings: ['File is not valid JSON.'], skipped: 0 };
   }
+  if (isDesktopFile(data))
+    return { devices: [], links: [], warnings: [DESKTOP_FILE_MESSAGE], skipped: 0 };
   if (!isRecord(data) || !Array.isArray(data.devices)) {
     return {
       devices: [],

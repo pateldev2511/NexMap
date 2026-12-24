@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { LinkedText } from '@/ui/LinkedText';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import styles from './ReadOnlyBanner.module.css';
 
@@ -36,7 +37,7 @@ export function ReadOnlyGate({ on, children }: { on: boolean; children: ReactNod
 export function ErrorToast({ message }: { message: string }) {
   return (
     <div className={styles.toast} role="alert">
-      {message}
+      <LinkedText text={message} />
     </div>
   );
 }
@@ -52,7 +53,7 @@ export function NoticeToast({
   return (
     <div className={styles.notice} role="status" onClick={onDismiss}>
       <NexIcon name="warning" />
-      <span>{message}</span>
+      <span><LinkedText text={message} /></span>
       <button className={styles.noticeClose} onClick={onDismiss} aria-label="Dismiss">
         ✕
       </button>

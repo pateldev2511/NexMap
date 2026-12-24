@@ -36,6 +36,7 @@ import { useQuietChrome } from './ui/useQuietChrome';
 import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
 import { setFx, useFx } from './fx/fx';
 import { preloadSprites } from './canvas/sprites';
+import { WEBSITE } from './lib/links';
 import { readPref, writePref } from './lib/prefs';
 import { keys } from './lib/platform';
 import { toggleTheme, useResolvedTheme } from './lib/settings';
@@ -274,7 +275,10 @@ export function App() {
   // Auto-dismiss the transient Conductor result banner after a few seconds.
   useEffect(() => {
     if (!flash) return;
-    const t = setTimeout(() => useProjectStore.getState().setFlash(null), 6000);
+    const t = setTimeout(
+      () => useProjectStore.getState().setFlash(null),
+      flash.includes(WEBSITE) ? 20_000 : 6000, // time to follow a link
+    );
     return () => clearTimeout(t);
   }, [flash]);
 
@@ -845,9 +849,12 @@ export function App() {
         />
         {/* The fallback input and an Open failure live on the launch screen too (#23). */}
         {fileInput}
-        {persistence.error && (
+        {(persistence.error || flash) && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 100, pointerEvents: 'none' }}>
-            <ErrorToast message={persistence.error} />
+            {persistence.error && <ErrorToast message={persistence.error} />}
+            {flash && (
+              <NoticeToast message={flash} onDismiss={() => useProjectStore.getState().setFlash(null)} />
+            )}
           </div>
         )}
         {showSettings && (

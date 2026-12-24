@@ -1,0 +1,29 @@
+# Rules for the website's `_headers` file (Cloudflare) when the app is served at /app/.
+# The same rules as public/_headers, which a build for /app/ leaves out: Cloudflare reads
+# `_headers` only at the root of a site. src/lib/hosting.test.ts keeps the two in step.
+
+# Hashed build assets are immutable — cache hard.
+/app/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# App shell and service worker must always revalidate so updates roll out.
+/app/
+  Cache-Control: no-cache
+/app/index.html
+  Cache-Control: no-cache
+/app/sw.js
+  Cache-Control: no-cache
+/app/manifest.webmanifest
+  Cache-Control: no-cache
+
+# Security headers (the Content-Security-Policy is in the page itself).
+/app/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), camera=(), microphone=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# The website's own: deploy/root-sw.js, served as /sw.js.
+/sw.js
+  Cache-Control: no-cache

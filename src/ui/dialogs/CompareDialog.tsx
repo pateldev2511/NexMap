@@ -11,6 +11,7 @@ import {
 import type { NexMapDocument } from '@/model/types';
 import { unlock } from '@/persistence/passwordPrompt';
 import { downloadBlob } from '@/io/export/raster';
+import { LinkedText } from '@/ui/LinkedText';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './CompareDialog.module.css';
@@ -116,7 +117,14 @@ export function CompareDialog({
         );
         return;
       }
-      const opened = await unlock(await readText(file), file.name);
+      const text = await readText(file);
+      let opened;
+      try {
+        opened = await unlock(text, file.name);
+      } catch (e) {
+        setError((e as Error).message); // already in words for the user
+        return;
+      }
       if (!opened) return;
       const result = loadDocument(opened.text);
       if (!result.ok) {
@@ -242,7 +250,7 @@ export function CompareDialog({
           {error && (
             <div className={styles.error} role="alert">
               <NexIcon name="warning" />
-              <span>{error}</span>
+              <span><LinkedText text={error} /></span>
             </div>
           )}
 

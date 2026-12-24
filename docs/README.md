@@ -28,7 +28,7 @@ For developers and contributors.
 | --- | --- |
 | [DEVELOPING.md](DEVELOPING.md) | Running it locally, tests, architecture, deployment |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How to propose a change |
-| [FORMAT.md](FORMAT.md) | The `.nexmap` file format (schema v7) |
+| [FORMAT.md](FORMAT.md) | The `.nexmap` file format (schema v8) |
 | [ICON-SYSTEM.md](ICON-SYSTEM.md) | How device icons are drawn |
 | [CATALOG-DEPTHS.md](CATALOG-DEPTHS.md) · [CATALOG-UPS.md](CATALOG-UPS.md) | Where the rack catalog's numbers come from |
 | [Brand](brand/README.md) | The logo, colours, and how to regenerate the assets |

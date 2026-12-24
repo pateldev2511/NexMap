@@ -4,6 +4,7 @@
  */
 import { nanoid } from 'nanoid';
 import { paragraphBlocks } from './callout';
+import { MADE_WITH } from './origin';
 import type {
   CanvasObject,
   Device,
@@ -320,6 +321,7 @@ export function createEmptyDocument(now: string): NexMapDocument {
   return {
     schemaVersion: SCHEMA_VERSION,
     appVersion: APP_VERSION,
+    madeWith: MADE_WITH,
     project: createProjectMeta(now),
     layers: [layer],
     devices: [],

@@ -2,8 +2,9 @@
 
 Thanks for your interest. NexMap is a **local-first** network diagram designer:
 no login, no backend, and **no byte of project data ever leaves the user's
-machine**. That guarantee shapes how we accept changes — please read the
-invariant below before opening a PR.
+machine**. This repository is the web app; the desktop app is a separate program at
+[NetBlueprints/nexmap](https://github.com/NetBlueprints/nexmap). The guarantee
+shapes how we accept changes — please read the invariant below before opening a PR.
 
 ## The local-first invariant (non-negotiable)
 

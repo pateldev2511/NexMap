@@ -17,7 +17,8 @@ locally.
 ```jsonc
 {
   "schemaVersion": 8,            // integer; gates migration and the too-new guard
-  "appVersion": "0.6.2",         // the NexMap release that created the file; informational
+  "appVersion": "0.7.0",         // the NexMap release that created the file; informational
+  "madeWith": "nexmap-web",      // the app that wrote the file; see "Web and desktop"
   "project":  { "id", "name", "createdAt", "updatedAt", "description", "units" },
   "layers":   [ { "id", "name", "visible", "locked", "order" } ],
   "devices":  [ Device, ... ],   // each with `interfaces: [Interface, ...]`
@@ -44,7 +45,7 @@ The authoritative TypeScript types live in
 - **Every object has a stable string `id`.** IDs are referenced, never names —
   renaming a device never breaks a link.
 - **A password-protected file** is an envelope instead: `{"format":
-  "nexmap-protected", "version": 1, "kdf": {...}, "cipher": {...}, "data":
+  "nexmap-protected", "version": 1, "madeWith": "nexmap-web", "kdf": {...}, "cipher": {...}, "data":
   "<base64>"}`. `data` is the document described here, encrypted with
   AES-256-GCM; see `src/persistence/vault.ts`.
 - **Links reference device IDs** (`sourceId` / `targetId`), with optional
@@ -66,7 +67,8 @@ This file is loaded by a test on every run, so it stays valid:
 ```json
 {
   "schemaVersion": 8,
-  "appVersion": "0.6.2",
+  "appVersion": "0.7.0",
+  "madeWith": "nexmap-web",
   "project": {
     "id": "proj-example",
     "name": "Two-device example",
@@ -174,8 +176,22 @@ These are guaranteed and tested:
    and `ruSpan` are limited to ±10,000.
 
 5. **Loading never throws.** `loadDocument(raw)` returns a discriminated result
-   (`ok` / `corrupt` / `too-new` / `invalid`) so the UI can explain failures
+   (`ok` / `corrupt` / `too-new` / `invalid` / `desktop`) so the UI can explain failures
    instead of crashing.
+
+## Web and desktop
+
+The NexMap web app and the NexMap desktop app are separate programs, and their projects are
+not interchangeable even where the JSON looks alike. `madeWith` says which one wrote a file:
+`"nexmap-web"` or `"nexmap-desktop"` (`src/model/origin.ts`).
+
+- The web app writes `"nexmap-web"` into everything another NexMap could read: saved files,
+  the ZIP package, safe copies, rules files (`.nexrules`), autosave drafts and version history.
+- A password envelope carries the same field outside the encrypted part. It is not
+  authenticated; the document inside is checked as well once it is unlocked.
+- A file marked `"nexmap-desktop"` is refused at every way in, before its schema is looked at.
+- A file without the field is older than the mark. It opens as before and is marked when saved.
+- The field didn't change the schema version.
 
 ## `appVersion`
 

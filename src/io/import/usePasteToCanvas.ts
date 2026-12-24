@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useProjectStore } from '@/store/projectStore';
+import { DESKTOP_FILE_MESSAGE, isDesktopFileText } from '@/model/origin';
 import type { Device } from '@/model/types';
 import { isTextTarget } from '@/input/router';
 import { importPastedCsv, looksLikeCsv } from './clipboardImport';
@@ -105,6 +106,12 @@ export function usePasteToCanvas(): void {
             () => useProjectStore.getState().setFlash('Could not read the pasted image.'),
           );
         }
+        return;
+      }
+
+      if (isDesktopFileText(src.text)) {
+        e.preventDefault();
+        store.setFlash(DESKTOP_FILE_MESSAGE);
         return;
       }
 

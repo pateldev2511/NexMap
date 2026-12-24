@@ -19,12 +19,13 @@ body:
     id: where
     attributes:
       label: Where
-      description: nexmap.xyz, a local build, or self-hosted?
-      placeholder: nexmap.xyz
+      description: nexmap.xyz/app, a local build, or self-hosted?
+      placeholder: nexmap.xyz/app
   - type: input
     id: browser
     attributes:
       label: Browser / OS
+      description: Please be exact. Not every browser and system can be tested here, so this helps a lot.
       placeholder: Chrome 126 / macOS 14
   - type: textarea
     id: file

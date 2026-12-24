@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LinkedText } from '@/ui/LinkedText';
 import { NexMapLogo } from '@/ui/deck/NexMapLogo';
 import { useProjectStore } from '@/store/projectStore';
 import {
@@ -159,7 +160,7 @@ export function FirstRun({
         </div>
         {error && (
           <div className={styles.error} role="alert">
-            {error}
+            <LinkedText text={error} />
           </div>
         )}
       </div>

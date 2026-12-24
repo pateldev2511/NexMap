@@ -499,7 +499,9 @@ export function usePersistence(): Persistence {
       // Validate first: a bad file is refused without asking or touching anything.
       const result = loadDocument(file.text);
       if (!result.ok) {
-        setError(result.message);
+        // Not a fault, just the wrong app: a notice to dismiss, not a lasting error.
+        if (result.reason === 'desktop') store().setFlash(result.message);
+        else setError(result.message);
         return false;
       }
       if (confirm && !(await confirm())) return false;
@@ -546,7 +548,8 @@ export function usePersistence(): Persistence {
     // Drafts can predate the current schema too: migrate + validate like a file.
     const result = migrateDocument(recoverable.doc);
     if (!result.ok) {
-      setError(`This draft can't be recovered — ${result.message}`);
+      if (result.reason === 'desktop') store().setFlash(result.message);
+      else setError(`This draft can't be recovered — ${result.message}`);
       return false;
     }
     store().loadDoc(result.doc);

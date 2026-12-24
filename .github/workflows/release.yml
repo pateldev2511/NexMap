@@ -1,0 +1,84 @@
+name: Release
+
+# A version tag (v0.7.0) publishes the app, built for https://nexmap.xyz/app/, as a release.
+# The website's repository downloads a fixed version from there and checks its SHA-256.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: The tag is the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+
+      - name: Install (clean)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E (production build, at / and at /app/)
+        run: npm run e2e:preview -- --trace off
+
+      - name: Build for /app/
+        run: npm run build:app
+
+      - name: Pack
+        run: scripts/package-app.sh
+
+      - name: Release notes from the changelog
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            /^## / { on = index($0, "## [" version "]") == 1; next }
+            on' CHANGELOG.md > release/notes.md
+          grep -q '[^[:space:]]' release/notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    # Only this job may write, and it runs nothing from npm.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "NexMap for the web ${GITHUB_REF_NAME#v}" --notes-file release/notes.md \
+            release/nexmap-web-app.tar.gz release/SHA256SUMS

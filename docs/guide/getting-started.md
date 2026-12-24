@@ -6,7 +6,7 @@ word might be new, there's a link to the [glossary](glossary.md).
 
 ## 1. Open NexMap
 
-Go to **[nexmap.xyz](https://nexmap.xyz/)** in Chrome, Edge, Firefox or Safari.
+Go to **[nexmap.xyz/app](https://nexmap.xyz/app/)** in Chrome, Edge, Firefox or Safari.
 There's nothing to install and no account to create.
 
 You'll see the home screen with two choices:

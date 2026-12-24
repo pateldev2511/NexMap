@@ -8,6 +8,7 @@
  * the rules from the Boston site" works without exporting anything first.
  */
 import { nanoid } from 'nanoid';
+import { DESKTOP_FILE_MESSAGE, isDesktopFile, MADE_WITH } from '@/model/origin';
 import { clampRuleMin, findRestated, hasMinimum, placementRef } from '@/model/invariants';
 import type { CustomRuleSpec } from '@/model/types';
 
@@ -30,6 +31,7 @@ export type FileRule = Omit<CustomRuleSpec, 'id'> & { enforced?: boolean };
 interface RulesFileJson {
   format: typeof RULES_FORMAT;
   version: number;
+  madeWith?: string;
   /** Where the rules came from, for the person reading the file. */
   from?: string;
   invariants: string[];
@@ -51,6 +53,7 @@ export function writeRulesFile(rules: DeclaredRuleSet, from: string): string {
   const json: RulesFileJson = {
     format: RULES_FORMAT,
     version: RULES_FILE_VERSION,
+    madeWith: MADE_WITH,
     from,
     invariants: [...rules.invariants].sort(),
     ...(enforcedInvariants.length > 0 ? { enforcedInvariants } : {}),
@@ -68,7 +71,8 @@ export type ReadRules =
       customRules: FileRule[];
       source: 'rules' | 'design';
     }
-  | { ok: false; error: string };
+  /** `desktop`: made by the desktop app, and `error` is the whole message. */
+  | { ok: false; error: string; desktop?: true };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
@@ -116,6 +120,7 @@ export function readRulesFile(text: string): ReadRules {
     return { ok: false, error: 'it isn’t a rules file or a NexMap design (not valid JSON)' };
   }
   if (!isObj(json)) return { ok: false, error: 'it isn’t a rules file or a NexMap design' };
+  if (isDesktopFile(json)) return { ok: false, error: DESKTOP_FILE_MESSAGE, desktop: true };
   const isRules = json.format === RULES_FORMAT;
   const isDesign = !isRules && typeof json.schemaVersion === 'number' && Array.isArray(json.devices);
   if (!isRules && !isDesign) return { ok: false, error: 'it isn’t a rules file or a NexMap design' };

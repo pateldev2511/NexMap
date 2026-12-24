@@ -39,9 +39,12 @@ createRoot(rootEl).render(
 // Offline support (Phase 7). Register only in production builds — the dev server
 // must not be intercepted by a cached app shell.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  // A page loaded without a controlling worker is a first visit (or storage was
-  // cleared): once the worker has precached the build, say that offline use is ready.
-  const firstVisit = !navigator.serviceWorker.controller;
+  const base = import.meta.env.BASE_URL;
+  const ours = new URL(`${base}sw.js`, location.origin).href;
+  // A page loaded without this app's own worker is a first visit (or storage was cleared):
+  // once the worker has precached the build, say that offline use is ready. The worker that
+  // served the app at `/` before it moved to `/app/` doesn't count.
+  const firstVisit = navigator.serviceWorker.controller?.scriptURL !== ours;
   navigator.serviceWorker.addEventListener('message', (e: MessageEvent<{ type?: string }>) => {
     if (firstVisit && e.data?.type === 'nexmap:offline-ready') {
       window.dispatchEvent(new CustomEvent('nexmap:offline-ready'));
@@ -49,7 +52,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js')
+      .register(ours, { scope: base })
       .then((reg) => {
         // When an updated worker installs while a previous one already controls
         // the page, surface a "new version available" prompt (see UpdateToast).
@@ -57,7 +60,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
           const next = reg.installing;
           if (!next) return;
           next.addEventListener('statechange', () => {
-            if (next.state === 'installed' && navigator.serviceWorker.controller) {
+            if (next.state === 'installed' && reg.active) {
               window.dispatchEvent(new CustomEvent('nexmap:update-available'));
             }
           });
@@ -66,5 +69,14 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       .catch(() => {
         /* offline support unavailable — app still works online */
       });
+    // Someone who only ever opens /app/ would keep the old worker at `/`, which nothing else
+    // would ask to update: ask, so it is replaced by the one that retires it (deploy/root-sw.js).
+    if (base !== '/')
+      navigator.serviceWorker
+        .getRegistration('/')
+        .then((old) => old?.update())
+        .catch(() => {
+          /* offline, or the site has none */
+        });
   });
 }

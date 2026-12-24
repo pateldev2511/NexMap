@@ -24,7 +24,8 @@ prototype-pollution gap in document loading.
 **Please do not open a public issue for security problems.**
 
 Use GitHub's private vulnerability reporting:
-**Security → Report a vulnerability** on the repository.
+[Security → Report a vulnerability](https://github.com/NetBlueprints/nexmap-web/security/advisories/new) on this
+repository. The desktop app has [its own](https://github.com/NetBlueprints/nexmap/security).
 
 Include: affected version/commit, a description, reproduction steps, and (if
 possible) a minimal `.nexmap` or input that triggers it. We aim to acknowledge

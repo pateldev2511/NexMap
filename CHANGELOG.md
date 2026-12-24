@@ -6,6 +6,31 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+NexMap for the web has a new address, **[nexmap.xyz/app](https://nexmap.xyz/app/)**, and a new
+home, [NetBlueprints/nexmap-web](https://github.com/NetBlueprints/nexmap-web). The website at
+[nexmap.xyz](https://nexmap.xyz/) presents it together with the new
+[desktop app](https://github.com/NetBlueprints/nexmap).
+
+### Moved
+
+- Your projects, version history and settings are still there: they stay in your browser and need
+  no steps from you. Offline use carries over, and an installed NexMap opens the new address.
+- The service worker looks after `/app/` only. The one that ran at `/` retires itself, so nobody is
+  left with an old copy of the app.
+- The build can be served from any folder (`NEXMAP_BASE`), and each version is published as a
+  release with a checksum.
+
+### Web and desktop projects are separate
+
+- Files say which app made them (`madeWith`). A file from the desktop app is not opened, imported,
+  compared or recovered here; NexMap says why and links to the desktop app. Files from earlier
+  versions open as before, and the format's version is unchanged.
+- Opening a damaged password-protected file from the launch screen says so. It used to do nothing.
+
+### Since 0.6.2
+
 Two big pushes land together: the **NexMap Deck** — a reimagined, command-first
 entry experience with a dark-first design-system restyle — and the **living
 canvas**, where the diagram itself now reads as a live, breathing network from

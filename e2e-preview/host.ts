@@ -1,4 +1,5 @@
-import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { test } from '@playwright/test';
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -6,10 +7,11 @@ import { extname, join } from 'node:path';
 
 /**
  * A stand-in for the production host (Cloudflare Workers static assets) serving a
- * private copy of the real `dist/` build, so a test can deploy a new build, break a
+ * private copy of a real build, so a test can deploy a new build, break a
  * file or take the host down without touching the shared build. It answers an unknown
  * path with index.html and status 200, as production did until late 2026 and many hosts
  * still do: exactly the response the service worker must never cache as a script.
+ * Every spec runs twice, for the app at `/` and at `/app/` (playwright.preview.config.ts).
  */
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -24,7 +26,12 @@ const TYPES: Record<string, string> = {
 };
 
 export interface Host {
+  /** Where the app is, ending in a slash. */
   url: string;
+  /** The folder being served, as the site's root. */
+  root: string;
+  /** The folder the app is in: `/` or `/app/`. */
+  base: string;
   /** Answer this path with a 500 until cleared. */
   fail(path: string | null): void;
   /**
@@ -40,13 +47,19 @@ export interface Host {
   dispose(): Promise<void>;
 }
 
-/** The script the page itself loads. Other chunks may be called index-… too. */
-const mainBundle = (root: string) =>
-  /src="\/assets\/(index-[^"]+\.js)"/.exec(readFileSync(join(root, 'index.html'), 'utf8'))![1]!;
+/** The script the page itself loads (none once a spec serves something else). Other chunks may be called index-… too. */
+function mainBundle(app: string): string | undefined {
+  const page = join(app, 'index.html');
+  if (!existsSync(page)) return undefined;
+  return /src="\/(?:app\/)?assets\/(index-[^"]+\.js)"/.exec(readFileSync(page, 'utf8'))?.[1];
+}
 
-export async function startHost(): Promise<Host> {
+/** `spa: false` answers an unknown path with a 404, as nexmap.xyz does now. */
+export async function startHost({ spa = true } = {}): Promise<Host> {
+  const base = (test.info().project.metadata as { base?: string }).base ?? '/';
   const root = mkdtempSync(join(tmpdir(), 'nexmap-host-'));
-  cpSync('dist', root, { recursive: true });
+  const app = join(root, base);
+  cpSync(base === '/' ? 'dist' : 'dist-app', app, { recursive: true });
   let failing: string | null = null;
   let early = 0;
   let asked = 0;
@@ -62,7 +75,7 @@ export async function startHost(): Promise<Host> {
           res.writeHead(500).end('boom');
           return;
         }
-        if (path === `/assets/${mainBundle(root)}`) {
+        if (path === `${base}assets/${mainBundle(app)}`) {
           asked++;
           if (early > 0) {
             early--;
@@ -71,12 +84,16 @@ export async function startHost(): Promise<Host> {
             return;
           }
         }
-        let file = join(root, path === '/' ? 'index.html' : path);
+        let file = join(root, path.endsWith('/') ? `${path}index.html` : path);
         let body: Buffer;
         try {
           body = readFileSync(file);
         } catch {
-          file = join(root, 'index.html');
+          if (!spa) {
+            res.writeHead(404, { 'content-type': 'text/html' }).end('<!doctype html><title>Not found</title>');
+            return;
+          }
+          file = join(app, 'index.html');
           body = readFileSync(file);
         }
         res.writeHead(200, {
@@ -105,7 +122,9 @@ export async function startHost(): Promise<Host> {
 
   await listen();
   return {
-    url: `http://localhost:${port}`,
+    url: `http://localhost:${port}${base}`,
+    root,
+    base,
     fail: (p) => (failing = p),
     notYet(times) {
       early = times;
@@ -113,15 +132,15 @@ export async function startHost(): Promise<Host> {
       return () => asked;
     },
     deploy() {
-      const assets = join(root, 'assets');
-      const oldBundle = mainBundle(root);
+      const assets = join(app, 'assets');
+      const oldBundle = mainBundle(app)!;
       const newBundle = oldBundle.replace(/^index-/, 'index-next');
       renameSync(join(assets, oldBundle), join(assets, newBundle));
       for (const f of ['index.html', 'sw.js']) {
-        const p = join(root, f);
+        const p = join(app, f);
         writeFileSync(p, readFileSync(p, 'utf8').replaceAll(oldBundle, newBundle));
       }
-      return { oldBundle: `/assets/${oldBundle}`, newBundle: `/assets/${newBundle}` };
+      return { oldBundle: `${base}assets/${oldBundle}`, newBundle: `${base}assets/${newBundle}` };
     },
     stop,
     start: listen,

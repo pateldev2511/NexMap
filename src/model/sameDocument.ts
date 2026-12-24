@@ -1,6 +1,6 @@
 /**
  * Do two documents hold the same design? Key order and the stamps an autosave refreshes
- * (`updatedAt`, `appVersion`) say nothing about that, so a plain JSON comparison would
+ * (`updatedAt`, `appVersion`, `madeWith`) say nothing about that, so a plain JSON comparison would
  * call a file and its own untouched draft different.
  */
 import type { NexMapDocument } from './types';
@@ -19,6 +19,6 @@ function canonical(v: unknown): unknown {
 
 export function sameDocument(a: NexMapDocument, b: NexMapDocument): boolean {
   const bare = (d: NexMapDocument) =>
-    JSON.stringify(canonical({ ...d, appVersion: undefined, project: { ...d.project, updatedAt: undefined } }));
+    JSON.stringify(canonical({ ...d, appVersion: undefined, madeWith: undefined, project: { ...d.project, updatedAt: undefined } }));
   return bare(a) === bare(b);
 }

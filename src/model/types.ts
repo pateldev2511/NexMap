@@ -593,6 +593,8 @@ export interface CustomRuleSpec {
 export interface NexMapDocument {
   schemaVersion: number;
   appVersion: string;
+  /** The app that wrote it (see model/origin.ts). Absent in files from before the mark. */
+  madeWith?: string;
   project: ProjectMeta;
   layers: Layer[];
   devices: Device[];

@@ -20,8 +20,11 @@ const offline: Net = () => Promise.reject(new TypeError('Failed to fetch'));
 // vite.config.ts), and fails if it is missing.
 const PRECACHE_MARKER = 'const PRECACHE = [];';
 
-/** Loads the worker. `precache` stands in for the list the build writes into it. */
-function worker(net: Net, precache: string[] = []) {
+/**
+ * Loads the worker. `precache` stands in for the list the build writes into it; `at` is where
+ * it is served, which is what decides the folder it looks after.
+ */
+function worker(net: Net, precache: string[] = [], at = '/sw.js') {
   const listeners: Partial<Record<string, (e: unknown) => void>> = {};
   const store = new Map<string, Map<string, Response>>();
   const keyOf = (r: string | { url: string }) =>
@@ -48,7 +51,7 @@ function worker(net: Net, precache: string[] = []) {
       claim: async () => undefined,
       matchAll: async () => [{ postMessage: (m: unknown) => messages.push(m) }],
     },
-    location: { origin: ORIGIN },
+    location: { origin: ORIGIN, href: ORIGIN + at },
   };
   const calls: string[] = [];
   const fetch = async (req: string | { url: string }) => {
@@ -233,9 +236,11 @@ describe('service worker — other files and housekeeping', () => {
   it('drops caches written by older workers when it activates', async () => {
     const sw = worker(() => js('x'));
     sw.store.set('nexmap-v1', new Map([[`${ORIGIN}/assets/a.css`, html('poisoned')]]));
+    sw.store.set('nexmap-v2', new Map());
+    sw.store.set('someone-elses', new Map());
     await sw.request('/assets/b.js');
     await sw.activate();
-    expect([...sw.store.keys()]).toEqual(['nexmap-v2']);
+    expect([...sw.store.keys()]).toEqual(['someone-elses', 'nexmap-app-v1']);
   });
 
   it('leaves non-GET and cross-origin requests to the browser', async () => {
@@ -243,5 +248,35 @@ describe('service worker — other files and housekeeping', () => {
     expect(await sw.request('/', 'navigate', 'POST')).toBeNull();
     expect(await sw.request('/beacon.js', 'no-cors', 'GET', 'https://elsewhere.test')).toBeNull();
     expect(sw.calls).toEqual([]);
+  });
+});
+
+describe('service worker — served from /app/, with a website at /', () => {
+  const at = '/app/sw.js';
+
+  it('stores and answers for its own folder only', async () => {
+    const sw = worker(host({ '/app/assets/index-a1.js': 'app' }), ['/app/assets/index-a1.js'], at);
+    expect(await sw.install()).toBe(true);
+    expect(sw.cached('/app/')).toBeDefined();
+    expect(sw.cached('/')).toBeUndefined();
+
+    sw.setNet(offline);
+    expect(await (await sw.request('/app/', 'navigate'))!.text()).toContain('NexMap');
+    expect(await (await sw.request('/app/assets/index-a1.js'))!.text()).toBe('app');
+    // The website's own pages and files go straight to the network.
+    for (const [path, mode] of [['/', 'navigate'], ['/download', 'navigate'], ['/assets/site.css', 'cors']])
+      expect(await sw.request(path!, mode)).toBeNull();
+  });
+
+  it('drops its own outdated files but not the caches of the worker at /', async () => {
+    const sw = worker(host({ '/app/assets/new.js': 'new' }), ['/app/assets/new.js'], at);
+    sw.store.set('nexmap-v2', new Map()); // may still be serving someone at `/`
+    sw.store.set('nexmap-app-v0', new Map());
+    await sw.install();
+    await (await sw.request('/app/assets/gone.js'))!.text();
+    await sw.activate();
+    expect(sw.cached('/app/assets/gone.js')).toBeUndefined();
+    expect(sw.cached('/app/assets/new.js')).toBeDefined();
+    expect([...sw.store.keys()].sort()).toEqual(['nexmap-app-v1', 'nexmap-v2']);
   });
 });

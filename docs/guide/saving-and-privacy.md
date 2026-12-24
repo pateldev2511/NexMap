@@ -120,6 +120,14 @@ in both designers and with every export.
 When a new version comes out, you'll see **"A new version of NexMap is
 available"** with a **Reload** button.
 
+NexMap used to be at nexmap.xyz itself and is now at
+[nexmap.xyz/app](https://nexmap.xyz/app/). Your projects and settings are still
+there: they belong to your browser and the site, and both are the same. If you
+installed NexMap as an app and it doesn't start without a connection any more,
+open it once while you are online. If that doesn't help, **save your projects to
+files first**, then remove it and install it again from the new address: on some
+systems, removing an app also deletes what it stored.
+
 ## Two tabs at once
 
 If the same project is open in two tabs, only the first can edit it. The

@@ -15,14 +15,15 @@
 </p>
 
 <p align="center">
-  <a href="https://nexmap.xyz/"><b>▶ Open NexMap</b></a> ·
+  <a href="https://nexmap.xyz/app/"><b>▶ Open NexMap</b></a> ·
+  <a href="https://nexmap.xyz/">Website</a> ·
   <a href="docs/guide/getting-started.md">Getting started</a> ·
   <a href="docs/README.md">User guide</a> ·
   <a href="docs/guide/faq.md">FAQ</a>
 </p>
 
 <p align="center">
-  <a href="https://nexmap.xyz/"><img alt="Live at nexmap.xyz" src="https://img.shields.io/badge/live-nexmap.xyz-2f6bff?style=flat-square"></a>
+  <a href="https://nexmap.xyz/app/"><img alt="Live at nexmap.xyz/app" src="https://img.shields.io/badge/live-nexmap.xyz%2Fapp-2f6bff?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-0bb4d4?style=flat-square"></a>
   <img alt="Works offline" src="https://img.shields.io/badge/works-offline-7a5cff?style=flat-square">
   <img alt="No account needed" src="https://img.shields.io/badge/account-not%20needed-555555?style=flat-square">
@@ -52,6 +53,11 @@ It can also plan the **physical** side: which shelf of a server rack each box
 goes in, which port each cable plugs into, and whether the power supply can
 take the load.
 
+> [!NOTE]
+> This is the **web app**. There is also a **desktop app**:
+> [NetBlueprints/nexmap](https://github.com/NetBlueprints/nexmap). They are separate
+> programs, and project files of one don't open in the other.
+
 ## Who is it for?
 
 - **Anyone setting up a home or small-office network** who wants to see it
@@ -64,7 +70,7 @@ take the load.
 
 ## Try it in three steps
 
-1. **Open [nexmap.xyz](https://nexmap.xyz/)** in any modern browser and choose
+1. **Open [nexmap.xyz/app](https://nexmap.xyz/app/)** in any modern browser and choose
    **Network Designer**.
 2. **Pick a starting point**: a blank page, or one of 18 ready-made examples such as
    *Home Wi-Fi*, *Small office* or *Three-tier campus*.
@@ -207,8 +213,11 @@ send a change. The file format is documented in
 
 NexMap is under active development and hasn't reached version 1.0 yet. It's
 already usable for real work, but expect some rough edges, and the file format
-may still change (older files are always upgraded when opened). Found a
-problem or have an idea? [Open an issue](https://github.com/pateldev2511/NexMap/issues).
+may still change (older files are always upgraded when opened).
+
+I can't test every browser and system myself, so reports are welcome, also ones
+that only say what works. Found a problem or have an idea?
+[Open an issue](https://github.com/NetBlueprints/nexmap-web/issues), and please name your browser and system.
 See [SECURITY.md](SECURITY.md) to report a security problem privately.
 
 ## License

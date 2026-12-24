@@ -10,7 +10,7 @@ You can use it for personal or commercial work.
 <details>
 <summary><b>Do I need an account?</b></summary>
 
-No. There's no sign-up and no login. Open [nexmap.xyz](https://nexmap.xyz/)
+No. There's no sign-up and no login. Open [nexmap.xyz/app](https://nexmap.xyz/app/)
 and start.
 </details>
 
@@ -87,8 +87,18 @@ is view-only so the two can't overwrite each other.
 </details>
 
 <details>
+<summary><b>Is there a desktop app? Can I use its files here?</b></summary>
+
+Yes, there is one: get it at [nexmap.xyz](https://nexmap.xyz/). It is a separate program, and
+its projects are separate too: a project file made in the desktop app doesn't
+open in the web app, or the other way round. NexMap tells you when you try, and
+nothing happens to the file or to the project you have open.
+</details>
+
+<details>
 <summary><b>I found a bug or have an idea.</b></summary>
 
-Please [open an issue on GitHub](https://github.com/pateldev2511/NexMap/issues).
+Please [open an issue on GitHub](https://github.com/NetBlueprints/nexmap-web/issues).
+I can't test every browser and system myself, so please say which ones you use.
 For a security problem, follow [SECURITY.md](../../SECURITY.md) to report it privately.
 </details>

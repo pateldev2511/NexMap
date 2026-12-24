@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Try NexMap
-    url: https://nexmap.xyz/
-    about: The live app — runs entirely in your browser, no login.
+    url: https://nexmap.xyz/app/
+    about: The live web app — runs entirely in your browser, no login.
+  - name: The desktop app
+    url: https://github.com/NetBlueprints/nexmap/issues
+    about: The desktop app is a separate program with its own repository. Report its problems there.
   - name: Security vulnerability
-    url: https://github.com/pateldev2511/NexMap/security/advisories/new
+    url: https://github.com/NetBlueprints/nexmap-web/security/advisories/new
     about: Report security issues privately, not as a public issue.

@@ -22,12 +22,14 @@ busy, Vite picks the next free one.
 | --- | --- |
 | `npm run dev` | Development server with hot reload |
 | `npm run build` | Type-check and build to `dist/` |
+| `npm run build:app` | The same, for a site that serves the app at `/app/` |
+| `npm run package:app` | `build:app`, then pack it into `release/` as a release does |
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Unit tests (Vitest) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript project check |
 | `npm run e2e` | Browser tests (Playwright) against the dev server |
-| `npm run e2e:preview` | Browser tests against the **production build**: offline support and the service worker |
+| `npm run e2e:preview` | Browser tests against the **production build**, at `/` and at `/app/`: offline support, the service worker and the move from `/` to `/app/` |
 | `npm run e2e:install` | Install the Playwright browser once |
 | `npm run gen:readme-media` | Regenerate `docs/assets/nexmap-*.svg` and the flat ↔ 3D GIF from the export pipeline |
 | `npm run docs:screenshots` | Regenerate the guide's screenshots from the running dev server |
@@ -84,7 +86,8 @@ flowchart LR
   browser runs out of space, old automatic versions go before autosave fails.
 - **Offline:** `public/sw.js` precaches every file of the build (the list is
   injected at build time by `swPrecachePlugin` in `vite.config.ts`). Pages load
-  network-first, hashed assets cache-first.
+  network-first, hashed assets cache-first. The worker looks after the folder it is
+  served from and nothing else.
 - **Both designers and every dialog are lazy chunks**, prefetched once the
   launch screen paints; `scripts/measure-load.mjs` measures load time on a
   throttled phone profile.
@@ -114,14 +117,51 @@ e2e/            Playwright tests (dev server)
 e2e-preview/    Playwright tests (production build)
 scripts/        documentation media, screenshots, brand export, load measurement
 docs/           user guide, file format, brand, catalog sources
+deploy/         what a site with the app at /app/ needs at its root
 public/         icons, manifest, service worker, link preview
 ```
 
 ## Deploying
 
-NexMap builds to static files, so it hosts anywhere that serves them. The live
-site at [nexmap.xyz](https://nexmap.xyz/) is a Cloudflare Workers static-assets
-app; pushing to `main` deploys it through Cloudflare's Git integration.
+NexMap builds to static files, so it hosts anywhere that serves them. Where it is served
+from is one setting, read by `vite.config.ts`:
+
+```bash
+npm run build                     # for the root of a site: /
+npm run build:app                 # for https://example.org/app/
+NEXMAP_BASE=/tools/nexmap/ npm run build   # for any other folder
+```
+
+It reaches the page, the assets, the icons, the manifest, `theme-boot.js` and the service
+worker. Names in IndexedDB and localStorage don't depend on it.
+
+### nexmap.xyz
+
+[nexmap.xyz](https://nexmap.xyz/) is a website with its own repository. It serves this app at
+[nexmap.xyz/app/](https://nexmap.xyz/app/) from a release:
+
+1. Set the version in `package.json` (`npm version --no-git-tag-version`) and give it a
+   section in `CHANGELOG.md`.
+2. Push a tag with that version, such as `v0.7.0`. `.github/workflows/release.yml` checks it,
+   builds for `/app/` and publishes a release with `nexmap-web-app.tar.gz` and `SHA256SUMS`.
+3. The website takes that version by its checksum.
+
+In the archive, `app/` is the build, and `deploy/` holds what belongs to the root of the site:
+
+| File | Served as | For |
+| --- | --- | --- |
+| `deploy/root-sw.js` | `/sw.js` | Retires the service worker of the time when the app was at `/`. Must stay there for good |
+| `deploy/root-boot.js` | `/root-boot.js`, loaded first in the home page | Sends installed apps that start at `/` on to `/app/`, and keeps offline use for people who had it |
+| `deploy/app-headers` | rules in the site's `_headers` | Caching and security headers for `/app/` |
+
+Both scripts explain themselves at the top. The site must also link to `/app/` with its last
+slash, and send `/app` there.
+
+Why it is done with care: people's projects are in this origin's IndexedDB, and their
+browsers still have the old worker, which answers for the whole site.
+`e2e-preview/move.spec.ts` follows such a person across the move, online and offline.
+
+### A copy of your own
 
 ```bash
 npm run deploy:check     # build + validate, no upload
@@ -129,12 +169,11 @@ npm run deploy:workers   # build + deploy to Cloudflare Workers
 npm run deploy:pages     # build + deploy to Cloudflare Pages
 ```
 
-Config is in `wrangler.toml` (assets only, no server code or storage). The SPA
-fallback is `not_found_handling = "single-page-application"`. Caching and
-security headers come from `public/_headers`.
+Config is in `wrangler.toml` (assets only, no server code or storage). A missing file must
+answer 404, not the page. Caching and security headers come from `public/_headers`.
 
 ## File format
 
 `.nexmap` files are plain JSON. [FORMAT.md](FORMAT.md) documents the current
-schema (v7), its history and the compatibility rules: older files migrate
+schema (v8), its history and the compatibility rules: older files migrate
 forward, newer ones are refused rather than damaged.

@@ -1,4 +1,7 @@
-# Cloudflare Workers deployment (Static Assets).
+# Cloudflare Workers deployment (Static Assets), for a copy of the app on a site of its own.
+#
+# nexmap.xyz is NOT deployed from here: the website's repository serves the app at /app/ from
+# this repository's releases (docs/DEVELOPING.md, "Deploying").
 #
 # NexMap is a local-first SPA with NO backend — it never stores or syncs project
 # data server-side. So this is an assets-only Worker: Cloudflare just serves the
@@ -9,12 +12,11 @@
 #
 # Cloudflare Pages users don't need this file; see `npm run deploy:pages`.
 
-name = "nexmap"
+name = "nexmap-web"
 compatibility_date = "2024-11-01"
 
 [assets]
 directory = "./dist"
-# Serve index.html for unknown routes so the single-page app boots everywhere.
 # The app is one page with no client-side routes. Answering a missing asset with that page
 # told browsers to keep HTML as a script for a year, if they asked mid-deploy.
 not_found_handling = "none"

@@ -4,7 +4,7 @@ status: SHIPPED
 # CEO Plan: Spatial Model, Cable Tracing & Unified Rack Canvas
 Authored 2026-08-08 (user brief + Patchbox video teardown)
 Branch: main | Mode: SELECTIVE EXPANSION
-Repo: pateldev2511/NexMap
+Repo: NetBlueprints/nexmap-web
 Pinned to: commit `ca97d97` (clean tree apart from a benign `package-lock.json`
 version-field correction). **Every line ref below was verified against this
 commit on 2026-08-08** — but per the standing caveat in

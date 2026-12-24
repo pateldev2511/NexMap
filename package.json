@@ -1,13 +1,21 @@
 {
-  "name": "nexmap",
-  "version": "0.6.2",
+  "name": "nexmap-web",
+  "version": "0.7.0",
   "private": true,
   "description": "Local-first browser app for designing and validating network infrastructure diagrams",
-  "homepage": "https://nexmap.xyz/",
+  "homepage": "https://nexmap.xyz/app/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NetBlueprints/nexmap-web.git"
+  },
+  "bugs": "https://github.com/NetBlueprints/nexmap-web/issues",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:app": "tsc -b && vite build --base=/app/",
+    "package:app": "npm run build:app && scripts/package-app.sh",
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
@@ -19,7 +27,7 @@
     "typecheck": "tsc -b --noEmit",
     "gen:readme-media": "vite-node scripts/gen-readme-media.ts",
     "docs:screenshots": "node scripts/docs-screenshots.mjs",
-    "deploy:pages": "npm run build && wrangler pages deploy dist --project-name=nexmap",
+    "deploy:pages": "npm run build && wrangler pages deploy dist --project-name=nexmap-web",
     "deploy:workers": "npm run build && wrangler deploy",
     "deploy:check": "npm run build && wrangler deploy --dry-run"
   },

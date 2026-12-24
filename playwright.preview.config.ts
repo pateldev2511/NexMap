@@ -4,7 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
  * Production-build browser checks (`npm run e2e:preview`): behaviour that only
  * exists in a real build, such as the offline service worker, which the dev-server
  * suite in e2e/ can't exercise. Specs serve their own copy of `dist/` (see
- * e2e-preview/host.ts), so the build is made once up front.
+ * e2e-preview/host.ts), so the builds are made once up front. The app is hosted at `/` by
+ * default and at `/app/` on nexmap.xyz; everything must hold in both.
  */
 export default defineConfig({
   testDir: './e2e-preview',
@@ -17,5 +18,8 @@ export default defineConfig({
     : 'list',
   outputDir: 'test-results-preview',
   use: { trace: 'retain-on-failure' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'root', metadata: { base: '/' }, testIgnore: '**/move.spec.ts', use: { ...devices['Desktop Chrome'] } },
+    { name: 'app', metadata: { base: '/app/' }, use: { ...devices['Desktop Chrome'] } },
+  ],
 });

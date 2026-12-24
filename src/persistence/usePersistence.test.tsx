@@ -558,3 +558,17 @@ describe('a load that had to repair the file says so (never silently)', () => {
     expect(result.current.notice).toMatch(/latest autosave/);
   });
 });
+
+describe('files from the desktop app', () => {
+  it('are refused without asking about, or touching, the open project', async () => {
+    const { result } = renderHook(() => usePersistence());
+    const before = s().docIdentity;
+    const confirm = vi.fn(async () => true);
+    const text = JSON.stringify({ ...createEmptyDocument(NOW), madeWith: 'nexmap-desktop' });
+    await act(async () => expect(await result.current.openText(text, confirm)).toBe(false));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(s().docIdentity).toBe(before);
+    expect(s().flash).toMatch(/desktop app/);
+    expect(result.current.error).toBeNull();
+  });
+});

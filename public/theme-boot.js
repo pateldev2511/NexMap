@@ -19,6 +19,9 @@
 // fail again. Fetch the file past the cache, then start over: a few times at most, and never
 // once the app is running, where a reload could cost someone their work.
 (function () {
+  // This file sits beside assets/, wherever the app is hosted.
+  var here = document.currentScript;
+  var assets = new URL('assets/', here ? here.src : location.origin).href;
   var busy = false;
   addEventListener(
     'error',
@@ -26,7 +29,7 @@
       var el = e.target;
       var url = el && (el.tagName === 'SCRIPT' ? el.src : el.tagName === 'LINK' ? el.href : '');
       var root = document.getElementById('root');
-      if (busy || !url || url.indexOf(location.origin + '/assets/') !== 0) return;
+      if (busy || !url || url.indexOf(assets) !== 0) return;
       if (root && root.childElementCount > 0) return;
       var tries;
       try {
