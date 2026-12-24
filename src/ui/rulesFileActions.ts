@@ -3,6 +3,7 @@
  * tab and ⌘K. Saving is a plain download; loading opens the system file picker —
  * nothing leaves the machine either way.
  */
+import { unlock } from '@/persistence/passwordPrompt';
 import { useProjectStore } from '@/store/projectStore';
 import { downloadBlob } from '@/io/export/raster';
 import { RULES_EXTENSION, rulesFileName, writeRulesFile } from '@/io/rulesFile';
@@ -31,7 +32,13 @@ export function loadRulesFile(): void {
   input.accept = `${RULES_EXTENSION},.nexmap,.json,application/json`;
   input.onchange = async () => {
     const file = input.files?.[0];
-    if (file) useProjectStore.getState().importRules(await file.text(), file.name);
+    if (!file) return;
+    try {
+      const opened = await unlock(await file.text(), file.name);
+      if (opened) useProjectStore.getState().importRules(opened.text, file.name);
+    } catch (e) {
+      useProjectStore.getState().setFlash((e as Error).message);
+    }
   };
   input.click();
 }

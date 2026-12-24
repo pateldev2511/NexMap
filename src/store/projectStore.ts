@@ -823,6 +823,8 @@ export interface ProjectStore {
    * Returns whether it cleared.
    */
   markSaved(saved?: { identity: number; revision: number }): boolean;
+  /** Something outside the document (its password) changed what the next save writes. */
+  markUnsaved(): void;
   setReadOnly(on: boolean): void;
   deleteSelection(): void;
   select(ids: string[], additive?: boolean): void;
@@ -3857,6 +3859,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       }
       set({ dirty: false });
       return true;
+    },
+
+    markUnsaved() {
+      set({ dirty: true });
     },
 
     setReadOnly(on) {

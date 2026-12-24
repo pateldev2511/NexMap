@@ -3,7 +3,9 @@ import { useProjectStore } from '@/store/projectStore';
 import { createInterface, defaultDeviceName } from '@/model/schema';
 import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
 import { rasterize, downloadBlob } from '@/io/export/raster';
-import { buildPdfBlob } from '@/io/export/pdf';
+import { buildPagedPdf } from '@/io/export/pdf';
+import { localDate } from '@/io/export/diagram';
+import { handoffPages } from './handoffPages';
 import { RackCanvas, type RejectInfo, type RackGestureApi } from './RackCanvas';
 import { RackRow } from './RackRow';
 import { keyboardRouter } from '@/input/router';
@@ -29,7 +31,7 @@ const REJECT_FLASH_MS = 2400;
 const WHEEL_HINT_MS = 8000;
 import { ConnectPortsDialog, CABLE_COLORS, type CableSeedEnd } from './ConnectPortsDialog';
 import { cableScheduleCsv, type ExportMode } from './buildRackSvg';
-import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope, type ExportScopeKind } from './rackExport';
+import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope, type ExportScopeKind, type HandoffSvgOptions } from './rackExport';
 import { analyzeCabling } from './rackHealth';
 import { rackBudget, fleetBudget } from './rackBudget';
 import { cordsIntoPdu, isPdu, isRackUps, nextPduFeed, powerFeedAnalysis } from './rackPower';
@@ -1110,19 +1112,21 @@ export function RackDesigner() {
   }
 
   /** The export SVG for the drawer's scope, honoring the focus view's face and the export mode. */
-  function exportSvg(background: string, mode: ExportMode): string {
+  function svgOptions(background: string, mode: ExportMode): HandoffSvgOptions {
     // Every rack-scoped callout across the project; each renderer keeps only its own.
     const allCallouts = s()
       .objectsAll()
       .filter((o): o is TextObject => o.kind === 'text' && !!o.rackScope);
-    return buildHandoffSvg(handoff!, devices, cables, {
+    return {
       mode,
       background,
       ...(view === 'focus' && handoff!.kind === 'rack' ? { singleFace: { side } } : {}),
       showRear,
       callouts: allCallouts,
-    });
+    };
   }
+  const exportSvg = (background: string, mode: ExportMode) =>
+    buildHandoffSvg(handoff!, devices, cables, svgOptions(background, mode));
 
   const csvBlob = (csv: string) => new Blob([csv], { type: 'text/csv' });
   const artifactName = (mode: ExportMode) => (mode === 'diagram' ? 'elevation' : 'install packet');
@@ -1134,8 +1138,15 @@ export function RackDesigner() {
   }
   function exportPdf(mode: ExportMode = exportMode) {
     if (!handoff) return;
+    const pageSize = /^en-(US|CA)$/i.test(navigator.language) ? 'letter' : 'a4';
     void runExport(`the ${handoff.label} ${artifactName(mode)} PDF`, handoffFileName(handoff, mode === 'diagram' ? 'elevation' : 'install-packet', 'pdf'), () =>
-      buildPdfBlob(exportSvg('#ffffff', mode), { pageSize: 'a4', orientation: 'portrait', scale: 2 }),
+      buildPagedPdf(
+        handoffPages(handoff, devices, cables, { ...svgOptions('#ffffff', mode), pageSize }),
+        { pageSize, orientation: 'portrait', scale: 2 },
+        [],
+        s().projectName,
+        localDate(),
+      ).then((r) => r.blob),
     );
   }
   function exportCsv() {

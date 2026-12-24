@@ -15,11 +15,15 @@ import {
   type FsFileHandle,
   type OpenedFile,
 } from './fsaccess';
+import { keepStorageQuietly } from './keepStorage';
 import { acquireWriter } from './locks';
+import { activeLock, askNewLock } from './passwordPrompt';
+import type { Lock } from './vault';
 import { freeAutomaticSnapshots } from './snapshots';
 import {
   absorbStashedDraft,
   deleteDraft,
+  hasMeaningfulWork,
   readDraft,
   readLatestDraft,
   makeDraft,
@@ -42,6 +46,8 @@ export type ConfirmReplace = () => Promise<boolean>;
 export type PickedFile = Pick<OpenedFile, 'text'> & {
   handle: FsFileHandle | null;
   fileName: string | null;
+  /** Set when the file had a password: it keeps it. */
+  lock?: Lock;
 };
 
 export interface Persistence {
@@ -58,6 +64,10 @@ export interface Persistence {
   /** Save to this document's file (or pick one). Resolves whether the document is now saved. */
   save(): Promise<boolean>;
   saveAs(): Promise<boolean>;
+  /** The open project's file has a password. */
+  isProtected: boolean;
+  /** Set (or, with null, remove) the password. Takes effect at the next save. */
+  setLock(lock: Lock | null): void;
   /** Native picker. null when cancelled or failed (the error is surfaced). */
   pickFile(): Promise<PickedFile | null>;
   /**
@@ -66,7 +76,7 @@ export interface Persistence {
    */
   openFile(file: PickedFile, confirm?: ConfirmReplace): Promise<boolean>;
   /** openFile for text with no file handle (file-input fallback, first-run open). */
-  openText(text: string, confirm?: ConfirmReplace): Promise<boolean>;
+  openText(text: string, confirm?: ConfirmReplace, lock?: Lock): Promise<boolean>;
   /**
    * Whether opening this file would overwrite a draft still waiting to be recovered:
    * drafts are kept per project id, so another copy of the same project replaces it at
@@ -167,6 +177,24 @@ export function usePersistence(): Persistence {
   }
 
   const fileRef = useRef<FileBinding | null>(null);
+  /**
+   * The open document's password, bound to one identity like its file. 'ask': it had one, but
+   * came back from an unprotected draft, so it must be chosen again before anything is saved.
+   */
+  const lockRef = useRef<{ identity: number; lock: Lock | 'ask' } | null>(null);
+  const [isProtected, setIsProtected] = useState(false);
+  const bindLock = useCallback(
+    (lock: Lock | 'ask' | null) => {
+      lockRef.current = lock ? { identity: store().docIdentity, lock } : null;
+      activeLock.current = lock;
+      setIsProtected(!!lock);
+    },
+    [store],
+  );
+  const boundLock = useCallback(
+    () => (lockRef.current?.identity === store().docIdentity ? lockRef.current.lock : null),
+    [store],
+  );
   const genRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The document identity whose edit is waiting in the debounce, if any. */
@@ -201,6 +229,7 @@ export function usePersistence(): Persistence {
     if (result.ok) {
       lastSavedRef.current = draft.updatedAt;
       setLastSavedAt(draft.updatedAt);
+      if (hasMeaningfulWork(draft.doc)) keepStorageQuietly();
       setStatus(store().readOnly ? 'readonly' : 'saved');
       setError(null);
     } else {
@@ -220,9 +249,9 @@ export function usePersistence(): Persistence {
     pendingRef.current = null;
     if (!pending || store().docIdentity !== pending.identity) return;
     genRef.current += 1;
-    const draft = makeDraft(store().getDocument(), genRef.current, new Date().toISOString());
+    const draft = makeDraft(store().getDocument(), genRef.current, new Date().toISOString(), !!boundLock());
     void writeDraft(draft);
-  }, [store, writeDraft]);
+  }, [boundLock, store, writeDraft]);
 
   const schedule = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -286,14 +315,16 @@ export function usePersistence(): Persistence {
     const result = migrateDocument(latest.doc);
     if (!result.ok) return;
     const binding = fileRef.current;
+    const lock = boundLock() ?? (latest.protected ? 'ask' : null);
     store().loadDoc(result.doc);
+    bindLock(lock);
     baselineRef.current = latest.updatedAt;
     if (binding?.identity === identity) bindFile(binding.handle, binding.fileName);
     setNotice('You can edit in this tab now. It has the latest autosave from the other tab.');
     noticeRepairs(result, 'Loaded', true);
     // noticeRepairs only calls a state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bindFile, schedule, store]);
+  }, [bindFile, bindLock, boundLock, schedule, store]);
 
   // Acquire the writer role; read-only if another tab holds it.
   useEffect(() => {
@@ -344,6 +375,11 @@ export function usePersistence(): Persistence {
         if (fileRef.current && fileRef.current.identity !== s.docIdentity) {
           fileRef.current = null;
           setFileName(null);
+        }
+        if (lockRef.current && lockRef.current.identity !== s.docIdentity) {
+          lockRef.current = null;
+          activeLock.current = null;
+          setIsProtected(false);
         }
         baselineRef.current = new Date().toISOString();
       }
@@ -407,7 +443,14 @@ export function usePersistence(): Persistence {
         const bound = fileRef.current?.identity === identity ? fileRef.current : null;
         const handle = !forcePicker && canWriteBack && bound?.handle ? bound.handle : null;
         try {
-          const result = await saveDocument(doc, handle);
+          let lock = boundLock();
+          if (lock === 'ask') {
+            // Never quietly write the plain project where a protected one belongs.
+            lock = await askNewLock('This project had a password, which the recovered copy doesn\u2019t. Choose one before saving.');
+            if (!lock) return false;
+            if (store().docIdentity === identity) bindLock(lock);
+          }
+          const result = await saveDocument(doc, handle, undefined, lock);
           if (store().docIdentity !== identity) {
             // The project changed while the picker or write was pending: the file
             // holds the project that was open when Save began. Don't bind it to,
@@ -433,7 +476,7 @@ export function usePersistence(): Persistence {
       saveChainRef.current = next.catch(() => undefined);
       return next;
     },
-    [store],
+    [bindLock, boundLock, store],
   );
 
   const save = useCallback(() => writeFile(false), [writeFile]);
@@ -468,6 +511,7 @@ export function usePersistence(): Persistence {
         return false;
       }
       bindFile(file.handle, file.handle ? file.fileName : null);
+      bindLock(file.lock ?? null);
       setRecoverable(null);
       setError(null);
       noticeIfMigrated(result.migratedFrom);
@@ -476,12 +520,12 @@ export function usePersistence(): Persistence {
     },
     // noticeIfMigrated only calls a state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bindFile, store],
+    [bindFile, bindLock, store],
   );
 
   const openText = useCallback(
-    (text: string, confirm?: ConfirmReplace) =>
-      openFile({ text, handle: null, fileName: null }, confirm),
+    (text: string, confirm?: ConfirmReplace, lock?: Lock) =>
+      openFile({ text, handle: null, fileName: null, lock }, confirm),
     [openFile],
   );
 
@@ -506,13 +550,14 @@ export function usePersistence(): Persistence {
       return false;
     }
     store().loadDoc(result.doc);
+    bindLock(recoverable.protected ? 'ask' : null);
     baselineRef.current = recoverable.updatedAt;
     setRecoverable(null);
     noticeRepairs(result, 'Recovered', false);
     return true;
     // noticeRepairs only calls a state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recoverable, store]);
+  }, [bindLock, recoverable, store]);
 
   const discardDraft = useCallback(() => {
     // The draft belongs to the tab that's writing it; a read-only tab can't delete it.
@@ -524,7 +569,18 @@ export function usePersistence(): Persistence {
     setRecoverable(null);
   }, [recoverable, store]);
 
+  const setLock = useCallback(
+    (lock: Lock | null) => {
+      bindLock(lock);
+      // The file on disk still is as it was: changing the password is a change to save.
+      store().markUnsaved();
+    },
+    [bindLock, store],
+  );
+
   return {
+    isProtected,
+    setLock,
     status: readOnly ? 'readonly' : status,
     lastSavedAt: lastSavedAt ? fmtTime(lastSavedAt) : null,
     fileName,

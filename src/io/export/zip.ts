@@ -106,7 +106,8 @@ async function blobToU8(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-export async function buildPackageZip(input: PackageInput, opts: PackageOptions): Promise<PackageResult> {
+/** `projectFile` replaces the plain project.nexmap: a protected project stays protected. */
+export async function buildPackageZip(input: PackageInput, opts: PackageOptions, projectFile?: string): Promise<PackageResult> {
   const svg = packageSvg(input, opts.render);
   const rules = documentRules(input.doc);
   const files: Record<string, Uint8Array> = { 'diagram.svg': strToU8(svg) };
@@ -132,6 +133,7 @@ export async function buildPackageZip(input: PackageInput, opts: PackageOptions)
       "Packaged without diagram.png and diagram.pdf — the browser couldn't render the diagram that large. diagram.svg is included.";
   }
   for (const [name, text] of Object.entries(packageTextFiles(input, svg))) files[name] = strToU8(text);
+  if (projectFile !== undefined) files['project.nexmap'] = strToU8(projectFile);
   const zipped = zipSync(files, { level: 6 });
   // Copy into a fresh ArrayBuffer so the Blob gets a clean ArrayBuffer (not SharedArrayBuffer).
   return { blob: new Blob([zipped.slice()], { type: 'application/zip' }), warning };
