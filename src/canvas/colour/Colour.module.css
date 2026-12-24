@@ -1,0 +1,246 @@
+/* "Colour by" views: plates behind devices, tinted links, the legend and its menu.
+   Everything on the canvas is plain fills and strokes — no filters, no motion. */
+
+.plate {
+  pointer-events: none;
+}
+.fill {
+  fill-opacity: 0.16;
+}
+/* Zoomed far out the outline is a hairline, so the tint has to carry it. */
+.fillFar {
+  fill-opacity: 0.45;
+}
+.fillPlain {
+  fill: var(--chrome-fg-muted);
+  fill-opacity: 0.07;
+  stroke: var(--chrome-fg-muted);
+  stroke-opacity: 0.35;
+}
+.edge {
+  fill: none;
+  stroke-width: 2.5;
+}
+:global([data-skin='blueprint']) .fill {
+  fill-opacity: 0.08;
+}
+
+.chip rect {
+  fill: var(--chrome-bg);
+  stroke: var(--chrome-border-strong);
+  stroke-width: 1.25;
+}
+.chip text {
+  fill: var(--chrome-fg);
+  font: 600 10px var(--font-ui);
+}
+
+/* A soft band under a link in its groups' colours; the link itself stays on top. */
+.band {
+  fill: none;
+  stroke-width: 8;
+  stroke-linejoin: round;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.legend {
+  position: absolute;
+  top: 64px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: 224px;
+  /* Clear of the minimap below. */
+  max-height: calc(100% - 64px - 150px);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 12px;
+  box-shadow: var(--float);
+  color: var(--chrome-fg);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.legend.closed {
+  width: auto;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+}
+.headBtn,
+.iconBtn {
+  border: none;
+  background: transparent;
+  color: var(--chrome-fg);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.headBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  white-space: nowrap;
+}
+.headBtn b {
+  font-weight: 650;
+}
+.headBtn span {
+  color: var(--chrome-fg-muted);
+}
+.iconBtn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.headBtn:hover,
+.iconBtn:hover,
+.row:hover,
+.item:hover {
+  background: var(--control-hover);
+}
+.headBtn:focus-visible,
+.iconBtn:focus-visible,
+.row:focus-visible,
+.all:focus-visible,
+.item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.isolating .row[aria-pressed='false'] .name,
+.isolating .row[aria-pressed='false'] .swatch {
+  opacity: 0.55;
+}
+.swatch {
+  flex: none;
+  width: 18px;
+  height: 14px;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail {
+  color: var(--chrome-fg-muted);
+}
+.count {
+  flex: none;
+  color: var(--chrome-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--chrome-border);
+  color: var(--chrome-fg-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.foot p,
+.empty {
+  margin: 0;
+}
+.empty {
+  padding: 2px 12px 10px;
+  color: var(--chrome-fg-muted);
+  line-height: 1.45;
+}
+.all {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: 176px;
+  padding: 4px;
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-3);
+  font-family: var(--font-ui);
+}
+.menuTitle {
+  padding: 5px 8px 4px;
+  color: var(--chrome-fg-muted);
+  font-size: 11px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--chrome-fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tick {
+  width: 14px;
+  color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .legend {
+    top: 60px;
+    right: 8px;
+    max-height: min(260px, calc(100% - 130px));
+  }
+}

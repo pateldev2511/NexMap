@@ -63,6 +63,13 @@
   color: var(--accent-fg);
 }
 
+/* An icon control that is on. */
+.icon.active,
+.icon.active:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
 /* An icon-only tool (no key chip) — same hit height, a tighter footprint. */
 .tool.compact {
   padding: 5px 7px;

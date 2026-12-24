@@ -15,6 +15,8 @@ export type NexIconName =
   | 'iso'
   | 'blueprint'
   | 'flow'
+  | 'colour-by'
+  | 'target'
   | 'fabric'
   | 'hub'
   | 'auto-layout'
@@ -243,6 +245,20 @@ const ICONS: Record<NexIconName, ReactNode> = {
       <path d="M5 4h11l3 3v13H5z" />
       <path d="M16 4v3h3" />
       <path d="M8 10h8M8 13h8M8 16h5" />
+    </>
+  ),
+  // Colour by: three overlapping groups.
+  'colour-by': (
+    <>
+      <circle cx="12" cy="8.5" r="4.75" />
+      <circle cx="8.25" cy="15" r="4.75" />
+      <circle cx="15.75" cy="15" r="4.75" />
+    </>
+  ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="6.5" />
+      <path d="M12 3v5M12 16v5M3 12h5M16 12h5" />
     </>
   ),
   // Stress-test / blast radius: an impact burst radiating from a node.

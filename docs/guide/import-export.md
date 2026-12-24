@@ -74,6 +74,8 @@ the preview shows exactly what you'll get.
 - **Background**: transparent or a colour.
 - **Labels**: include device names or not.
 - **Projection**: flat, 3D isometric, or a blueprint sheet with a title block.
+- **Colour by**: draw the diagram coloured by VLAN, subnet, site, location,
+  status or vendor, with a legend. Starts on whatever the canvas is showing.
 - **Style**: plain, or modern with cards and shadows.
 - **Highlight risks**: tint single points of failure and conflicts.
 - **Filename**: defaults to your project name.

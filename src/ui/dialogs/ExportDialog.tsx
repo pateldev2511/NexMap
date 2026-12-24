@@ -13,6 +13,8 @@ import { RasterSizeError } from '@/io/export/raster';
 import { documentRules } from '@/io/export/rulesReport';
 import { networkDocToMarkdown, type DocSection } from '@/io/export/networkDoc';
 import { loadSpriteData, type SpriteData } from '@/canvas/sprites';
+import { currentColourView, useColourStore } from '@/canvas/colour/colourStore';
+import { COLOUR_BY, type ColourBy } from '@/model/colourBy';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -72,6 +74,12 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [projection, setProjection] = useState<Projection>(() => store().projection);
   const blueprint = projection === 'blueprint';
   const [highlightHealth, setHighlightHealth] = useState(() => store().showHealth);
+  // Starts on what the canvas shows.
+  const [colourBy, setColourBy] = useState<ColourBy | null>(() => useColourStore.getState().by);
+  const colour = useMemo(() => {
+    void rev;
+    return colourBy && currentColourView(colourBy);
+  }, [colourBy, rev]);
   const [quality, setQuality] = useState(0.92);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -157,8 +165,9 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       projection,
       health: highlightHealth ? health : null,
       modern,
+      colour,
     }),
-    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, fileName, projection, highlightHealth, health, modern],
+    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, fileName, projection, highlightHealth, health, modern, colour],
   );
   // The preview only depends on what changes the SVG: the scope and these render
   // fields. Scale, quality, filename and page settings never do, so they are kept
@@ -177,10 +186,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         projection,
         health: previewHealth,
         modern,
+        colour,
         sprites,
       } satisfies ExportOptions,
     }),
-    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern, sprites],
+    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern, colour, sprites],
   );
   // The as-built document, rebuilt only when the design or project name changes (the
   // scene's identity), never for the filename or other option edits.
@@ -432,6 +442,19 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                   <option value="flat">Flat (2D)</option>
                   <option value="iso">Isometric</option>
                   <option value="blueprint">Blueprint sheet (title block, on blue paper)</option>
+                </select>
+                <label htmlFor="export-colour">Colour by</label>
+                <select
+                  id="export-colour"
+                  value={colourBy ?? ''}
+                  onChange={(e) => setColourBy((e.target.value || null) as ColourBy | null)}
+                >
+                  <option value="">Off</option>
+                  {COLOUR_BY.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label} (with legend)
+                    </option>
+                  ))}
                 </select>
                 <label>Style</label>
                 <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>

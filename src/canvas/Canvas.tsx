@@ -39,6 +39,13 @@ import { ObjectNode } from './ObjectNode';
 import { placeDevice } from './sprites';
 import { CalloutLeaderLayer } from './CalloutLeaderLayer';
 import { CalloutFormatControls } from './CalloutFormatControls';
+import { NO_TAG, type GroupTag } from '@/model/colourBy';
+import { ColourLegend, ColourMenu } from './colour/ColourLegend';
+import { clearIsolated, useCanvasColour } from './colour/colourStore';
+import { stripes } from './colour/tagArt';
+import colourStyles from './colour/Colour.module.css';
+import { PathLine, PathPickHint, PathStops } from './path/PathOverlay';
+import { isPickingPath, pickPathEnd, usePathStore } from './path/pathStore';
 import { CanvasToolbar } from './CanvasToolbar';
 import { FlowSceneOverlay, FlowHud } from './FlowOverlay';
 import {
@@ -54,6 +61,7 @@ import {
   labelAnchor,
   connectorLabelLines,
   deriveLinkStroke,
+  linkRenderPoints,
   signalColor,
   type StrokeHealth,
 } from './connector';
@@ -322,6 +330,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     () => (showHealth ? fullHealth : { criticalLinkPairs: [], conflictLinkIds: fullHealth.conflictLinkIds }),
     [fullHealth, showHealth],
   );
+  const colour = useCanvasColour();
+  const pickingPath = usePathStore((s) => s.picking !== null);
   const store = useProjectStore.getState;
   // Flow lens reads the FULL graph (never the viewport-culled arrays) so a blast
   // that crosses off-screen is not clipped. `rev` bumps on every model change, which
@@ -455,6 +465,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // and the tool keys do nothing — but keeps find (⌘F), and Escape leaves it.
       // Escape arrives here only after the router's overlay stack (dialogs, menus)
       // and gesture-cancel stage passed on it: one layer per press.
+      if (!mod && e.key === 'Escape' && isPickingPath()) {
+        usePathStore.getState().stopPick();
+        return true;
+      }
       const flow = !readOnly && store().flowMode;
       if (flow && !mod && e.key === 'Escape') {
         momentum.current.block(performance.now());
@@ -623,7 +637,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           store().clearSelection();
           return true;
         }
-        return false;
+        return clearIsolated();
       }
       return false;
     },
@@ -1282,6 +1296,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // A second finger (pinch/pan) or a cable in hand: the root owns this press, and a
       // link that happens to be underneath must not swallow it.
       if (machine.current.phase !== 'idle' || pendingSourceRef.current) return;
+      if (isPickingPath()) return; // choosing a path end: only devices count
       if (store().flowMode) return; // Flow: links aren't selectable — the press pans
       if (store().mode === 'connect') return;
       e.stopPropagation();
@@ -1329,6 +1344,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       // Only the left button selects/drags a cell. Middle/right bubble to the
       // root so they pan (draw.io: right-drag pans anywhere) or open the menu.
       if (e.button !== 0) return;
+      // Path check: this click chooses an end instead of selecting.
+      if (!spaceHeld && isPickingPath()) {
+        if (!store().getDevice(id)) return;
+        e.stopPropagation();
+        pickPathEnd(id);
+        return;
+      }
       if (readOnly || spaceHeld) return; // let the root handler pan
       // Flow (#87): a device press never selects or drags. It arms a pan with the
       // click threshold: released without moving it toggles the device's failed
@@ -1447,6 +1469,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       if (
         readOnly ||
         store().flowMode ||
+        isPickingPath() ||
         spaceHeld ||
         e.button === 1 ||
         e.button === 2 ||
@@ -1536,6 +1559,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   // the same keys pull / restore the device instead (#87) — never a selection.
   const onActivateNode = useCallback(
     (id: string) => {
+      if (isPickingPath()) return pickPathEnd(id);
       if (readOnly) return; // presentation: nothing to select or fail
       if (store().flowMode) store().toggleFlowFailed(id);
       else store().select([id]);
@@ -1929,7 +1953,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       ? styles.panning
       : spaceHeld || mode === 'pan'
         ? styles.panMode
-        : mode === 'connect' || mode === 'lasso'
+        : mode === 'connect' || mode === 'lasso' || pickingPath
           ? styles.connectMode
           : ''
   }${flipping ? ' ' + styles.flip : ''}${flowActive ? ' ' + styles.flowDimmed : ''}${stableDevices.length > 120 ? ' ' + styles.crowded : ''}`;
@@ -2098,9 +2122,12 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             selection={selection}
             health={health}
             projection={projection}
+            tags={colour?.view.links}
+            lit={colour?.lit?.links}
             totalLinks={store().linkCount()}
             onLinkDown={onLinkDown}
           />
+          <PathLine />
 
           {/* Relink handles for the selected connector(s) — scale-dependent, so
               they live here (a live overlay) rather than inside the memoized
@@ -2337,6 +2364,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               holdCounts={holdCounts}
               holdsEnforced={holdsEnforced}
               flowFailed={flowFailedSet ?? undefined}
+              tags={colour?.view.devices}
+              lit={colour?.lit?.devices}
               blueprint={blueprint}
               onPointerDown={onDevicePointerDown}
               onActivate={onActivateNode}
@@ -2378,6 +2407,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               onDevicePointerDown={onDevicePointerDown}
             />
           )}
+
+          {projection !== 'iso' && <PathStops iso={null} />}
 
           {/* Callout leaders render in BOTH projections: they're scene-space lines,
               so the enclosing ISO_MATRIX group projects them for free in iso (W5). */}
@@ -2425,6 +2456,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             handleDevice &&
             !anyLinkSelected &&
             !pendingSource &&
+            !pickingPath &&
             machine.current.phase === 'idle' &&
             connectHandles(handleDevice).map((h, i) => (
               <ConnectHandle
@@ -2455,10 +2487,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               holdCounts={holdCounts}
               holdsEnforced={holdsEnforced}
               flowFailed={flowFailedSet ?? undefined}
+              tags={colour?.view.devices}
+              lit={colour?.lit?.devices}
               onPointerDown={onDevicePointerDown}
               onActivate={onActivateNode}
               onLabelDoubleClick={onLabelDoubleClick}
             />
+            <PathStops iso={ISO_TILE} />
             {texts.map((o) =>
               o.kind === 'text' ? (
                 <IsoTextNode
@@ -2477,6 +2512,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               handleDevice &&
               !anyLinkSelected &&
               !pendingSource &&
+              !pickingPath &&
               machine.current.phase === 'idle' &&
               connectHandles(handleDevice).map((h, i) => (
                 <ConnectHandle
@@ -2573,6 +2609,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
           onToggleFlow={() => store().setFlowMode(!flowMode)}
         />
       )}
+
+      {colour && <ColourLegend view={colour.view} />}
+      <ColourMenu />
+      <PathPickHint />
 
       {flowActive && (
         <FlowHud
@@ -2922,6 +2962,8 @@ const DeviceLayer = memo(function DeviceLayer({
   holdCounts,
   holdsEnforced,
   flowFailed,
+  tags,
+  lit,
   blueprint = false,
   ...handlers
 }: {
@@ -2937,6 +2979,9 @@ const DeviceLayer = memo(function DeviceLayer({
   holdsEnforced: ReadonlySet<string>;
   /** Set only in Flow: the pulled devices. */
   flowFailed?: ReadonlySet<string>;
+  /** "Colour by" only: each device's groups, and which devices are picked out. */
+  tags?: ReadonlyMap<string, GroupTag>;
+  lit?: ReadonlySet<string>;
   blueprint?: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onActivate: (id: string) => void;
@@ -2951,7 +2996,8 @@ const DeviceLayer = memo(function DeviceLayer({
           device: dev,
           lod,
           selected: selection.has(dev.id),
-          dimmed: selection.size > 0 && !selection.has(dev.id),
+          dimmed: !selection.has(dev.id) && (selection.size > 0 || (!!lit && !lit.has(dev.id))),
+          tag: tags && (tags.get(dev.id) ?? NO_TAG),
           validTarget: targetId === dev.id || sourceId === dev.id,
           hasIssue: errorIds.has(dev.id),
           breaksRule: ruleIds.has(dev.id),
@@ -3029,6 +3075,7 @@ const LinkView = memo(function LinkView({
   flows,
   health,
   projection,
+  tag,
   onLinkDown,
 }: {
   link: Link;
@@ -3042,15 +3089,14 @@ const LinkView = memo(function LinkView({
   flows: boolean;
   health: StrokeHealth | null;
   projection: Projection;
+  /** "Colour by" only: the groups it is in. It replaces the link's own colour, not a health one. */
+  tag?: GroupTag;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
 }) {
-  const noWp = (l.waypoints?.length ?? 0) === 0;
-  const pts =
-    l.routing === 'orthogonal' && noWp
-      ? orthogonalIconPoints(a, b)
-      : parallelIconPoints(l, a, b, index, count);
+  const pts = linkRenderPoints(l, a, b, index, count);
   const d = pathD(pts);
-  const stroke = deriveLinkStroke(l, health, count === 1);
+  const stroke = deriveLinkStroke(tag ? { ...l, color: undefined } : l, health, count === 1);
+  if (tag?.marks.length === 1) stroke.color ??= `var(--cb-${tag.marks[0]!.hue})`;
   const labelLines = connectorLabelLines(l);
   const lblAt = labelLines.length ? labelAnchor(pts) : null;
   const arrow = l.arrow ?? 'end';
@@ -3063,6 +3109,17 @@ const LinkView = memo(function LinkView({
       {projection === 'iso' && (
         <path className={styles.linkShadow} d={d} style={{ strokeWidth: stroke.width + 3 }} />
       )}
+      {tag &&
+        stripes(tag.marks).map((s, i) => (
+          <path
+            key={i}
+            className={colourStyles.band}
+            d={d}
+            style={{ stroke: `var(--cb-${s.hue})` }}
+            strokeDasharray={s.dash}
+            strokeDashoffset={s.offset}
+          />
+        ))}
       <path className={styles.linkHit} d={d} onPointerDown={(e) => onLinkDown(e, l.id)} />
       <path
         className={`${styles.link} ${sel ? styles.selected : ''}`}
@@ -3135,6 +3192,8 @@ const LinkLayer = memo(function LinkLayer({
   selection,
   health,
   projection,
+  tags,
+  lit: litLinks,
   totalLinks,
   onLinkDown,
 }: {
@@ -3143,6 +3202,8 @@ const LinkLayer = memo(function LinkLayer({
   selection: ReadonlySet<string>;
   health: StrokeHealth | null;
   projection: Projection;
+  tags?: ReadonlyMap<string, GroupTag>;
+  lit?: ReadonlySet<string>;
   /** In the whole design, not just in view: zooming in must not switch the flow on. */
   totalLinks: number;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
@@ -3185,8 +3246,10 @@ const LinkLayer = memo(function LinkLayer({
             index={group.indexOf(l.id)}
             count={group.length}
             sel={sel}
-            dimmed={selection.size > 0 && !lit}
-            flows={flowsAll || (flowsSelected && lit)}
+            dimmed={!sel && ((selection.size > 0 && !lit) || (!!litLinks && !litLinks.has(l.id)))}
+            // Moving packets have a colour of their own, which a colour view can't share.
+            flows={!tags && (flowsAll || (flowsSelected && lit))}
+            tag={tags && (tags.get(l.id) ?? NO_TAG)}
             health={health}
             projection={projection}
             onLinkDown={onLinkDown}

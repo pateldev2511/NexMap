@@ -89,6 +89,38 @@
   outline-offset: 2px;
 }
 
+.pickBtn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--chrome-fg-muted);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.pickBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pickBtn.picking {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.pickBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .empty {
   display: flex;
   flex-direction: column;
