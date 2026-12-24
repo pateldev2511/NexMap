@@ -2098,6 +2098,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             selection={selection}
             health={health}
             projection={projection}
+            totalLinks={store().linkCount()}
             onLinkDown={onLinkDown}
           />
 
@@ -3014,12 +3015,127 @@ function ConnectHandle({
  * (14/scale, 5/scale) and render in a live overlay in Canvas, not here.
  * flatScene.perf.test.tsx pins the skip.
  */
+const MAX_FLOWING_LINKS = 40;
+
+/** One link. Memoized on its own ends, so dragging a device redraws only the links it holds. */
+const LinkView = memo(function LinkView({
+  link: l,
+  a,
+  b,
+  index,
+  count,
+  sel,
+  dimmed,
+  flows,
+  health,
+  projection,
+  onLinkDown,
+}: {
+  link: Link;
+  a: Device;
+  b: Device;
+  /** Position among the parallel links between the same two devices. */
+  index: number;
+  count: number;
+  sel: boolean;
+  dimmed: boolean;
+  flows: boolean;
+  health: StrokeHealth | null;
+  projection: Projection;
+  onLinkDown: (e: React.PointerEvent, id: string) => void;
+}) {
+  const noWp = (l.waypoints?.length ?? 0) === 0;
+  const pts =
+    l.routing === 'orthogonal' && noWp
+      ? orthogonalIconPoints(a, b)
+      : parallelIconPoints(l, a, b, index, count);
+  const d = pathD(pts);
+  const stroke = deriveLinkStroke(l, health, count === 1);
+  const labelLines = connectorLabelLines(l);
+  const lblAt = labelLines.length ? labelAnchor(pts) : null;
+  const arrow = l.arrow ?? 'end';
+  const first = pts[0]!;
+  const last = pts[pts.length - 1]!;
+  const srcLbl = l.sourceInterface ? alongFrom(first, pts[1]!, 24) : null;
+  const tgtLbl = l.targetInterface ? alongFrom(last, pts[pts.length - 2]!, 24) : null;
+  return (
+    <g className={dimmed ? styles.dimmed : undefined}>
+      {projection === 'iso' && (
+        <path className={styles.linkShadow} d={d} style={{ strokeWidth: stroke.width + 3 }} />
+      )}
+      <path className={styles.linkHit} d={d} onPointerDown={(e) => onLinkDown(e, l.id)} />
+      <path
+        className={`${styles.link} ${sel ? styles.selected : ''}`}
+        d={d}
+        style={{
+          stroke: sel ? 'var(--accent)' : (stroke.color ?? undefined),
+          strokeWidth: sel ? Math.max(stroke.width, 2.5) : stroke.width,
+        }}
+        strokeDasharray={stroke.dashed ? '6 4' : undefined}
+        markerEnd={arrow === 'end' || arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
+        markerStart={arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
+      />
+      {/* Signal flow: bright packets marching source→target over the cable.
+          A second channel that makes a static topology read as live traffic
+          (frozen to a dotted accent under reduced-motion by the global kill
+          switch). Per-link phase offset keeps the field from pulsing in
+          lockstep. */}
+      {flows && (
+      <path
+        className={`${styles.linkFlow} ${sel ? styles.selected : ''}`}
+        d={d}
+        style={{
+          stroke: signalColor(stroke, sel),
+          strokeWidth: Math.min(Math.max((sel ? stroke.width + 1 : stroke.width) + 0.5, 2), 3.4),
+          animationDelay: `${flowPhase(l.id)}ms`,
+        }}
+      />
+      )}
+      {lblAt && (
+        <text
+          className={styles.linkLabel}
+          x={lblAt.x}
+          y={lblAt.y - 4 - (labelLines.length - 1) * 11}
+          transform={projection === 'iso' ? isoUprightTransform(lblAt.x, lblAt.y) : undefined}
+        >
+          {labelLines.map((line, i) => (
+            <tspan key={i} x={lblAt.x} dy={i === 0 ? 0 : 11}>
+              {line}
+            </tspan>
+          ))}
+        </text>
+      )}
+      {srcLbl && (
+        <text
+          className={styles.ifaceLabel}
+          x={srcLbl.x}
+          y={srcLbl.y}
+          transform={projection === 'iso' ? isoUprightTransform(srcLbl.x, srcLbl.y) : undefined}
+        >
+          {l.sourceInterface}
+        </text>
+      )}
+      {tgtLbl && (
+        <text
+          className={styles.ifaceLabel}
+          x={tgtLbl.x}
+          y={tgtLbl.y}
+          transform={projection === 'iso' ? isoUprightTransform(tgtLbl.x, tgtLbl.y) : undefined}
+        >
+          {l.targetInterface}
+        </text>
+      )}
+    </g>
+  );
+});
+
 const LinkLayer = memo(function LinkLayer({
   links,
   getDevice,
   selection,
   health,
   projection,
+  totalLinks,
   onLinkDown,
 }: {
   links: Link[];
@@ -3027,6 +3143,8 @@ const LinkLayer = memo(function LinkLayer({
   selection: ReadonlySet<string>;
   health: StrokeHealth | null;
   projection: Projection;
+  /** In the whole design, not just in view: zooming in must not switch the flow on. */
+  totalLinks: number;
   onLinkDown: (e: React.PointerEvent, id: string) => void;
 }) {
   if (import.meta.env.MODE === 'test') {
@@ -3039,6 +3157,13 @@ const LinkLayer = memo(function LinkLayer({
     const k = pairKey(l);
     (linkGroups.get(k) ?? linkGroups.set(k, []).get(k)!).push(l.id);
   }
+  // Every flowing link repaints every frame, moving or not. A small diagram can afford all
+  // of them; a big one shows traffic only along what is selected, if that is few enough.
+  const touchesSelection = (l: Link) =>
+    selection.has(l.id) || selection.has(l.sourceId) || selection.has(l.targetId);
+  const flowsAll = totalLinks <= MAX_FLOWING_LINKS;
+  const flowsSelected =
+    !flowsAll && selection.size > 0 && links.filter(touchesSelection).length <= MAX_FLOWING_LINKS;
   return (
     <>
       {links.map((l) => {
@@ -3046,92 +3171,26 @@ const LinkLayer = memo(function LinkLayer({
         const b = getDevice(l.targetId);
         if (!a || !b) return null;
         const group = linkGroups.get(pairKey(l)) ?? [l.id];
-        const noWp = (l.waypoints?.length ?? 0) === 0;
-        const pts =
-          l.routing === 'orthogonal' && noWp
-            ? orthogonalIconPoints(a, b)
-            : parallelIconPoints(l, a, b, group.indexOf(l.id), group.length);
-        const d = pathD(pts);
         const sel = selection.has(l.id);
-        const stroke = deriveLinkStroke(l, health, group.length === 1);
-        const labelLines = connectorLabelLines(l);
-        const lblAt = labelLines.length ? labelAnchor(pts) : null;
-        const arrow = l.arrow ?? 'end';
-        const first = pts[0]!;
-        const last = pts[pts.length - 1]!;
-        const srcLbl = l.sourceInterface ? alongFrom(first, pts[1]!, 24) : null;
-        const tgtLbl = l.targetInterface ? alongFrom(last, pts[pts.length - 2]!, 24) : null;
         // Focus dimming: a link stays lit when it is selected OR either endpoint is,
         // because the links touching a selected device are exactly the context that
         // makes the selection meaningful ("what connects to this").
-        const incident = selection.has(l.sourceId) || selection.has(l.targetId);
-        const dimmed = selection.size > 0 && !sel && !incident;
+        const lit = touchesSelection(l);
         return (
-          <g key={l.id} className={dimmed ? styles.dimmed : undefined}>
-            {projection === 'iso' && (
-              <path className={styles.linkShadow} d={d} style={{ strokeWidth: stroke.width + 3 }} />
-            )}
-            <path className={styles.linkHit} d={d} onPointerDown={(e) => onLinkDown(e, l.id)} />
-            <path
-              className={`${styles.link} ${sel ? styles.selected : ''}`}
-              d={d}
-              style={{
-                stroke: sel ? 'var(--accent)' : (stroke.color ?? undefined),
-                strokeWidth: sel ? Math.max(stroke.width, 2.5) : stroke.width,
-              }}
-              strokeDasharray={stroke.dashed ? '6 4' : undefined}
-              markerEnd={arrow === 'end' || arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
-              markerStart={arrow === 'both' ? 'url(#nexmap-arrow)' : undefined}
-            />
-            {/* Signal flow: bright packets marching source→target over the cable.
-                A second channel that makes a static topology read as live traffic
-                (frozen to a dotted accent under reduced-motion by the global kill
-                switch). Per-link phase offset keeps the field from pulsing in
-                lockstep. */}
-            <path
-              className={`${styles.linkFlow} ${sel ? styles.selected : ''}`}
-              d={d}
-              style={{
-                stroke: signalColor(stroke, sel),
-                strokeWidth: Math.min(Math.max((sel ? stroke.width + 1 : stroke.width) + 0.5, 2), 3.4),
-                animationDelay: `${flowPhase(l.id)}ms`,
-              }}
-            />
-            {lblAt && (
-              <text
-                className={styles.linkLabel}
-                x={lblAt.x}
-                y={lblAt.y - 4 - (labelLines.length - 1) * 11}
-                transform={projection === 'iso' ? isoUprightTransform(lblAt.x, lblAt.y) : undefined}
-              >
-                {labelLines.map((line, i) => (
-                  <tspan key={i} x={lblAt.x} dy={i === 0 ? 0 : 11}>
-                    {line}
-                  </tspan>
-                ))}
-              </text>
-            )}
-            {srcLbl && (
-              <text
-                className={styles.ifaceLabel}
-                x={srcLbl.x}
-                y={srcLbl.y}
-                transform={projection === 'iso' ? isoUprightTransform(srcLbl.x, srcLbl.y) : undefined}
-              >
-                {l.sourceInterface}
-              </text>
-            )}
-            {tgtLbl && (
-              <text
-                className={styles.ifaceLabel}
-                x={tgtLbl.x}
-                y={tgtLbl.y}
-                transform={projection === 'iso' ? isoUprightTransform(tgtLbl.x, tgtLbl.y) : undefined}
-              >
-                {l.targetInterface}
-              </text>
-            )}
-          </g>
+          <LinkView
+            key={l.id}
+            link={l}
+            a={a}
+            b={b}
+            index={group.indexOf(l.id)}
+            count={group.length}
+            sel={sel}
+            dimmed={selection.size > 0 && !lit}
+            flows={flowsAll || (flowsSelected && lit)}
+            health={health}
+            projection={projection}
+            onLinkDown={onLinkDown}
+          />
         );
       })}
     </>

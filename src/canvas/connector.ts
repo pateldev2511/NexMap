@@ -97,18 +97,6 @@ export function signalColor(stroke: LinkStroke, selected: boolean): string {
   return `var(--accent-2, ${SIGNAL_DEFAULT})`;
 }
 
-/** A gentle quadratic "cable sag" path between two points, bowing perpendicular
- *  to the run by `bow` px (sign picks the side). Used by the live connect
- *  preview so a new link reads as a physical cable, not a taut schematic line. */
-export function bowedPath(a: Pt, b: Pt, bow: number): string {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const mx = (a.x + b.x) / 2 + (-dy / len) * bow;
-  const my = (a.y + b.y) / 2 + (dx / len) * bow;
-  return `M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`;
-}
-
 /**
  * Resolve a link's stroke from manual overrides + topology health. ONE source of truth
  * shared by flat render, iso render, and SVG export so they never drift.
