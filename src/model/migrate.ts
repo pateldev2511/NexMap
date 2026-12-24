@@ -311,6 +311,7 @@ const ENTRY_SHAPES: Record<string, Record<string, FieldCheck>> = {
   subnets: { id: 'string', cidr: 'string' },
   racks: { id: 'string', ruHeight: 'number' },
   rackCables: { id: 'string', aEnd: 'object', bEnd: 'object' },
+  locations: { id: 'string' },
   views: { id: 'string' },
 };
 
@@ -400,14 +401,17 @@ const ANY: Range = [-Number.MAX_VALUE, Number.MAX_VALUE];
  * Optional numeric fields, by collection. ANY = "finite" only: the Inspector's
  * own inputs put no bounds on these (font size, U position, U height…), so the
  * loader must not either. The few ranges are wider than what the UI can make.
+ * U position and height get ten times the tallest rack: art, budgets and reports loop
+ * once per U, so a crafted 1e9 would freeze the tab on open.
  */
+const U_RANGE: Range = [-10 * MAX_RACK_UNITS, 10 * MAX_RACK_UNITS];
 const NUMERIC_FIELDS: Record<string, Record<string, Range>> = {
   layers: { order: ANY },
   devices: {
     iconScale: ANY,
     labelHeight: ANY,
-    ru: ANY,
-    ruSpan: ANY,
+    ru: U_RANGE,
+    ruSpan: U_RANGE,
     watts: ANY,
     weightKg: ANY,
     depthMm: ANY,
@@ -420,15 +424,51 @@ const NUMERIC_FIELDS: Record<string, Record<string, Range>> = {
   },
   links: { width: ANY },
   objects: { z: ANY, opacity: [0, 1], fontSize: ANY },
+  subnets: { vlanId: ANY },
   racks: { maxWatts: ANY, maxWeightKg: ANY, depthMm: ANY, order: ANY },
   rackCables: { lengthFt: ANY },
 };
 
-/** Optional text fields that reach an export and must be strings. */
+/**
+ * Optional text fields. The editor, the checks and every export call string methods on
+ * them, so an object or a list there would throw — in the middle of a load, or later
+ * in an export.
+ */
 const STRING_FIELDS: Record<string, readonly string[]> = {
-  objects: ['label'],
+  devices: [
+    'layerId', 'vendor', 'model', 'role', 'location', 'locationId', 'managementIp', 'notes',
+    'descriptionHtml', 'rackId', 'mount', 'side', 'bay', 'rackAccessory', 'topologyRole', 'airflow',
+    'powerFeed', 'status', 'serial', 'assetTag', 'owner', 'warrantyExpiry', 'groupId',
+  ],
+  links: [
+    'layerId', 'name', 'sourceIfaceId', 'targetIfaceId', 'sourceInterface', 'targetInterface',
+    'linkType', 'bandwidth', 'mode', 'arrow', 'style', 'routing', 'vlan', 'nativeVlan', 'lacp', 'circuitId',
+  ],
+  objects: ['layerId', 'label', 'groupId', 'rackScope'],
+  vlans: ['zone', 'notes'],
+  subnets: ['name', 'gateway', 'zone', 'notes'],
+  racks: ['site', 'locationId', 'notes', 'postType', 'presetId'],
   rackCables: ['label'],
+  locations: ['kind', 'parentId', 'code', 'notes'],
 };
+
+/** Text fields that must be there; a missing or unusable one reads as "". */
+const REQUIRED_STRING_FIELDS: Record<string, readonly string[]> = {
+  layers: ['name'],
+  vlans: ['name'],
+  racks: ['name'],
+  locations: ['name'],
+  views: ['name'],
+};
+
+const INTERFACE_STRINGS = ['kind', 'speed', 'side', 'throughTo', 'ip', 'notes'] as const;
+
+/**
+ * A device type is a short key. Types this build doesn't know are kept (they draw as
+ * the generic device), but not free text, which has no business in an id, and not a
+ * name every JS object answers to ("constructor"), which would defeat the lookups.
+ */
+const isTypeKey = (t: string) => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(t) && !(t in Object.prototype);
 
 /** Colour fields, by collection → the value a bad one is repaired to (undefined = remove). */
 const COLOR_FIELDS: Record<string, Record<string, string | undefined>> = {
@@ -466,6 +506,62 @@ function fixNumber(entry: Record<string, unknown>, field: string, [min, max]: Ra
   if (clamped === v) return false;
   entry[field] = clamped;
   return true;
+}
+
+/**
+ * Make `entry[field]` a string. A number is converted, null reads as absent, anything
+ * else is removed. `required` fields fall back to "". Returns whether a value was lost
+ * or converted.
+ */
+function fixString(entry: Record<string, unknown>, field: string, required = false): boolean {
+  const v = entry[field];
+  if (typeof v === 'string' || (v === undefined && !required)) return false;
+  if (typeof v === 'number') entry[field] = String(v);
+  else if (required) entry[field] = '';
+  else delete entry[field];
+  return v !== undefined && v !== null;
+}
+
+/** Keep only the well-formed entries of a list, counting the rest through `drop`. */
+function keepOnly<T>(list: unknown[], ok: (v: unknown) => v is T, drop: (n: number) => void): T[] {
+  const kept = list.filter(ok);
+  if (kept.length !== list.length) drop(list.length - kept.length);
+  return kept;
+}
+
+const isString = (v: unknown): v is string => typeof v === 'string';
+const isUnknownList = (v: unknown): v is unknown[] => Array.isArray(v);
+
+/** A callout's blocks with every span holding text; what can't be drawn is dropped. */
+function cleanBlocks(blocks: unknown[], drop: (n: number) => void): unknown[] {
+  const spans = (list: unknown[]) => {
+    const kept = keepOnly(list, isPlainObject, drop).filter((s) => {
+      if (typeof s.text === 'string') return true;
+      drop(1);
+      return false;
+    });
+    for (const s of kept) {
+      if (s.marks === undefined || Array.isArray(s.marks)) continue;
+      delete s.marks;
+      drop(1);
+    }
+    return kept;
+  };
+  return keepOnly(blocks, isPlainObject, drop).filter((b) => {
+    if (b.kind === 'code') {
+      if (typeof b.text === 'string') return true;
+    } else if (b.kind === 'bullets' || b.kind === 'numbers') {
+      if (Array.isArray(b.items)) {
+        b.items = keepOnly(b.items, isUnknownList, drop).map(spans);
+        return true;
+      }
+    } else if (Array.isArray(b.spans)) {
+      b.spans = spans(b.spans);
+      return true;
+    }
+    drop(1);
+    return false;
+  });
 }
 
 function finitePoint(p: unknown): p is { x: number; y: number } {
@@ -540,11 +636,13 @@ function sanitizeDocumentCounted(doc: Record<string, unknown>): {
   for (const [collection, fields] of Object.entries(STRING_FIELDS)) {
     for (const entry of list(collection)) {
       for (const field of fields) {
-        if (entry[field] !== undefined && typeof entry[field] !== 'string') {
-          delete entry[field];
-          values++;
-        }
+        if (fixString(entry, field)) values++;
       }
+    }
+  }
+  for (const [collection, fields] of Object.entries(REQUIRED_STRING_FIELDS)) {
+    for (const entry of list(collection)) {
+      for (const field of fields) if (fixString(entry, field, true)) values++;
     }
   }
   for (const [collection, fields] of Object.entries(COLOR_FIELDS)) {
@@ -560,15 +658,72 @@ function sanitizeDocumentCounted(doc: Record<string, unknown>): {
     }
   }
 
+  const lose = (n: number) => {
+    values += n;
+  };
+  if (isPlainObject(doc.project)) {
+    for (const f of ['description', 'createdAt', 'updatedAt']) if (fixString(doc.project, f)) values++;
+  }
+  for (const c of list('rackCables')) {
+    for (const end of [c.aEnd, c.bEnd] as Record<string, unknown>[]) {
+      for (const f of ['deviceId', 'ifaceId']) if (fixString(end, f, true)) values++;
+    }
+  }
+  for (const v of list('views')) {
+    if (v.hiddenLayers !== undefined) {
+      if (!Array.isArray(v.hiddenLayers)) values++;
+      v.hiddenLayers = keepOnly(Array.isArray(v.hiddenLayers) ? v.hiddenLayers : [], isString, lose);
+    }
+    const cam = v.camera;
+    if (cam === undefined) continue;
+    const fits = (n: unknown, max: number): n is number =>
+      typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max;
+    if (!isPlainObject(cam) || !fits(cam.tx, 1e12) || !fits(cam.ty, 1e12) || !fits(cam.scale, 1e3) || cam.scale <= 0) {
+      delete v.camera;
+      values++;
+    }
+  }
+  // Declared rules: lists of ids, and of rules whose text fields are text.
+  for (const name of ['invariants', 'enforcedRules']) {
+    if (doc[name] === undefined) continue;
+    if (!Array.isArray(doc[name])) values++;
+    doc[name] = keepOnly(Array.isArray(doc[name]) ? doc[name] : [], isString, lose);
+  }
+  if (doc.customRules !== undefined) {
+    if (!Array.isArray(doc.customRules)) values++;
+    const rules = keepOnly(Array.isArray(doc.customRules) ? doc.customRules : [], isPlainObject, lose);
+    doc.customRules = rules.filter((r) => {
+      if (typeof r.kind !== 'string' || typeof r.fromRole !== 'string') {
+        values++;
+        return false;
+      }
+      if (fixString(r, 'toRole', true)) values++;
+      for (const f of ['subnet', 'pattern']) if (fixString(r, f)) values++;
+      return true;
+    });
+  }
+
   for (const d of list('devices')) {
+    if (!isTypeKey(d.type as string)) {
+      d.type = 'generic';
+      values++;
+    }
     if (d.interfaces === undefined) continue;
     if (!Array.isArray(d.interfaces)) {
       delete d.interfaces;
       values++;
       continue;
     }
-    for (const iface of d.interfaces) {
-      if (isPlainObject(iface) && fixNumber(iface, 'vlan', ANY)) values++;
+    const ports = keepOnly(d.interfaces, isPlainObject, lose).filter((i) => {
+      if (typeof i.id === 'string') return true;
+      values++; // nothing can refer to a port without an id
+      return false;
+    });
+    if (ports.length !== d.interfaces.length) d.interfaces = ports;
+    for (const iface of ports) {
+      if (fixNumber(iface, 'vlan', ANY)) values++;
+      if (fixString(iface, 'name', true)) values++;
+      for (const f of INTERFACE_STRINGS) if (fixString(iface, f)) values++;
     }
   }
 
@@ -591,6 +746,7 @@ function sanitizeDocumentCounted(doc: Record<string, unknown>): {
 
   for (const o of list('objects')) {
     if (o.kind !== 'text') continue;
+    o.blocks = cleanBlocks(o.blocks as unknown[], lose);
     if (o.leader !== undefined) {
       const leader = o.leader;
       const ok =

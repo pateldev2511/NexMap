@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCsv, detectDelimiter } from './csv';
+import { csvQuoted, parseCsv, detectDelimiter } from './csv';
 
 describe('parseCsv', () => {
   it('parses simple comma CSV', () => {
@@ -56,5 +56,13 @@ describe('parseCsv', () => {
 
   it('does not let delimiter detection be fooled by commas inside quotes', () => {
     expect(detectDelimiter('"a,b,c";d')).toBe(';');
+  });
+});
+
+describe('csvQuoted', () => {
+  it('quotes, doubles quotes, and never lets a cell start a formula', () => {
+    expect(csvQuoted('a "b", c')).toBe('"a ""b"", c"');
+    for (const c of ['=', '+', '-', '@', '\t', '\r']) expect(csvQuoted(`${c}cmd`)).toBe(`"'${c}cmd"`);
+    expect(csvQuoted(undefined)).toBe('""');
   });
 });

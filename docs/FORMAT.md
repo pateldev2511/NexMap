@@ -161,6 +161,10 @@ These are guaranteed and tested:
    (`__proto__`, `constructor`, `prototype`) are stripped recursively before the
    JSON touches the model. Rich-text descriptions and SVG image underlays are
    sanitized with DOMPurify on load and on render.
+   A field of the wrong kind (an object where text belongs, a port without an `id`)
+   is repaired or dropped, and the user is told. Unknown device `type`s are kept if
+   they are a plain key (letters, digits, `-`, `_`), else read as `generic`; `ru`
+   and `ruSpan` are limited to ±10,000.
 
 5. **Loading never throws.** `loadDocument(raw)` returns a discriminated result
    (`ok` / `corrupt` / `too-new` / `invalid`) so the UI can explain failures

@@ -1159,6 +1159,8 @@ export function networkDocToHtml(
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    // The page has no script and loads nothing; say so, so nothing smuggled in could.
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`,
     `<title>${esc(doc.title)}</title>`,
     `<style>${CSS}</style>`,
     '</head>',
