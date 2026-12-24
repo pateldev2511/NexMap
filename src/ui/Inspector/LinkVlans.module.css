@@ -52,6 +52,11 @@
   color: var(--chrome-fg);
 }
 
+.chip[aria-pressed='mixed'] {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
 .chip[aria-pressed='true'] i {
   opacity: 1;
 }

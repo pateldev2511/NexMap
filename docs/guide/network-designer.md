@@ -131,6 +131,11 @@ exports and prints. VLAN colors are in the **VLANs** panel.
 every connection the same look. Labels avoid devices and each other; to place
 one yourself, use **Label position** in the Inspector.
 
+**With several things selected:** the fields they share. Change one and it changes on
+all of them, as a single undo step. A field that says *They differ* stays as it is until
+you pick something. With devices selected you can also set the VLANs, speed and routing of
+every connection between them.
+
 **With nothing selected:** the project's name.
 
 ## 6 · The panels

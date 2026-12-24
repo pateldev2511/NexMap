@@ -781,6 +781,8 @@ export interface ProjectStore {
   updateLink(id: string, before: Partial<Link>, after: Partial<Link>): void;
   /** Re-route selected links around other devices (A* obstacle avoidance → waypoints). */
   rerouteSelectedLinks(): void;
+  /** Apply one change per device or link, together, as one undo step (see model/bulkEdit). */
+  editEach(kind: 'device' | 'link', changes: readonly { id: string; before: object; after: object }[]): void;
   /** Give every link this one's line style, arrows, routing and width, as one undo step. */
   applyLinkLook(linkId: string): void;
   /**
@@ -3639,6 +3641,17 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canRedo: history.canRedo,
         dirty: true,
       });
+    },
+
+    editEach(kind, changes) {
+      const cmds = changes
+        .filter((c) => (kind === 'device' ? model.devices : model.links).has(c.id))
+        .map((c) => (kind === 'device' ? new UpdateDeviceCommand(c.id, c.before, c.after) : new UpdateLinkCommand(c.id, c.before, c.after)));
+      if (cmds.length === 0) return;
+      history.commitCoalesceBoundary();
+      commit(transaction(`Edit ${cmds.length} ${kind}s`, cmds));
+      history.commitCoalesceBoundary();
+      get().runValidation();
     },
 
     applyLinkLook(linkId) {
