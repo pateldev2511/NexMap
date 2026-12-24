@@ -79,20 +79,19 @@ function ifaceOf(device: Device | undefined, ifaceId: string): Interface | undef
   return device?.interfaces?.find((i) => i.id === ifaceId);
 }
 
-/**
- * Walk the physical path outward from one port.
- *
- * `cables` may include cross-rack runs — they are ordinary cable edges and are
- * traversed the same way (E10).
- */
-export function traceFrom(
+/** Devices by id and cables by port: build once to trace many ports. */
+export interface TraceIndex {
+  devById: ReadonlyMap<string, Device>;
+  byPort: ReadonlyMap<string, RackCable[]>;
+}
+
+export function buildTraceIndex(
   devices: readonly Device[],
   cables: readonly RackCable[],
-  start: RackCableEnd,
-): TraceResult {
+): TraceIndex {
   const devById = new Map(devices.map((d) => [d.id, d]));
 
-  // Port → cables landing on it. Built once; a port normally has 0 or 1.
+  // Port → cables landing on it. A port normally has 0 or 1.
   // A cable whose two ends are the SAME port must be counted ONCE, not twice —
   // otherwise a degenerate self-cable reads as two cables and reports `ambiguous`
   // when it is really a loop.
@@ -107,7 +106,25 @@ export function traceFrom(
       else byPort.set(k, [c]);
     }
   }
+  return { devById, byPort };
+}
 
+/**
+ * Walk the physical path outward from one port.
+ *
+ * `cables` may include cross-rack runs — they are ordinary cable edges and are
+ * traversed the same way (E10).
+ */
+export function traceFrom(
+  devices: readonly Device[],
+  cables: readonly RackCable[],
+  start: RackCableEnd,
+): TraceResult {
+  return traceWith(buildTraceIndex(devices, cables), start);
+}
+
+/** `traceFrom` over a prebuilt index. */
+export function traceWith({ devById, byPort }: TraceIndex, start: RackCableEnd): TraceResult {
   // E9: a start port whose device or interface no longer exists traces nowhere.
   const startDev = devById.get(start.deviceId);
   if (!startDev || !ifaceOf(startDev, start.ifaceId)) return { hops: [], end: 'open' };
