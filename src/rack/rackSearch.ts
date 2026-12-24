@@ -4,7 +4,7 @@
  * status, management IP, and VLAN. All matching is case-insensitive substring over a
  * lazily-built haystack. Pure — no store access.
  */
-import type { Device } from '@/model/types';
+import type { Device, Rack } from '@/model/types';
 
 /** Every field a device can be found by, joined lowercase. */
 function haystack(d: Device): string {
@@ -41,4 +41,18 @@ export function searchDevices(devices: Device[], query: string): Device[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   return devices.filter((d) => haystack(d).includes(q));
+}
+
+/** Mounted devices matching the query, in the order you'd walk the row: rack by rack, top down. */
+export function rackHits(devices: readonly Device[], racks: readonly Rack[], query: string): Device[] {
+  const at = new Map(racks.map((r, i) => [r.id, i]));
+  return devices
+    .filter((d) => d.ru != null && at.has(d.rackId ?? '') && deviceMatchesQuery(d, query))
+    .sort((a, b) => at.get(a.rackId!)! - at.get(b.rackId!)! || b.ru! - a.ru!);
+}
+
+/** The next hit (or the one before, with `dir` -1), wrapping. From `null` the first Enter lands on the first. */
+export function stepHit(current: number | null, count: number, dir: 1 | -1): number {
+  if (current == null) return dir === 1 ? 0 : count - 1;
+  return (current + dir + count) % count;
 }
