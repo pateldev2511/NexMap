@@ -47,17 +47,17 @@
     "@types/three": "^0.188.0",
     "@typescript-eslint/eslint-plugin": "^8.8.0",
     "@typescript-eslint/parser": "^8.8.0",
-    "@vitejs/plugin-react": "^4.3.2",
+    "@vitejs/plugin-react": "^6.4.0",
     "eslint": "^8.57.1",
     "eslint-plugin-react-hooks": "^4.6.2",
     "eslint-plugin-react-refresh": "^0.4.12",
     "gifenc": "^1.0.3",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.3.0",
     "prettier": "^3.3.3",
     "typescript": "^5.6.2",
-    "vite": "^5.4.8",
-    "vite-node": "^2.1.9",
-    "vitest": "^2.1.2",
+    "vite": "^8.4.6",
+    "vite-node": "^6.0.0",
+    "vitest": "^5.1.2",
     "wrangler": "^4.98.0"
   }
 }

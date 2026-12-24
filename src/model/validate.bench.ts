@@ -24,7 +24,7 @@
  *   duplicate 1,000 cold          494 / 512            1.7 / 3.2
  *   disjoint    500 cold          136 / 249            0.76 / 0.99
  */
-import { bench, describe } from 'vitest';
+import { describe, test } from 'vitest';
 import { validate } from './validate';
 import { createDevice, createSubnet } from './schema';
 import type { Device, Subnet } from './types';
@@ -69,12 +69,16 @@ for (const shape of ['disjoint', 'nested', 'duplicate'] as const) {
       const a = plan(shape, n, 0);
       const b = plan(shape, n, 1);
       let flip = false;
-      bench(`${n} subnets, cold`, () => {
-        flip = !flip;
-        validate({ devices: [], links: [], subnets: flip ? a : b });
+      test(`${n} subnets, cold`, async ({ bench }) => {
+        await bench(`${n} subnets, cold`, () => {
+          flip = !flip;
+          validate({ devices: [], links: [], subnets: flip ? a : b });
+        }).run();
       });
-      bench(`${n} subnets, warm`, () => {
-        validate({ devices: [], links: [], subnets: a });
+      test(`${n} subnets, warm`, async ({ bench }) => {
+        await bench(`${n} subnets, warm`, () => {
+          validate({ devices: [], links: [], subnets: a });
+        }).run();
       });
     }
     const a = plan(shape, 1000, 0);
@@ -82,9 +86,11 @@ for (const shape of ['disjoint', 'nested', 'duplicate'] as const) {
     const da = devicesFor(a);
     const db = devicesFor(b);
     let flip = false;
-    bench('1000 subnets + 1000 devices, cold', () => {
-      flip = !flip;
-      validate(flip ? { devices: da, links: [], subnets: a } : { devices: db, links: [], subnets: b });
+    test('1000 subnets + 1000 devices, cold', async ({ bench }) => {
+      await bench('1000 subnets + 1000 devices, cold', () => {
+        flip = !flip;
+        validate(flip ? { devices: da, links: [], subnets: a } : { devices: db, links: [], subnets: b });
+      }).run();
     });
   });
 }
