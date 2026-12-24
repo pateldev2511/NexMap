@@ -15,6 +15,8 @@ import type { PortTarget } from './portHit';
 import { portKey } from './portSnap';
 import { isCableManager, panelKindFor } from './panelKind';
 import { PERFORATION_DEF } from './faceParts';
+import { GEAR_TEXTURE_DEFS } from './gearParts';
+import { faceStyleFor } from './faceStyle';
 import { isFullDepth, slotOf } from './rackModel';
 import { Batch, jitter, ledTexture, noPick, paint, perforatedTexture, powderNormal, mergeChunks, type Chunk } from './rack3dKit';
 
@@ -38,6 +40,7 @@ export const FACE_DEFS = [
   '<radialGradient id="rkLedA"><stop stop-color="#3a2c14"/><stop offset="1" stop-color="#16110a"/></radialGradient>',
   PERFORATION_DEF,
   '</defs>',
+  neutralMetal(GEAR_TEXTURE_DEFS),
 ].join('');
 
 /**
@@ -63,13 +66,21 @@ export function neutralMetal(art: string, bare = false): string {
 }
 
 interface R { x: number; y: number; w: number; h: number }
+/** Everything a plug goes into, whether or not the model lists it as a port. */
+type SocketKind = 'jack' | 'outlet' | 'outlet19' | 'slot' | 'coupler';
+interface Socket extends R { kind: SocketKind; color: string }
+/** Sheet-metal parts standing proud of the face. */
+interface Relief extends R { fx: 'module' | 'bar' | 'blade' | 'bracket' | 'intake' | 'rail' | 'finger'; color: string }
 interface Face {
   /** A user's own photo: nothing on it can be located, so it stays a flat picture. */
   photo: boolean;
   plate: string;
   drives: R[];
   cages: R[];
-  outlets: R[];
+  sockets: Socket[];
+  reliefs: Relief[];
+  /** See-through: a shelf has no front above its lip. */
+  open: R[];
   inlets: R[];
   psus: R[];
   lcds: R[];
@@ -81,7 +92,9 @@ interface Face {
 export function readFace(svg: string): Face {
   const num = (tag: string, k: string) => Number(new RegExp(`\\b${k}="(-?[\\d.]+)"`).exec(tag)?.[1] ?? 0);
   const rect = (t: string): R => ({ x: num(t, 'x'), y: num(t, 'y'), w: num(t, 'width'), h: num(t, 'height') });
-  const f: Face = { photo: svg.includes('<image'), plate: '#2b323b', drives: [], cages: [], outlets: [], inlets: [], psus: [], lcds: [], fans: [], leds: [] };
+  const f: Face = { photo: svg.includes('<image'), plate: '#2b323b', drives: [], cages: [], sockets: [], reliefs: [], open: [], inlets: [], psus: [], lcds: [], fans: [], leds: [] };
+  const SOCKETS: Record<string, SocketKind> = { jack: 'jack', outlet: 'outlet', optic: 'slot', coupler: 'coupler' };
+  const RELIEFS = new Set<string>(['module', 'bar', 'blade', 'bracket', 'intake', 'rail', 'finger']);
   let plated = false;
   for (const [tag] of svg.matchAll(/<rect\b[^>]*>/g)) {
     if (!plated && /stroke-width="1"/.test(tag) && num(tag, 'width') > 10) {
@@ -89,15 +102,22 @@ export function readFace(svg: string): Face {
       f.plate = FLAT[/url\(#(\w+)\)/.exec(fill)?.[1] ?? ''] ?? (fill.startsWith('#') ? fill : f.plate);
       plated = true;
     }
-    if (tag.includes('data-fx="drive"')) f.drives.push(rect(tag));
-    else if (tag.includes('data-fx="cage"')) f.cages.push(rect(tag));
-    else if (tag.includes('data-fx="outlet"')) f.outlets.push(rect(tag));
+    const fx = /data-fx="(\w+)"/.exec(tag)?.[1] ?? '';
+    const color = /fill="(#[0-9a-f]{6})"/i.exec(tag)?.[1] ?? '#2b323b';
+    if (fx === 'drive') f.drives.push(rect(tag));
+    else if (fx === 'cage') f.cages.push(rect(tag));
+    else if (SOCKETS[fx]) f.sockets.push({ ...rect(tag), kind: tag.includes('data-iec="19"') ? 'outlet19' : SOCKETS[fx], color });
+    else if (RELIEFS.has(fx)) f.reliefs.push({ ...rect(tag), fx: fx as Relief['fx'], color });
+    else if (fx === 'supply') f.psus.push(rect(tag));
+    else if (fx === 'open') f.open.push(rect(tag));
     else if (tag.includes('url(#rkLCD)')) f.lcds.push(rect(tag));
     // The mains inlet of a power supply: the one 14–16 × 10 cut-out the art draws.
     else if (/width="1[46](\.0)?" height="10(\.0)?" rx="1"/.test(tag)) f.inlets.push(rect(tag));
     else if (num(tag, 'width') > 36 && num(tag, 'width') < 62 && num(tag, 'height') > 15) f.psus.push(rect(tag));
   }
   f.psus = f.psus.filter((p) => f.inlets.some((i) => i.x > p.x && i.x + i.w < p.x + p.w && i.y > p.y && i.y < p.y + p.h));
+  // A supply brings its own handle; one drawn on top of it would double up.
+  f.reliefs = f.reliefs.filter((r) => r.fx !== 'bar' || !f.psus.some((p) => r.x > p.x && r.x < p.x + p.w && r.y > p.y && r.y < p.y + p.h));
   for (const [tag] of svg.matchAll(/<circle\b[^>]*>/g)) {
     const c = { x: num(tag, 'cx'), y: num(tag, 'cy'), r: num(tag, 'r') };
     if (tag.includes('data-fx="fan"')) f.fans.push(c);
@@ -184,13 +204,17 @@ function jackShape(): THREE.BufferGeometry {
 }
 
 /** C13: a keyed well with the contact block standing in the middle of it. */
-function outletShape(): THREE.BufferGeometry {
+function outletShape(c19 = false): THREE.BufferGeometry {
   const b = new Batch();
-  const mouth: Pt[] = [[-0.42, -0.36], [0.42, -0.36], [0.42, 0.14], [0.27, 0.36], [-0.27, 0.36], [-0.42, 0.14]];
+  const mouth: Pt[] = c19
+    ? [[-0.34, -0.4], [0.34, -0.4], [0.44, -0.28], [0.44, 0.38], [-0.44, 0.38], [-0.44, -0.28]]
+    : [[-0.42, -0.36], [0.42, -0.36], [0.42, 0.14], [0.27, 0.36], [-0.27, 0.36], [-0.42, 0.14]];
   socket(b, { x: -0.52, y: -0.52, w: 1.04, h: 1.04 }, mouth, 0.9, 7, '#232527', '#1d1e20');
   b.box(0, -0.02, -3, 0.58, 0.44, 6, '#26282b', 0.02);
+  // A C19's blades lie across, a C13's stand up.
+  const [bw, bh] = c19 ? [0.09, 0.03] : [0.028, 0.09];
   for (const [x, y] of [[-0.17, -0.08], [0, 0.07], [0.17, -0.08]] as const)
-    b.poly([[x - 0.028, y - 0.09, 0.06], [x + 0.028, y - 0.09, 0.06], [x + 0.028, y + 0.09, 0.06], [x - 0.028, y + 0.09, 0.06]], [0, 0, 1], '#020203');
+    b.poly([[x - bw, y - bh, 0.06], [x + bw, y - bh, 0.06], [x + bw, y + bh, 0.06], [x - bw, y + bh, 0.06]], [0, 0, 1], '#020203');
   return mergeChunks([b.done()]);
 }
 
@@ -202,6 +226,25 @@ function cageShape(): THREE.BufferGeometry {
     socket(b, { x: c - 0.25, y: -0.5, w: 0.5, h: 1 }, [[c - 0.22, -0.36], [c + 0.22, -0.36], [c + 0.22, 0.36], [c - 0.22, 0.36]], 2.2, 17, '#aeb6bf', '#6d747c');
     for (let i = 0; i < 4; i++)
       b.box(c - 0.165 + i * 0.11, 0.47, 1.4, 0.045, 0.1, 2.4, '#d6dbe0');
+  }
+  return mergeChunks([b.done()]);
+}
+
+/** One cage per port: an SFP or QSFP slot, stretched to its rect. */
+function slotShape(): THREE.BufferGeometry {
+  const b = new Batch();
+  socket(b, { x: -0.5, y: -0.5, w: 1, h: 1 }, [[-0.43, -0.36], [0.43, -0.36], [0.43, 0.32], [-0.43, 0.32]], 2.2, 17, '#aeb6bf', '#6d747c');
+  for (let i = 0; i < 5; i++) b.box(-0.3 + i * 0.15, 0.46, 1.4, 0.07, 0.09, 2.4, '#d6dbe0');
+  return mergeChunks([b.done()]);
+}
+
+/** Duplex LC coupler: two square wells with a ceramic sleeve in each. The flange is separate, as it carries the colour. */
+function couplerShape(): THREE.BufferGeometry {
+  const b = new Batch();
+  for (const c of [-0.22, 0.22]) {
+    socket(b, { x: c - 0.2, y: -0.34, w: 0.4, h: 0.62 }, [[c - 0.17, -0.3], [c + 0.17, -0.3], [c + 0.17, 0.24], [c - 0.17, 0.24]], 3.2, 7, '#15171a', '#1d2024');
+    b.box(c, -0.03, -0.6, 0.12, 0.2, 5, '#e6e9ec', 0.02);
+    b.box(c, -0.03, 1.95, 0.05, 0.08, 0.2, '#0a0b0d');
   }
   return mergeChunks([b.done()]);
 }
@@ -262,7 +305,7 @@ function screwShape(): THREE.BufferGeometry {
   return mergeChunks([b.done()]);
 }
 
-export type SpotKind = 'jack' | 'outlet' | 'cage' | 'fan' | 'screw';
+export type SpotKind = SocketKind | 'cage' | 'fan' | 'screw';
 /** `shell` is metal deep in the cabinet, where little of the room can be reflected. */
 export type SurfaceKind = 'shell' | 'paint' | 'metal' | 'perf' | 'lcd';
 
@@ -295,15 +338,19 @@ export interface GearSpec {
   matrix: THREE.Matrix4;
 }
 
+/** Gear the model counts as shallow that still has a chassis behind its front. */
+const isBoxed = (d: Device) => ['kvm', 'pc'].includes(faceStyleFor(d) ?? '');
+
 export function chassisLength(d: Device, fullLength: number): number {
   if (slotOf(d).mount === 'rail') return 40;
   if (isFullDepth(d.type)) return fullLength;
+  // A console drawer or a rackmount PC has a body; the model just doesn't reserve the back for it.
+  if (isBoxed(d)) return fullLength * 0.5;
   return panelKindFor(d.type) === 'patch' ? 74 : 16;
 }
 
-const holesFor = (f: Face, ports: readonly R[]) => (f.photo ? [] : [...ports, ...f.cages, ...f.inlets]);
-export const frontHoles = (s: Pick<GearSpec, 'front' | 'ports'>) => holesFor(s.front, s.ports);
-export const rearHoles = (f: Face) => holesFor(f, []);
+/** Where the plate is cut away: every socket sits behind the metal, not on it. */
+export const holesFor = (f: Face): R[] => (f.photo ? [] : [...f.sockets, ...f.cages, ...f.inlets, ...f.open]);
 
 
 export function buildGear(s: GearSpec): GearParts {
@@ -315,7 +362,7 @@ export function buildGear(s: GearSpec): GearParts {
   const compute = kind === 'server' || kind === 'ups';
   const batch: Record<SurfaceKind, Batch> = { shell: new Batch(), paint: new Batch(), metal: new Batch(), perf: new Batch(), lcd: new Batch() };
   for (const b of Object.values(batch)) b.at.copy(s.matrix);
-  const spots: GearParts['spots'] = { jack: [], outlet: [], cage: [], fan: [], screw: [] };
+  const spots: GearParts['spots'] = { jack: [], outlet: [], outlet19: [], slot: [], coupler: [], cage: [], fan: [], screw: [] };
   const leds: Led[] = [];
   const spot = (k: SpotKind, x: number, y: number, z: number, sx = 1, sy = 1, back = false) => {
     const m = new THREE.Matrix4();
@@ -328,18 +375,21 @@ export function buildGear(s: GearSpec): GearParts {
   const plate = s.front.plate;
   const { paint: skin, metal } = batch;
 
-  // Faceplate slab; the textured, holed face is its front.
-  skin.box(0, 0, zf - 1.5, w, h - 0.5, 3, plate, 0.8, '+z-z');
+  // Faceplate slab; the textured, holed face is its front. A shelf only has its lip.
+  const gap = Math.max(0, ...s.front.open.map((o) => o.h));
+  skin.box(0, -gap / 2, zf - 1.5, w, h - gap - 0.5, 3, plate, 0.8, '+z-z');
+  if (gap) dressShelf(batch, w, h, h - gap, zf);
 
   // Body: stops short of the plate all round, so stacked gear shows a real shadow gap.
   const bodyW = rail ? w - 1 : w - 14;
   const bodyH = h - 3;
   const bodyD = len - 4;
-  if (rail || kind === 'patch' || full) {
+  const boxed = isBoxed(d) && !rail;
+  if (rail || kind === 'patch' || full || boxed) {
     // Bare galvanised tubs behind painted fronts, which is how nearly all of it is built.
     const zinc = rail || kind === 'ups' ? '#25272a' : compute ? '#8b9095' : kind === 'patch' ? '#4a4e53' : '#6c7176';
-    batch.shell.box(0, 0, -1, bodyW, bodyH, bodyD, zinc, 0.9, '+z');
-    if (full) dressBody(batch, bodyW, bodyH, bodyD, compute, zinc);
+    batch.shell.box(0, 0, -1, bodyW, bodyH, bodyD, zinc, 0.9, s.rear ? '+z-z' : '+z'); // open behind each face, so sockets have depth
+    if (full || boxed) dressBody(batch, bodyW, bodyH, bodyD, compute, zinc);
   }
   if (kind === 'patch')
     // Rear cable-support bar of a loaded panel.
@@ -367,8 +417,11 @@ export function buildGear(s: GearSpec): GearParts {
     const Z = (z: number) => (back ? -zf - z : zf + z);
     const put = (k: SpotKind, r: R) => spot(k, X(r.x + r.w / 2), Y(r.y + r.h / 2), Z(0), r.w, r.h, back);
     const inside = (p: { x: number; y: number }, r: R) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-    const power = kind === 'ups';
-    for (const p of ports) put(power ? 'outlet' : 'jack', p);
+    for (const q of f.sockets) {
+      if (q.kind === 'coupler') dressCoupler(batch, q, X(q.x + q.w / 2), Y(q.y + q.h / 2), Z);
+      put(q.kind, q);
+    }
+    for (const q of f.reliefs) dressRelief(batch, q, X, Y, Z);
     for (const r of f.cages) put('cage', r);
     for (const r of f.inlets) put('outlet', r);
     for (const c of f.fans) spot('fan', X(c.x), Y(c.y), Z(0), c.r, c.r, back);
@@ -385,8 +438,10 @@ export function buildGear(s: GearSpec): GearParts {
     // Jacks get theirs from the port itself: link on the left, traffic on the right.
     const lamp = (l: Face['leds'][number], role: Led['role'], port = '', z = 1) =>
       leds.push({ pos: new THREE.Vector3(X(l.x), Y(l.y), Z(z)).applyMatrix4(s.matrix), back: back !== flipped, r: l.r, amber: l.amber, role, port });
-    if (kind !== 'patch' && !power)
+    const wired = f.sockets.filter((q) => q.kind === 'jack' || q.kind === 'slot');
+    if (kind !== 'patch')
       for (const p of ports) {
+        if (!wired.some((q) => inside({ x: p.x + p.w / 2, y: p.y + p.h / 2 }, q))) continue;
         lamp({ x: p.x + p.w * 0.14, y: p.y + p.h * 0.14, r: 1.2, amber: false }, 'link', portKey(p));
         lamp({ x: p.x + p.w * 0.86, y: p.y + p.h * 0.14, r: 1.2, amber: true }, 'link', portKey(p));
       }
@@ -400,7 +455,7 @@ export function buildGear(s: GearSpec): GearParts {
   if (s.rear) {
     skin.box(0, 0, -zf + 1, w - 2, h - 1.5, 2, s.rear.plate, 0.6, '-z+z');
     dressFace(s.rear, [], true);
-  } else if (full) skin.box(0, 0, -zf + 1, w - 14, h - 3, 2, '#25272a', 0.6);
+  } else if (full || boxed) skin.box(0, 0, -zf + 1, w - 14, h - 3, 2, '#25272a', 0.6);
 
   const surfaces: GearParts['surfaces'] = {};
   for (const k of Object.keys(batch) as SurfaceKind[]) {
@@ -438,6 +493,64 @@ function dressBody({ metal, perf, paint: skin }: Batches, w: number, h: number, 
       side(-d / 2 + 40, -d / 2 + 130, hh);
       metal.box(x + s * 1.2, 0, d / 2 - 22, 2.2, Math.min(h - 4, 22), 30, '#5b626a', 0.6);
     }
+  }
+}
+
+/** The coloured plastic round a coupler's two wells. */
+function dressCoupler({ paint: skin }: Batches, r: Socket, cx: number, cy: number, Z: (z: number) => number) {
+  const bar = (dx: number, dy: number, w: number, h: number) => skin.box(cx + dx * r.w, cy + dy * r.h, Z(1), r.w * w, r.h * h, 5.2, r.color, 0.4);
+  bar(0, 0.39, 1, 0.22);
+  bar(0, -0.42, 1, 0.16);
+  for (const e of [-1, 1]) bar(e * 0.455, -0.03, 0.09, 0.64);
+}
+
+/** Cantilever tray: a vented floor running back from the lip, its sides folded up. */
+function dressShelf({ paint: skin, perf }: Batches, w: number, h: number, lip: number, zf: number) {
+  const depth = 300;
+  const y = lip - h / 2 - 1.2;
+  const [z0, z1] = [zf - 3, zf - 3 - depth];
+  skin.box(0, y, (z0 + z1) / 2, w - 12, 2, depth, '#34383d', 0.5);
+  perf.poly([[-w / 2 + 40, y + 1.15, z1 + 24], [w / 2 - 40, y + 1.15, z1 + 24], [w / 2 - 40, y + 1.15, z0 - 24], [-w / 2 + 40, y + 1.15, z0 - 24]], [0, 1, 0], '#4a4f55');
+  const top = h / 2 - 5;
+  for (const e of [-1, 1])
+    for (const [x, nx] of [[e * (w / 2 - 6), e], [e * (w / 2 - 8), -e]] as const)
+      skin.poly([[x, y, z0], [x, top, z0], [x, y + 8, z1], [x, y, z1]], [nx, 0, 0], '#34383d');
+}
+
+/** What stands off a faceplate: module rims, pull bars, blade levers, cable fingers. */
+function dressRelief({ paint: skin, metal }: Batches, r: Relief, X: (x: number) => number, Y: (y: number) => number, Z: (z: number) => number) {
+  const cx = X(r.x + r.w / 2);
+  const cy = Y(r.y + r.h / 2);
+  const rim = (color: string, t: number, d: number, m: Batch) => {
+    for (const y of [cy + r.h / 2 - t / 2, cy - r.h / 2 + t / 2]) m.box(cx, y, Z(d / 2), r.w, t, d, color, 0.3);
+    for (const x of [cx - r.w / 2 + t / 2, cx + r.w / 2 - t / 2]) m.box(x, cy, Z(d / 2), t, r.h, d, color, 0.3);
+  };
+  const lever = (y: number, h: number, w: number, color: string) => {
+    const out = Math.max(w, h) > 20 ? 8 : 4;
+    metal.box(cx, y, Z(out), w, h, 2.4, color, 0.8);
+    const long = w > h;
+    for (const e of [-1, 1])
+      metal.box(cx + (long ? e * (w / 2 - 1.6) : 0), y + (long ? 0 : e * (h / 2 - 1.6)), Z(out / 2), long ? 2 : w * 0.7, long ? h * 0.7 : 2, out, color, 0.4);
+  };
+  switch (r.fx) {
+    case 'bar':
+      lever(cy, r.h, r.w, r.color);
+      break;
+    case 'blade':
+      rim('#4a5058', 1.1, 2.6, skin);
+      for (const k of [0.049, 0.942]) lever(Y(r.y + r.h * k), r.h * 0.042, r.w * 0.78, '#a7aeb6');
+      break;
+    case 'bracket':
+      rim('#b4bac1', 1.2, 1.6, metal);
+      break;
+    case 'rail':
+      metal.box(cx, cy, Z(1.4), r.w, r.h, 3, '#a7aeb6', 0.6);
+      break;
+    case 'finger':
+      skin.box(cx, cy, Z(8), r.w, r.h, 16, '#303439', 0.8);
+      break;
+    default:
+      rim(r.fx === 'intake' ? '#2a2e33' : '#5a6068', 1, 2, skin);
   }
 }
 
@@ -556,6 +669,9 @@ export function createGearKit(envMap: THREE.Texture): GearKit {
   const shapes: Record<SpotKind, [THREE.BufferGeometry, THREE.Material]> = {
     jack: [jackShape(), plastic],
     outlet: [outletShape(), plastic],
+    outlet19: [outletShape(true), plastic],
+    slot: [slotShape(), std({ roughness: 0.3, metalness: 0.8 })],
+    coupler: [couplerShape(), plastic],
     cage: [cageShape(), std({ roughness: 0.3, metalness: 0.8 })],
     fan: [fanShape(), plastic],
     screw: [screwShape(), std({ roughness: 0.28, metalness: 0.9 })],

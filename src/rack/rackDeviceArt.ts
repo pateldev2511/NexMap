@@ -27,7 +27,10 @@ import {
 } from './faceZones';
 import { isCableManager, panelKindFor } from './panelKind';
 import { isFullDepth, slotOf } from './rackModel';
-import { rackPhotoSkinParts } from './rackPhotoSkins';
+import { hasRackPhoto, rackPhotoSkinParts } from './rackPhotoSkins';
+import { GEAR_PART_DEFS, supplyPart } from './gearParts';
+import { gearFaceParts, pduStripParts, verticalManagerParts } from './gearFaces';
+import { portParts, uplinkParts } from './portArt';
 import { devicePortLayout } from './portLayouts';
 import {
   FACE_PART_DEFS,
@@ -38,9 +41,7 @@ import {
   labelPart,
   lcdPart,
   ledPart,
-  outletPart,
   platePart,
-  sfpPart,
   ventPart,
 } from './faceParts';
 
@@ -78,6 +79,7 @@ export const RACK_ART_DEFS = [
   '<stop offset="0" stop-color="#ffe9a8"/><stop offset="0.5" stop-color="#f59e0b"/><stop offset="1" stop-color="#a25c04"/></radialGradient>',
   '</defs>',
   FACE_PART_DEFS,
+  GEAR_PART_DEFS,
 ].join('');
 
 const C = {
@@ -182,49 +184,6 @@ export function rackShellParts({
   return out;
 }
 
-/** Shared visible port layout so drawn ports and cable endpoints stay aligned. */
-
-/**
- * A vertical 0U PDU: a narrow tall strip with a breaker/switch at the top and a
- * column of C13 outlets down its length, drawn from devicePortLayout.
- */
-function pduStripParts(device: Device, p: Rect): string[] {
-  const out: string[] = [];
-  out.push(
-    `<rect x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="2.5" fill="url(#rkMetal)" stroke="${C.chassisBd}" stroke-width="0.9"/>`,
-  );
-  // Breaker rocker + power LED at the top.
-  out.push(`<rect x="${n(p.x + p.w / 2 - 3)}" y="${n(p.y + 4)}" width="6" height="8" rx="1.2" fill="${C.cage}" stroke="${C.jackBd}" stroke-width="0.6"/>`);
-  out.push(`<circle cx="${n(p.x + p.w / 2)}" cy="${n(p.y + 16)}" r="1.6" fill="url(#rkLedG)"/>`);
-  // The feed it's on, as the strip's silkscreen letter (only when there's room for it).
-  const feed = device.powerFeed === 'A' || device.powerFeed === 'B' ? device.powerFeed : null;
-  if (feed && p.h >= 60) {
-    out.push(`<text data-feed="${feed}" x="${n(p.x + p.w / 2)}" y="${n(p.y + 29)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8" font-weight="800" fill="${C.text}">${feed}</text>`);
-  }
-  // Outlets come from devicePortLayout, so every drawn outlet is exactly a cable
-  // target. The old loop computed its own column and could drift from hit-testing.
-  for (const o of devicePortLayout(device, p)) out.push(outletPart(o.x, o.y, o.w, o.h));
-  return out;
-}
-
-/**
- * A vertical 0U cable manager: a dark channel with a finger duct at every U, so cords
- * read as dressed into it beside the gear they leave.
- */
-function verticalManagerParts(device: Device, p: Rect): string[] {
-  const out: string[] = [
-    `<rect x="${n(p.x)}" y="${n(p.y)}" width="${n(p.w)}" height="${n(p.h)}" rx="2.5" fill="#1a1f26" stroke="#04070a" stroke-width="0.9"/>`,
-    `<rect x="${n(p.x + 3)}" y="${n(p.y + 2)}" width="${n(p.w - 6)}" height="${n(p.h - 4)}" rx="1.5" fill="#0b0e12"/>`,
-  ];
-  const fingers = Math.max(1, device.ruSpan ?? 1);
-  const pitch = p.h / fingers;
-  for (let i = 0; i < fingers; i++) {
-    const fy = p.y + i * pitch + pitch / 2 - 2;
-    out.push(`<rect x="${n(p.x + 1)}" y="${n(fy)}" width="${n(p.w - 2)}" height="4" rx="2" fill="#2b343f" stroke="${C.cageBd}" stroke-width="0.5"/>`);
-  }
-  return out;
-}
-
 /** Steel front + printed marking + status LED, shared by all kinds. */
 function chassis(
   device: Device,
@@ -306,6 +265,12 @@ export function deviceFaceParts(
     return [...strip, ...statusOverlay(device, panel)];
   }
 
+  // A user's own photo wins; then the units with a face of their own; then vendor looks.
+  if (!hasRackPhoto(device, face)) {
+    const gear = gearFaceParts(device, panel, face);
+    if (gear) return [...(hideLabel ? gear.filter((s) => !s.includes('data-facelabel')) : gear), ...statusOverlay(device, panel)];
+  }
+
   const photoSkin = rackPhotoSkinParts(device, panel, face, hideLabel);
   if (photoSkin.length > 0) return [...photoSkin, ...statusOverlay(device, panel)];
 
@@ -323,14 +288,8 @@ export function deviceFaceParts(
     out.push(plate());
     const z = switchFaceZones(panel);
     out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
-    for (const j of devicePortLayout(device, panel)) out.push(jackPart(j.x, j.y, j.w, j.h));
-    // SFP+ uplink cages, inside their reserved zone. Previously drawn at
-    // `panel.w - cageW - 6` while ports ran to `panel.w - 10`, so the last two
-    // jack columns sat underneath them.
-    const cages = z.cages!;
-    for (let i = 0; i < 2; i++) {
-      out.push(sfpPart(cages.x, cages.y + cages.h / 2 - 10.5 + i * 11, cages.w, 10));
-    }
+    out.push(...portParts(device, panel));
+    out.push(...uplinkParts(device, panel));
     if (kind === 'firewall') {
       // a couple of zone ticks under the name
       out.push(`<rect x="${n(panel.x + 8)}" y="${n(panel.y + panel.h - 4.6)}" width="18" height="1.8" rx="0.9" fill="#dc2626"/>`);
@@ -356,7 +315,7 @@ export function deviceFaceParts(
     }
     out.push(ventPart(za.vents.x, za.vents.y, za.vents.w, za.vents.h));
     // Sparse data ports.
-    for (const j of devicePortLayout(device, panel)) out.push(jackPart(j.x, j.y, j.w, j.h));
+    out.push(...portParts(device, panel));
     // Activity LED bar + accent stripe under the name.
     for (let i = 0; i < 5; i++) {
       out.push(`<circle cx="${n(za.aux!.x + i * 5)}" cy="${n(panel.y + 4.5)}" r="1.4" fill="${i < 3 ? 'url(#rkLedG)' : C.vent}"/>`);
@@ -366,8 +325,8 @@ export function deviceFaceParts(
     out.push(plate({ faceplate: 'url(#rkPatch)', led: '#3a4654', darkText: true }));
     const jacks = devicePortLayout(device, panel);
     const patchRows = patchPanelRows(jacks.length);
+    out.push(...portParts(device, panel, jacks));
     jacks.forEach((j, i) => {
-      out.push(jackPart(j.x, j.y, j.w, j.h, true));
       // Number every port that has room. On a two-row panel the TOP row is numbered
       // above and the BOTTOM row below — numbering both above would print row 2's
       // labels on top of row 1's jacks (and is not how real panels are marked).
@@ -400,7 +359,7 @@ export function deviceFaceParts(
     // A 1U chassis has no room for a slat block outside the port band, and a real
     // 1U server's perforation belongs to the bezel anyway — so `vents` is null there.
     if (z.vents) out.push(ventPart(z.vents.x, z.vents.y, z.vents.w, z.vents.h));
-    for (const j of devicePortLayout(device, panel)) out.push(jackPart(j.x, j.y, j.w, j.h));
+    out.push(...portParts(device, panel));
     // Status LCD + power button.
     const lx = low ? panel.x + labelRoom(kind, panel) - 32 : panel.x + 9;
     const ly = low ? panel.y + panel.h / 2 - 4.5 : panel.y + panel.h - 14;
@@ -433,17 +392,7 @@ export function deviceFaceParts(
       }
     }
     // Outlets, drawn from the SAME layout that hit-testing uses.
-    for (const o of devicePortLayout(device, panel)) out.push(outletPart(o.x, o.y, o.w, o.h));
-  } else if (kind === 'psu') {
-    out.push(plate());
-    // fan grilles + vents (a raw PSU shelf, not a UPS)
-    const cy = panel.y + panel.h / 2;
-    for (let i = 0; i < 3; i++) {
-      const cx = panel.x + panel.w - 18 - i * 18;
-      out.push(`<rect x="${n(cx - 6)}" y="${n(cy - 6)}" width="12" height="12" rx="2" fill="${C.cage}" stroke="${C.jackBd}" stroke-width="0.75"/>`);
-      out.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="2.2" fill="${C.notch}"/>`);
-    }
-    for (let i = 0; i < 6; i++) out.push(`<rect x="${n(panel.x + 70 + i * 5)}" y="${n(cy - 7)}" width="2" height="14" rx="1" fill="${C.vent}"/>`);
+    out.push(...portParts(device, panel));
   } else if (kind === 'cable-mgr') {
     out.push(plate({ faceplate: '#20262e', led: '#20262e' }));
     // D-rings standing off the plate, clear of the marking.
@@ -458,7 +407,7 @@ export function deviceFaceParts(
   } else {
     // blank / blade / unknown — a plain steel front; its screws are on the ears.
     out.push(plate({ led: '#3a4654' }));
-    for (const j of devicePortLayout(device, panel)) out.push(jackPart(j.x, j.y, j.w, j.h));
+    out.push(...portParts(device, panel));
   }
   out.push(...statusOverlay(device, panel));
   return out;
@@ -502,24 +451,15 @@ function rearFaceParts(device: Device, p: Rect, hideLabel = false): string[] {
   const x0 = p.x + labelRoom(panelKindFor(device.type), p) + 14; // clear of the printed name
 
   // redundant hot-swap PSU modules on the right, each with a power inlet + status LED
-  const psuW = Math.min(52, p.w * 0.12);
-  const gap = 6;
-  const psuH = Math.min(p.h - 8, p.h >= 54 ? 34 : 26);
-  const psuY = p.y + (p.h - psuH) / 2;
-  for (let i = 0; i < 2; i++) {
-    const px = p.x + p.w - 8 - (i + 1) * psuW - i * gap;
-    out.push(`<rect x="${n(px)}" y="${n(psuY)}" width="${n(psuW)}" height="${n(psuH)}" rx="2" fill="${C.vent}" stroke="${C.cageBd}" stroke-width="0.8"/>`);
-    out.push(`<rect x="${n(px + psuW / 2 - 7)}" y="${n(psuY + psuH / 2 - 5)}" width="14" height="10" rx="1" fill="${C.notch}" stroke="${C.jackBd}" stroke-width="0.6"/>`);
-    out.push(`<path d="M ${n(px + psuW / 2 - 3.6)} ${n(psuY + psuH / 2 - 1)} h 7.2 M ${n(px + psuW / 2)} ${n(psuY + psuH / 2 - 4)} v 8" stroke="#475569" stroke-width="0.7"/>`);
-    out.push(`<circle cx="${n(px + 6)}" cy="${n(psuY + 5)}" r="1.6" fill="url(#rkLedG)"/>`);
-    out.push(ventPart(px + 5, psuY + psuH - 8, psuW - 10, 4));
-  }
+  const psuW = Math.min(54, p.w * 0.12);
+  const psuH = Math.min(p.h - 8, p.h >= 54 ? 34 : 24);
+  for (let i = 0; i < 2; i++) out.push(supplyPart({ x: p.x + p.w - 8 - (i + 1) * psuW - i * 6, y: p.y + (p.h - psuH) / 2, w: psuW, h: psuH }));
 
   // fan grilles and I/O bay (center/left), as seen from a real rear rack face.
   const fanR = Math.min(p.h * 0.34, p.h >= 54 ? 14 : 11);
   const cy = p.y + p.h / 2;
   const fanCount = p.h >= 54 ? 4 : 2;
-  for (let i = 0; i < fanCount; i++) out.push(fanPart(x0 + 48 + i * (fanR * 2 + 7), cy, fanR));
+  for (let i = 0; i < fanCount; i++) out.push(fanPart(x0 + 54 + i * (fanR * 2 + 7), cy, fanR));
   const ioX = x0;
   const ioY = p.y + Math.max(5, p.h * 0.18);
   out.push(`<rect x="${n(ioX)}" y="${n(ioY)}" width="34" height="${n(Math.max(14, p.h * 0.36))}" rx="2" fill="#0a1119" stroke="${C.cageBd}" stroke-width="0.8"/>`);
