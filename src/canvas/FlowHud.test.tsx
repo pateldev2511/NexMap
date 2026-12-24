@@ -28,9 +28,9 @@ describe('Flow HUD · destination', () => {
   it('shows the active exits, then the chosen destination, as an accessible verdict', () => {
     const { rerender } = render(hud([isp.id]));
     const status = screen.getByRole('status');
-    expect(status.textContent).toBe('Holding — nothing lost its path to the network.1 failed · 0 newly unreachable');
+    expect(status.textContent).toBe('Every exit is down — 3 devices lost their way out.1 failed · 3 newly unreachable');
     const select = screen.getByLabelText('Destination to measure reachability to') as HTMLSelectElement;
-    expect(select.selectedOptions[0]!.textContent).toBe('any exit: ISP, R1');
+    expect(select.selectedOptions[0]!.textContent).toBe('any exit: ISP');
     // Exits are offered first, then other linked devices.
     expect([...select.querySelectorAll('optgroup')].map((g) => g.label)).toEqual(['Exits', 'Other devices']);
 
@@ -43,7 +43,7 @@ describe('Flow HUD · destination', () => {
     fireEvent.change(select, { target: { value: '' } });
     expect(s().flowTarget).toBeNull();
     rerender(hud([isp.id]));
-    expect(status.textContent).toMatch(/^Holding/);
+    expect(status.textContent).toMatch(/^Every exit is down/);
   });
 
   it('forgets the destination when Flow is left', () => {
