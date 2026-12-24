@@ -961,6 +961,8 @@ export interface ProjectStore {
   getLink(id: string): Link | undefined;
   devicesAll(): Device[];
   linksAll(): Link[];
+  /** How many links the design has, without copying them. */
+  linkCount(): number;
   // VLAN / subnet semantics (Phase 4).
   addVlan(vlanId: number, name: string): string;
   updateVlan(id: string, before: Partial<Vlan>, after: Partial<Vlan>): void;
@@ -4457,6 +4459,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return [...model.devices.values()];
     },
 
+    linkCount: () => model.links.size,
     linksAll() {
       return [...model.links.values()];
     },

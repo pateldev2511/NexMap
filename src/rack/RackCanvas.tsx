@@ -256,7 +256,7 @@ const RackFocusScene = memo(function RackFocusScene({
             <path d={dPath} fill="none" stroke="#ffffff" strokeWidth={0.9} strokeLinecap="round" opacity={op * 0.5} />
             {/* light packet travelling A→B — the cable "carries signal"; only while there are few
                 enough that animating them costs nothing */}
-            {cables.length <= 60 && (
+            {cables.length <= 24 && (
               <path
                 className={styles.cableFlow}
                 d={dPath}
