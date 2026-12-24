@@ -112,3 +112,12 @@ describe('parseRuleIntent — count', () => {
     expect(parseRuleIntent(text, ROLES)).toBeNull();
   });
 });
+
+describe('parseRuleIntent — device types', () => {
+  it('reads a type in every kind of rule, and a role of the same name wins', () => {
+    expect(parseRuleIntent('every switch connects to at least 2 routers')).toEqual({
+      kind: 'connectivity', fromRole: 'switch', target: 'router', min: 2,
+    });
+    expect(parseRuleIntent('no cameras may reach servers', ['Servers'])).toMatchObject({ fromRole: 'camera', target: 'Servers' });
+  });
+});

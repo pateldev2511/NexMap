@@ -436,3 +436,23 @@ describe('count rules', () => {
     expect(met.sourceId).toBeNull();
   });
 });
+
+describe('a device with no role goes by its type', () => {
+  const sw = dev({ name: 'SW1' });
+  const core = dev({ name: 'Core', role: 'core' });
+  const r1 = createDevice('router', 0, 0, L, { name: 'R1' });
+  const cam = createDevice('camera', 0, 0, L, { name: 'Cam', managementIp: '10.9.0.5' });
+
+  it('connectivity: counts by type, and leaves a device with a role to its role', () => {
+    const rule = createConnectivityRule('switch', 'router', 2);
+    const c = ctx([sw, core, r1], [link(sw.id, r1.id)]);
+    expect(evaluateCustomRules([rule], c)[0]!.objectIds).toEqual([sw.id]);
+    expect(explainOffenders(rule.id, [sw.id], c, [rule])[0]!.reason).toBe('links to 1 of ≥2 “router”');
+  });
+
+  it('isolation and placement', () => {
+    const c = ctx([cam, sw, r1], [link(cam.id, sw.id), link(sw.id, r1.id)], [createSubnet('10.20.0.0/24', { name: 'CCTV' })]);
+    const [iso, place] = [createIsolationRule('camera', 'router'), createPlacementRule('camera', 'CCTV')];
+    expect(evaluateCustomRules([iso, place], c).map((v) => v.objectIds)).toEqual([[cam.id], [cam.id]]);
+  });
+});
