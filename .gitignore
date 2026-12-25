@@ -2,6 +2,7 @@ node_modules
 dist
 dist-ssr
 dist-app
+dist-e2e
 /release/
 *.local
 .DS_Store

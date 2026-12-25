@@ -31,7 +31,7 @@ busy, Vite picks the next free one.
 | `npm run typecheck` | TypeScript project check |
 | `npm run e2e` | Browser tests (Playwright) against the dev server |
 | `npm run e2e:preview` | Browser tests against the **production build**, at `/` and at `/app/`: offline support, the service worker and the move from `/` to `/app/` |
-| `npm run e2e:browsers` | The browser tests in Firefox, WebKit and on two phones: see [below](#firefox-safari-and-phones) |
+| `npm run e2e:browsers` | The browser tests on a bundled copy in Firefox, WebKit and on two phones: see [below](#firefox-safari-and-phones) |
 | `npm run e2e:install` | Install the Playwright browsers once |
 | `npm run gen:readme-media` | Regenerate `docs/assets/nexmap-*.svg` and the flat ↔ 3D GIF from the export pipeline |
 | `npm run docs:screenshots` | Regenerate the guide's screenshots from the running dev server |
@@ -137,7 +137,7 @@ src/
   input/        the keyboard router and pointer gesture machine
   lib/          IP/CIDR, CSV, geometry, layout, health, prefs
   ui/           shell, panels, inspector, dialogs, launch screen
-e2e/            Playwright tests (dev server)
+e2e/            Playwright tests (dev server; other browsers use a bundled copy)
 e2e-preview/    Playwright tests (production build)
 scripts/        documentation media, screenshots, brand export, load measurement
 docs/           user guide, file format, brand, catalog sources

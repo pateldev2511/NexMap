@@ -33,7 +33,7 @@ test('theme follows the system live and is set before the app loads', async ({ p
 
   // With the app's own code held back, the page must already have the right theme.
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.route('**/src/main.tsx*', (r) => r.abort());
+  await page.route(/\/(src\/main\.tsx|assets\/index-[^/]*\.js)/, (r) => r.abort());
   await page.goto('/');
   await expect(html).toHaveAttribute('data-theme', 'dark');
 });

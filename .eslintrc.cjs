@@ -6,7 +6,7 @@ module.exports = {
     'plugin:@typescript-eslint/recommended',
     'plugin:react-hooks/recommended',
   ],
-  ignorePatterns: ['dist', 'dist-app', 'release', '.eslintrc.cjs', 'vite.config.ts'],
+  ignorePatterns: ['dist', 'dist-e2e', 'dist-app', 'release', '.eslintrc.cjs', 'vite.config.ts'],
   parser: '@typescript-eslint/parser',
   plugins: ['react-refresh'],
   rules: {
