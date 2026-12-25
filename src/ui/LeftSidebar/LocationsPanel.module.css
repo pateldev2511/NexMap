@@ -249,3 +249,22 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.inside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 10px;
+  font-size: 11px;
+  color: var(--chrome-fg-muted);
+}
+.inside select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 5px;
+  background: var(--canvas-bg);
+  color: var(--chrome-fg);
+  font: inherit;
+}

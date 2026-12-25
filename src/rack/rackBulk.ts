@@ -15,6 +15,7 @@ export const BULK_EDITABLE_FIELDS = [
   'assetTag',
   'warrantyExpiry',
   'powerFeed',
+  'priceUsd',
 ] as const;
 
 export type BulkEditableField = (typeof BULK_EDITABLE_FIELDS)[number];

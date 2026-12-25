@@ -72,6 +72,7 @@ import {
 import { isoProjectPx, isoUnprojectPx } from './iso';
 import { ISO_A, ISO_B, ISO_MATRIX, ISO_TILE } from './isoFloor';
 import { LinkLayer } from './LinkLayer';
+import { ZoneLabels } from './ZoneLabels';
 import { alongLine, carriedVlans } from './linkArt';
 import { vlanLooks as lookUpVlans } from '@/model/vlanLook';
 import { drawnLine, linkExtent } from './linkScene';
@@ -2190,7 +2191,6 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
               selected={selection.has(o.id)}
               dimmed={selection.size > 0 && !selection.has(o.id)}
               onPointerDown={onDevicePointerDown}
-              labelUpright={projection === 'iso' ? isoUprightTransform : undefined}
             />
           ))}
           </g>
@@ -2210,6 +2210,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             {projection === 'iso' ? FLOOR_ROUTE : FLAT_ROUTE}
           </LinkLayer>
           <g transform={onFloor}>
+            <ZoneLabels
+              shapes={shapes}
+              images={images}
+              selection={selection}
+              projection={projection}
+              upright={isoUprightTransform}
+            />
 
           {/* Relink handles for the selected connector(s) — scale-dependent, so
               they live here (a live overlay) rather than inside the memoized

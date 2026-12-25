@@ -40,6 +40,10 @@ describe('buildBom', () => {
     expect(bom.pricedCount).toBe(1);
     // The line mixes a priced + unpriced unit → line price is incomplete (undefined).
     expect(bom.lines[0]!.priceUsd).toBeUndefined();
+    // …whichever comes first.
+    const prices = [undefined, 5000, undefined, 100].map((priceUsd) => dev({ vendor: 'Dell', model: 'R660', priceUsd }));
+    expect(buildBom(prices).lines[0]!.priceUsd).toBeUndefined();
+    expect(buildBom(prices).totalPriceUsd).toBe(5100);
   });
 
   it('a fully-priced line carries its line total', () => {

@@ -14,9 +14,8 @@ on a Mac.
 in the same browser. If you see the launch screen, choose a designer. NexMap then asks
 **Recover your work?**
 
-**It offers another project than I expected.** Only the most recent one is offered. See
-[One project at a time](your-browser.md#one-project-at-a-time) for how to get to an earlier
-one.
+**It offers another project than I expected.** Every autosaved project is in the list, the
+newest first: scroll down. **More → Autosaved projects…** shows it again.
 
 **It is empty.** Check these:
 
@@ -29,7 +28,7 @@ one.
 **I deleted something by mistake.** Press <kbd>Ctrl</kbd>+<kbd>Z</kbd>. If you have closed
 the page since, open [Version history](versions.md).
 
-**I pressed Discard & start fresh.** That autosave is deleted for good. Look for a file. If
+**I discarded it.** That autosave is deleted for good. Look for a file. If
 you know the project's file, open it, and check **Version history**: versions are kept for
 each project.
 
@@ -41,7 +40,9 @@ each project.
 | **This browser is blocking site storage** | Your browser or an extension forbids it. Allow site data for `nexmap.xyz`, or save to a file each time |
 | Save makes a new file every time | Firefox and Safari can't do it another way. Use Chrome or Edge, or clean up now and then |
 | Save asks for a place again | The project was [recovered](saving.md#autosave-and-recovery), so it is no longer tied to its file. Pick the same file |
-| **This project is open in another tab** | NexMap is open elsewhere in this browser. Close the other tab, also one in another window |
+| **This project is open in another tab** | The same project is open elsewhere in this browser. Close it there, also in another window. Another project can be opened here meanwhile |
+| **The other tab is closed, but its latest autosave could not be read** | The tab stays view-only so that nothing is overwritten. Reload the page |
+| **This project has unsaved work from last time** | The file you opened differs from the autosave. **Recover** that and save it, or **Discard** it, then open the file again |
 | **This file was made with the NexMap desktop app** | [Web and desktop projects](limits.md#web-and-desktop-projects) are separate |
 | **This file uses schema …, but this app supports up to …** | It is from a newer version. Reload the page |
 | **File is not valid JSON** or **This file is damaged** | It isn't a NexMap project, or it was cut off while copying. Get it again from where it came |
@@ -69,7 +70,7 @@ If it is still empty, look in **Layers** for a hidden one.
 
 **I can't edit at all.** One of these is on: the [stress test](failures.md) (press
 <kbd>Esc</kbd>), the presentation (press <kbd>Esc</kbd>), or a view-only tab (close the
-other one).
+project in the other one).
 
 **My change jumps back.** A rule is [enforced](rules.md#enforce-a-rule). The message says
 which.

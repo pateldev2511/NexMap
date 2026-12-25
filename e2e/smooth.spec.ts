@@ -9,9 +9,10 @@ async function pinch(page: Page, x: number, y: number, total: number) {
   for (let i = 0; i < 14; i++) await page.mouse.wheel(0, total / 14);
   await page.keyboard.up('Control');
 }
-async function rack(page: Page) {
+async function rack(page: Page, hasAutosave = false) {
   await page.goto('/');
   await page.getByRole('button', { name: /Rack designer/i }).first().click();
+  if (hasAutosave) await page.getByRole('button', { name: 'Start fresh' }).click();
   await page.getByRole('button', { name: /Enterprise core \(42U\)/ }).click();
 }
 
@@ -23,7 +24,7 @@ test('one pinch roughly doubles the size, on the network and rack canvases alike
   for (const open of [null, rack]) {
     if (open) {
       await page.evaluate(() => localStorage.clear());
-      await open(page);
+      await open(page, true);
     }
     const before = await pct(page);
     await pinch(page, 640, 420, -70);
@@ -62,8 +63,8 @@ test('opening a file from the welcome screen shows it, not the welcome screen', 
   await page.context().clearCookies();
   await page.goto('/');
   await page.getByRole('button', { name: /Network Designer/ }).click();
-  const discard = page.getByRole('button', { name: /Discard/ }); // autosave recovery, if it got there first
-  if (await discard.isVisible().catch(() => false)) await discard.click();
+  const fresh = page.getByRole('button', { name: 'Start fresh' }); // autosave recovery
+  await fresh.click();
   await expect(page.getByRole('button', { name: /Branch office/ })).toBeVisible();
   await page.locator('input[type=file][accept*=nexmap]').last()
     .setInputFiles({ name: 'p.nexmap', mimeType: 'application/json', buffer: Buffer.from(doc) });

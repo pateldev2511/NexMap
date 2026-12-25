@@ -1,9 +1,12 @@
 /** First-run gallery (#69): shown for an untouched project, gone once it is edited. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { useProjectStore } from '@/store/projectStore';
 import { FirstRun, shouldShowFirstRun } from './FirstRun';
-import { createEmptyDocument } from '@/model/schema';
+import { projectSides } from '@/model/projectKind';
+import { isParked } from '@/model/parked';
+import { RACK_TEMPLATES } from '@/rack/rackTemplates';
+import { buildStart, type ProjectStart } from './projectStart';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 const s = () => useProjectStore.getState();
@@ -44,44 +47,88 @@ describe('shouldShowFirstRun', () => {
   });
 });
 
+function setup(extra: Partial<Parameters<typeof FirstRun>[0]> = {}) {
+  const props = { onStart: vi.fn(), onClose: vi.fn(), onOpenFile: vi.fn(), ...extra };
+  return { ...props, ...render(<FirstRun {...props} />) };
+}
+const kind = (name: RegExp) => screen.getByRole('radio', { name });
+
 describe('FirstRun', () => {
-  it('Escape and ✕ mean "blank project" without touching the document', () => {
-    const onBlank = vi.fn();
-    render(<FirstRun onDone={() => {}} onBlank={onBlank} />);
+  it('Escape and ✕ close it without touching the document, and ✕ says what that means', () => {
+    const { onClose, unmount } = setup();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: /Close and start/i }));
-    expect(onBlank).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: /Close and start with a blank project/ }));
+    expect(onClose).toHaveBeenCalledTimes(2);
     expect(s().docRevision).toBe(0);
+    unmount();
+    setup({ replacing: true });
+    expect(screen.getByRole('button', { name: 'Close and keep the open project' })).toBeInTheDocument();
   });
 
-  it('shows a message when the picked file cannot be read', async () => {
-    const onDone = vi.fn();
-    const { container } = render(<FirstRun onDone={onDone} />);
-    const file = new File(['x'], 'broken.nexmap');
-    Object.defineProperty(file, 'text', { value: () => Promise.reject(new Error('NotReadableError')) });
-    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Could not read “broken.nexmap”/));
-    expect(onDone).not.toHaveBeenCalled();
+  it('asks what to design, and each answer has its own starting points', () => {
+    const { onStart } = setup();
+    expect(kind(/^Network diagram/)).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^Branch office/ }));
+    expect(onStart).toHaveBeenLastCalledWith({ what: 'network', template: 'branch-office' });
+
+    fireEvent.click(kind(/^Racks/));
+    expect(screen.queryByRole('button', { name: /^Branch office/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^12U · 19" wall-mount/ }));
+    expect(onStart).toHaveBeenLastCalledWith({ what: 'rack', size: 'wall-12u' });
+    fireEvent.click(screen.getByRole('button', { name: /^Home lab \(6U\)/ }));
+    expect(onStart).toHaveBeenLastCalledWith({ what: 'rack', template: 'home-lab-6u' });
+
+    fireEvent.click(kind(/^Both/));
+    fireEvent.click(screen.getByRole('button', { name: /^Enterprise core/ }));
+    expect(onStart).toHaveBeenLastCalledWith({ what: 'both', template: 'ent-core-42u' });
   });
 
-  it('opening a file that needed repairs says what was repaired', async () => {
-    const doc = createEmptyDocument(NOW);
-    doc.project = { ...doc.project, name: 'Repaired' };
-    doc.racks.push({ id: 'r', name: 'MDF', ruHeight: 5000 });
-    doc.objects.push({
-      id: 'img', kind: 'image', x: 0, y: 0, width: 10, height: 10, layerId: doc.layers[0]!.id,
-      href: 'https://tracker.example/p.png',
-    });
-    const onDone = vi.fn();
-    const { container } = render(<FirstRun onDone={onDone} />);
+  it('starts on the kind it is given, and the arrow keys change it', () => {
+    setup({ initial: 'rack' });
+    const racks = kind(/^Racks/);
+    expect(racks).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(racks, { key: 'ArrowRight' });
+    expect(kind(/^Both/)).toHaveAttribute('aria-checked', 'true');
+    expect(document.activeElement).toBe(kind(/^Both/));
+    fireEvent.keyDown(kind(/^Both/), { key: 'ArrowRight' });
+    expect(kind(/^Network diagram/)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('hands over a picked file', () => {
+    const { onOpenFile, container } = setup();
     const file = new File(['x'], 'mine.nexmap');
-    Object.defineProperty(file, 'text', { value: () => Promise.resolve(JSON.stringify(doc)) });
     fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [file] } });
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(s().projectName).toBe('Repaired');
-    expect(s().racksAll()[0]!.ruHeight).toBe(1000);
-    expect(s().flash).toBe(
-      'Opened with 2 repairs: 1 image linked to an outside address was removed; 1 rack height was limited to 1000U.',
-    );
+    expect(onOpenFile).toHaveBeenCalledWith(file);
+  });
+});
+
+describe('buildStart', () => {
+  const sides = (start: ProjectStart) => {
+    const { doc, designer } = buildStart(start, NOW);
+    return { ...projectSides(doc), designer, name: doc.project.name, racks: doc.racks.length };
+  };
+
+  it('racks alone have nothing on a diagram, and open in the Rack Designer', () => {
+    expect(sides({ what: 'rack', size: 'wall-6u' })).toMatchObject({ network: false, rack: true, designer: 'rack', racks: 1 });
+    for (const t of RACK_TEMPLATES)
+      expect(sides({ what: 'rack', template: t.id }), t.id).toMatchObject({ network: false, rack: true, designer: 'rack', name: t.label });
+  });
+
+  it('both puts the network gear of the rack on the diagram, once each and spread out', () => {
+    const { doc, designer } = buildStart({ what: 'both', template: 'ent-core-42u' }, NOW);
+    expect(designer).toBe('network');
+    const drawn = doc.devices.filter((d) => !isParked(d));
+    expect(drawn.length).toBeGreaterThan(8);
+    expect(new Set(drawn.map((d) => `${d.x},${d.y}`)).size).toBe(drawn.length);
+    expect(drawn.every((d) => d.rackId && d.type !== 'ups' && d.type !== 'patch-panel')).toBe(true);
+  });
+
+  it('a network has no racks, and an unknown name still gives a project', () => {
+    expect(sides({ what: 'network', template: 'home-wifi' })).toMatchObject({ network: true, rack: false, designer: 'network' });
+    expect(sides({ what: 'rack', template: 'no-such' })).toMatchObject({ rack: true, racks: 1 });
+  });
+
+  it('gives the size that was picked', () => {
+    expect(buildStart({ what: 'rack', size: 'std-24u' }, NOW).doc.racks[0]).toMatchObject({ ruHeight: 24, depthMm: 550, name: '24U' });
   });
 });

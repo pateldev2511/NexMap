@@ -53,6 +53,11 @@ export function isCoupled(device: Device, iface: Interface): boolean {
   return coupledPartner(device, iface) !== undefined;
 }
 
+/** A device's sockets: its ports without the rear halves of joined pairs, which share one. */
+export function panelSockets(device: Device): Interface[] {
+  return (device.interfaces ?? []).filter((i) => i.side !== 'rear' || !isCoupled(device, i));
+}
+
 /**
  * Structural faults in `throughTo` wiring across all devices.
  *

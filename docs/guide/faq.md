@@ -47,7 +47,13 @@ Almost certainly not. Open NexMap again in the same browser, and it offers to re
 ### Where is my list of projects?
 
 There isn't one. Your files are the list: save each project as a `.nexmap` file in a folder
-of your choice. NexMap shows one project at a time.
+of your choice. What you didn't save is under **More → Autosaved projects…**, as long as the
+browser keeps it.
+
+### Can I plan a rack without drawing a network?
+
+Yes. Choose **Rack Designer** on the launch screen, or **New → Racks**. Nothing about a network
+diagram gets in the way, and you can [add one later](racks.md#from-rack-to-network-diagram).
 
 ### How do I use my project on another computer?
 

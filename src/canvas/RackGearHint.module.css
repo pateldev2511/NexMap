@@ -82,3 +82,20 @@
   font: 600 13px var(--font-ui);
   cursor: pointer;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.plain {
+  padding: 10px 14px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 10px;
+  background: none;
+  color: var(--chrome-fg);
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+}

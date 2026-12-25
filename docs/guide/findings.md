@@ -61,7 +61,7 @@ program. The app cleans up after itself when you delete something.
 | … occupies U…–U…, outside rack capacity (…U). | Warning | It sticks out above the top. Move it down, or make the rack higher |
 | … is … mm deep; … fits … mm. | Warning | It doesn't fit from front to back. Use a deeper rack, or check both depths |
 | … (… mm) and … (… mm) sit front and rear of the same U but need … mm | Warning | Two shallow devices back to back need more depth than the rack has. Move one |
-| … has … ports in …U. A 19" panel fits … keystones per row | Warning | A real panel of that height can't have so many ports. Give it more height, or split it |
+| … has … ports in …U. A 19" panel fits … keystones per row and two rows per U, so this needs …U | Warning | A real panel of that height can't have so many ports. Give it more height, or split it. The rear ports of a joined panel don't count |
 | … is wired through to itself. | Error | See below |
 | … is wired through to a port that no longer exists. | Error | See below |
 | … is wired through to a port on another device | Error | See below |
@@ -79,7 +79,7 @@ the panel and add a new one.
 | … points at a parent location that no longer exists | Warning | It is shown at the top level instead. Harmless |
 | More than one location here resolves to "…" | Warning | Two places side by side have the same name, so addresses are ambiguous. Rename one in **Locations** |
 | … (…) sits inside … (…), which is an unusual order. | Info | Such as a building inside a room. Change the kind if it was a mistake |
-| … references a location that no longer exists. | Warning | The rack or device has no place now. Set the rack's **Site** and [convert it again](places.md#give-your-racks-a-site) |
+| … references a location that no longer exists. | Warning | The rack or device has no place now. Set the rack's **Site** and [convert it again](places.md#say-where-something-stands) |
 
 ## Cabling in racks
 

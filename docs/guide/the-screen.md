@@ -1,6 +1,7 @@
 # The screen, part by part
 
-This page explains every part of the Network Designer. If you are new, begin with
+This page explains every part of the Network Designer. The
+[Rack Designer](racks.md) has a page of its own. If you are new, begin with
 [Getting started](first-project.md). Where it says <kbd>Ctrl</kbd>, use <kbd>Cmd</kbd>
 on a Mac.
 
@@ -14,15 +15,16 @@ From left to right:
 | --- | --- |
 | **Project name** | Click it and type to rename the project. An orange dot beside it means there are changes that are not in a file yet |
 | **Library**, **Inspector** | Show or hide the side panels |
-| **New** | Start another project (<kbd>Alt</kbd>+<kbd>N</kbd>) |
+| **New** | [Start another project](saving.md#start-another-project): a network diagram, racks or both (<kbd>Alt</kbd>+<kbd>N</kbd>) |
 | **Open** | Open a `.nexmap` file (<kbd>Ctrl</kbd>+<kbd>O</kbd>) |
 | **Save** | Save to a file (<kbd>Ctrl</kbd>+<kbd>S</kbd>) |
 | **NexText** | [Type a network as text](nextext.md) |
 | **Import** | [Bring in a file or command output](import.md) |
 | **Export** | [Make a picture, document or list](export.md) (<kbd>Ctrl</kbd>+<kbd>E</kbd>) |
-| **Views** | [Saved views](views.md#save-a-view): choose one, add one (**+**) or delete the current one (**×**) |
+| **Views** | [Saved views](views.md#save-a-view): choose one, add one (**+**), or rename or delete the current one |
 | **Undo**, **Redo** | Step back and forward |
-| **Switch designer** | Shows the designer you are in. Click it to open the same project in the other one |
+| **Add racks** or **Add a network diagram** | Shown while the project has only one of the two (*Switch designer: Add racks* to a screen reader). Click it to add the other |
+| **Switch designer** | When the project has both: shows the designer you are in. Click it to open the same project in the other one |
 | **Sounds and effects** | Turn clicks and animations on or off |
 | **Command** | The [command palette](command-palette.md) (<kbd>Ctrl</kbd>+<kbd>K</kbd>) |
 | **More** | Everything else, below |
@@ -43,7 +45,8 @@ phone they move to a second row that scrolls sideways.
 | **Share a safe copy…** | [A copy without names and addresses](present.md#share-a-safe-copy) |
 | **Protect with password…** | [Encrypt the saved file](saving.md#protect-a-file-with-a-password). Becomes **Change password…** and **Remove password** once there is one |
 | **Version history** | [Earlier versions](versions.md) |
-| **Open in Rack designer** | The same as **Switch designer** |
+| **Autosaved projects…** | [Work this browser kept](saving.md#autosave-and-recovery) from other projects |
+| **Add racks**, **Add a network diagram**, **Open in Rack designer**, **Open in Network designer** | The same as the button in the top bar |
 | **Dark theme** / **Light theme** | Change the colours of the app |
 | **Settings** | [Every option](settings.md) |
 | **Keyboard shortcuts** | The list of keys, with a link to this guide |

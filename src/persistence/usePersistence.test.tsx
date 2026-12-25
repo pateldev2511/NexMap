@@ -8,7 +8,7 @@
  * real); the File System Access picker and handles are faked in memory.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { DraftRecord } from './draft';
 
 const h = vi.hoisted(() => {
@@ -16,7 +16,6 @@ const h = vi.hoisted(() => {
     picker: (async () => {
       throw new Error('no picker set');
     }) as (opts?: unknown) => Promise<unknown>,
-    writer: null as null | ((isWriter: boolean) => void),
   };
   // Present before fsaccess loads, so canWriteBack is true (a Chromium-like browser).
   (globalThis as unknown as { showSaveFilePicker: unknown }).showSaveFilePicker = (o: unknown) =>
@@ -24,24 +23,16 @@ const h = vi.hoisted(() => {
   return state;
 });
 
-vi.mock('./locks', () => ({
-  acquireWriter: (cb: (isWriter: boolean) => void) => {
-    h.writer = cb;
-    return () => {};
-  },
-}));
-
 vi.mock('./draft', async (importOriginal) => {
   const real = await importOriginal<typeof import('./draft')>();
   return {
     ...real,
     putDraft: vi.fn(async () => ({ ok: true as const })),
-    readLatestDraft: vi.fn(async () => ({ ok: true as const, value: null })),
+    readDrafts: vi.fn(async () => ({ ok: true as const, value: [] as DraftRecord[] })),
     readDraft: vi.fn(async () => ({ ok: true as const, value: null })),
-    deleteDraft: vi.fn(async () => {}),
-    absorbStashedDraft: vi.fn(async () => {}),
+    deleteDraft: vi.fn(async () => true),
+    absorbStashedDrafts: vi.fn(async () => {}),
     stashDraftSync: vi.fn(() => true),
-    readStashedDraft: vi.fn(() => null),
   };
 });
 
@@ -49,6 +40,8 @@ import * as draft from './draft';
 import { usePersistence } from './usePersistence';
 import { useProjectStore } from '@/store/projectStore';
 import { createEmptyDocument, SCHEMA_VERSION } from '@/model/schema';
+import { installFakeLocks, removeFakeLocks } from '@/test/fakeLocks';
+import { holdProject, projectsInUse, type ProjectHold } from './locks';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 const s = () => useProjectStore.getState();
@@ -82,10 +75,27 @@ function rename(to: string) {
 }
 
 function render() {
-  const view = renderHook(() => usePersistence());
-  act(() => h.writer?.(true));
-  return view;
+  return renderHook(() => usePersistence());
 }
+
+/** What the database holds, for the hook to find. */
+function stored(...drafts: DraftRecord[]) {
+  vi.mocked(draft.readDrafts).mockResolvedValue({ ok: true, value: drafts });
+  vi.mocked(draft.readDraft).mockImplementation(async (id) => ({
+    ok: true,
+    value: drafts.find((d) => d.projectId === id) ?? null,
+  }));
+}
+
+/** Another tab that has a project open. */
+async function otherTab(projectId: string): Promise<ProjectHold> {
+  const hold = holdProject(projectId);
+  await hold.first;
+  return hold;
+}
+const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+
+const openId = () => s().getDocument().project.id;
 
 function docText(name: string): string {
   const doc = createEmptyDocument(NOW);
@@ -96,12 +106,16 @@ function docText(name: string): string {
 beforeEach(() => {
   disk.clear();
   vi.clearAllMocks();
+  stored();
+  installFakeLocks();
   act(() => {
     s().newProject(NOW);
     s().setReadOnly(false);
   });
 });
 afterEach(() => {
+  cleanup();
+  removeFakeLocks();
   vi.useRealTimers();
 });
 
@@ -376,58 +390,183 @@ describe('pending autosave (#53)', () => {
   });
 });
 
-describe('read-only second tab (#24)', () => {
-  function draftOf(name: string, projectId: string, updatedAt: string): DraftRecord {
-    const doc = createEmptyDocument(NOW);
-    doc.project = { ...doc.project, id: projectId, name };
-    doc.racks.push({ id: 'r', name: 'MDF', ruHeight: 42 });
-    return draft.makeDraft(doc, 1, updatedAt);
-  }
+function draftOf(name: string, projectId: string, updatedAt: string): DraftRecord {
+  const doc = createEmptyDocument(NOW);
+  doc.project = { ...doc.project, id: projectId, name };
+  doc.racks.push({ id: 'r', name: 'MDF', ruHeight: 42 });
+  return draft.makeDraft(doc, 1, updatedAt);
+}
 
-  it('gates autosave and draft deletion, then takes over with the newer draft', async () => {
-    vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({
-      ok: true,
-      value: draftOf('From tab one', 'p1', '2026-01-01T00:00:00.000Z'),
-    });
-    const { result } = renderHook(() => usePersistence());
-    act(() => h.writer?.(false));
+describe('the same project in a second tab (#24)', () => {
+  it('is view-only: no autosave, no discarding; then it takes over with the newer draft', async () => {
+    const other = await otherTab('p1');
+    stored(draftOf('From tab one', 'p1', '2026-01-01T00:00:00.000Z'));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    expect(result.current.recoverable[0]!.inUse).toBe(true);
+    expect(result.current.readOnly).toBe(false); // its own, empty project is free to edit
+
+    await act(() => result.current.discardDraft('p1'));
+    expect(draft.deleteDraft).not.toHaveBeenCalled();
+    expect(result.current.recoverable).toHaveLength(1);
+
+    putDraft.mockClear();
+    await act(async () => expect(await result.current.recover('p1')).toBe(true));
+    expect(s().projectName).toBe('From tab one');
     expect(result.current.readOnly).toBe(true);
     expect(result.current.status).toBe('readonly');
-    await waitFor(() => expect(result.current.recoverable).not.toBeNull());
-
-    act(() => result.current.discardDraft());
-    expect(draft.deleteDraft).not.toHaveBeenCalled();
-    expect(result.current.recoverable).not.toBeNull();
-
-    act(() => {
-      expect(result.current.recover()).toBe(true);
-    });
-    expect(s().projectName).toBe('From tab one');
-    expect(putDraft).not.toHaveBeenCalled();
+    expect(s().dirty).toBe(false);
+    vi.useFakeTimers();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    vi.useRealTimers();
+    expect(putDraft.mock.calls.map((c) => c[0].projectId)).not.toContain('p1');
 
     // Tab one kept working after this tab opened; then it closed.
-    vi.mocked(draft.readDraft).mockResolvedValueOnce({
-      ok: true,
-      value: draftOf('Edited later in tab one', 'p1', '2026-01-02T00:00:00.000Z'),
-    });
-    act(() => h.writer?.(true));
-    await waitFor(() => expect(s().projectName).toBe('Edited later in tab one'));
-    expect(result.current.readOnly).toBe(false);
+    stored(draftOf('Edited later in tab one', 'p1', '2026-01-02T00:00:00.000Z'));
+    await act(() => other.release());
+    await waitFor(() => expect(result.current.readOnly).toBe(false));
+    expect(s().projectName).toBe('Edited later in tab one');
     expect(result.current.status).not.toBe('readonly');
     expect(result.current.notice).toMatch(/latest autosave/);
   });
 
-  it('keeps its document when the stored draft is not newer', async () => {
-    const { result } = renderHook(() => usePersistence());
-    act(() => h.writer?.(false));
-    rename('Local view');
-    vi.mocked(draft.readDraft).mockResolvedValueOnce({
-      ok: true,
-      value: draftOf('Old', s().getDocument().project.id, '2000-01-01T00:00:00.000Z'),
+  it('stays view-only until the other tab\'s work has arrived, and for good if it cannot be read', async () => {
+    const other = await otherTab('p1');
+    stored(draftOf('Mine', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(() => result.current.recover('p1'));
+    let answer!: (r: { ok: false; message: string }) => void;
+    vi.mocked(draft.readDraft).mockReturnValueOnce(new Promise((r) => (answer = r)));
+    await act(() => other.release());
+    await settle();
+    expect(result.current.readOnly).toBe(true); // promoted, but not up to date yet
+    await act(async () => answer({ ok: false, message: 'boom' }));
+    expect(result.current.readOnly).toBe(true);
+    expect(result.current.notice).toMatch(/stays view-only so that nothing is overwritten/);
+  });
+
+  it('an old file of that project opened here takes the other tab\'s autosave when that tab closes', async () => {
+    const other = await otherTab('p1');
+    const { result } = render();
+    await settle();
+    const file = { ...draftOf('Old file', 'p1', NOW).doc };
+    await act(async () => expect(await result.current.openText(JSON.stringify(file))).toBe(true));
+    expect(result.current.readOnly).toBe(true);
+    // Autosaved long before the file was opened here, and still work that is nowhere else.
+    stored(draftOf('Unsaved in tab one', 'p1', '2020-01-01T00:00:00.000Z'));
+    await act(() => other.release());
+    await waitFor(() => expect(result.current.readOnly).toBe(false));
+    expect(s().projectName).toBe('Unsaved in tab one');
+  });
+
+  it('once it has taken over, a file of the project opens as usual, and stays editable', async () => {
+    const other = await otherTab('p1');
+    stored(draftOf('Theirs', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(() => result.current.recover('p1'));
+    await act(() => other.release());
+    await waitFor(() => expect(result.current.readOnly).toBe(false));
+    const file = draftOf('Opened on purpose', 'p1', NOW).doc;
+    await act(async () => expect(await result.current.openText(JSON.stringify(file))).toBe(true));
+    await settle();
+    expect(result.current.readOnly).toBe(false);
+    expect(s().projectName).toBe('Opened on purpose');
+  });
+
+  it('a double click on Recover does not lock the tab out of its own project', async () => {
+    stored(draftOf('Mine', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(async () => void (await Promise.all([result.current.recover('p1'), result.current.recover('p1')])));
+    await settle();
+    expect(s().projectName).toBe('Mine');
+    expect(result.current.readOnly).toBe(false);
+  });
+
+  it('does not take over after it has moved on to another project', async () => {
+    const other = await otherTab('p1');
+    stored(draftOf('Theirs', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(() => result.current.recover('p1'));
+    expect(result.current.readOnly).toBe(true);
+    act(() => s().newProject(NOW));
+    expect(result.current.readOnly).toBe(false); // a project of its own
+    rename('Something else');
+    await act(() => other.release());
+    await settle();
+    expect(s().projectName).toBe('Something else');
+    expect(await projectsInUse()).toEqual(new Set([openId()]));
+  });
+});
+
+describe('different projects in different tabs', () => {
+  it('both are edited and autosaved', async () => {
+    await otherTab('theirs');
+    vi.useFakeTimers();
+    const { result } = render();
+    rename('Mine');
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.readOnly).toBe(false);
+    expect(putDraft.mock.calls.at(-1)![0].name).toBe('Mine');
+    expect(await projectsInUse()).toEqual(new Set(['theirs', openId()]));
+  });
+
+  it('a project is let go only after its last autosave has landed', async () => {
+    const { result } = render();
+    await settle();
+    const first = openId();
+    rename('Last words');
+    let landed!: () => void;
+    putDraft.mockImplementationOnce(() => new Promise((r) => (landed = () => r({ ok: true }))));
+    act(() => s().newProject(NOW));
+    await settle();
+    expect(putDraft.mock.calls[0]![0]).toMatchObject({ projectId: first, name: 'Last words' });
+    const waiting = holdProject(first);
+    expect(await waiting.first).toBe(false); // still being written: nobody else may have it
+    landed();
+    await waitFor(() => expect(waiting.held).toBe(true));
+    expect(result.current.readOnly).toBe(false);
+  });
+
+  it('a last autosave that fails is put aside rather than dropped', async () => {
+    render();
+    await settle();
+    const first = openId();
+    rename('Last words');
+    putDraft.mockResolvedValueOnce({ ok: false, reason: 'error', message: 'disk said no' });
+    act(() => s().newProject(NOW));
+    await waitFor(() =>
+      expect(vi.mocked(draft.stashDraftSync)).toHaveBeenCalledWith(expect.objectContaining({ projectId: first })),
+    );
+  });
+
+  it('leaving puts aside the unconfirmed work of every project', async () => {
+    render();
+    await settle();
+    putDraft.mockImplementation(() => new Promise(() => {})); // torn down mid-write
+    rename('One');
+    act(() => s().newProject(NOW));
+    rename('Two');
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    putDraft.mockResolvedValue({ ok: true });
+    expect(vi.mocked(draft.stashDraftSync).mock.calls.map((c) => c[0].name).sort()).toEqual(['One', 'Two']);
+  });
+
+  it('only one of two tabs that recover the same project at once may edit it', async () => {
+    stored(draftOf('Wanted by both', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    let rival!: ProjectHold;
+    await act(async () => {
+      const mine = result.current.recover('p1');
+      rival = holdProject('p1');
+      await Promise.all([mine, rival.first]);
     });
-    act(() => h.writer?.(true));
-    await waitFor(() => expect(result.current.status).not.toBe('readonly'));
-    expect(s().projectName).toBe('Local view');
+    expect(s().projectName).toBe('Wanted by both');
+    expect(rival.held).toBe(result.current.readOnly); // never both, never neither
   });
 });
 
@@ -440,41 +579,94 @@ describe('recovery', () => {
     } as unknown as DraftRecord['doc'];
     delete (old as unknown as Record<string, unknown>).invariants;
     delete (old as unknown as Record<string, unknown>).customRules;
-    vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({ ok: true, value: draft.makeDraft(old, 1, NOW) });
+    stored(draft.makeDraft(old, 1, NOW));
     const { result } = render();
-    await waitFor(() => expect(result.current.recoverable).not.toBeNull());
-    act(() => {
-      expect(result.current.recover()).toBe(true);
-    });
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(async () => expect(await result.current.recover(old.project.id)).toBe(true));
     expect(s().getDocument().schemaVersion).toBe(SCHEMA_VERSION);
     expect(s().racksAll()).toHaveLength(1);
     // No file holds it, so New and Open must ask before replacing it.
     expect(s().dirty).toBe(true);
   });
+
+  it('offers every project; recovering or discarding one leaves the others stored', async () => {
+    const all = ['a', 'b', 'c'].map((id, i) => draftOf(id.toUpperCase(), id, `2026-01-0${3 - i}T00:00:00.000Z`));
+    stored(...all);
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable.map((x) => x.draft.name)).toEqual(['A', 'B', 'C']));
+    await act(() => result.current.discardDraft('b'));
+    expect(vi.mocked(draft.deleteDraft).mock.calls).toEqual([['b']]);
+    expect(result.current.recoverable.map((x) => x.draft.name)).toEqual(['A', 'C']);
+    await act(async () => expect(await result.current.recover('c')).toBe(true));
+    expect(s().projectName).toBe('C');
+    expect(result.current.recoverable).toEqual([]);
+    expect(draft.deleteDraft).toHaveBeenCalledTimes(1);
+    // Asked for again, without the one that is open.
+    await act(() => result.current.refreshRecoverable());
+    expect(result.current.recoverable.map((x) => x.draft.name)).toEqual(['A', 'B']);
+  });
+
+  it('a copy discarded in another tab meanwhile is not brought back', async () => {
+    stored(draftOf('Gone', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    stored();
+    await act(async () => expect(await result.current.recover('p1')).toBe(false));
+    expect(s().projectName).not.toBe('Gone');
+    expect(result.current.notice).toMatch(/no longer here/);
+    expect(await projectsInUse()).toEqual(new Set([openId()]));
+  });
+
+  it('an autosave says which file holds the same, until the next edit', async () => {
+    vi.useFakeTimers();
+    const { result } = render();
+    h.picker = vi.fn(async () => fakeHandle('A.nexmap'));
+    rename('Saved');
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(putDraft.mock.calls.at(-1)![0].inFile).toBeUndefined();
+    await act(() => result.current.save());
+    expect(putDraft.mock.calls.at(-1)![0]).toMatchObject({ name: 'Saved', inFile: 'A.nexmap' });
+    rename('Edited');
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(putDraft.mock.calls.at(-1)![0].inFile).toBeUndefined();
+  });
 });
 
-describe('another copy of the project whose draft is waiting', () => {
+describe('a file of a project that has an autosave from another session', () => {
   it('is reported when it differs from the draft, and only then', async () => {
     const mine = createEmptyDocument(NOW);
     mine.project = { ...mine.project, id: 'p-same', name: 'Edited last night' };
     mine.vlans.push({ id: 'v', vlanId: 10, name: 'Voice' });
-    vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({ ok: true, value: draft.makeDraft(mine, 1, NOW) });
+    stored(draft.makeDraft(mine, 1, NOW), draftOf('Unrelated', 'other', NOW));
     const { result } = render();
-    await waitFor(() => expect(result.current.recoverable).not.toBeNull());
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(2));
+    // Even after the question at launch was put aside: the draft is still there.
+    act(() => result.current.leaveRecoverable());
     const file = (doc: unknown) => ({ text: JSON.stringify(doc), handle: null, fileName: null });
-    expect(result.current.replacesDraft(file({ ...mine, vlans: [] }))).toBe(true);
-    expect(result.current.replacesDraft(file(mine))).toBe(false); // saved before closing: nothing to lose
-    expect(result.current.replacesDraft(file(createEmptyDocument(NOW)))).toBe(false); // another project
-    expect(result.current.replacesDraft({ text: 'not json', handle: null, fileName: null })).toBe(false);
+    const replaces = async (f: Parameters<typeof result.current.replacesDraft>[0]) => {
+      let answer!: boolean;
+      await act(async () => void (answer = await result.current.replacesDraft(f)));
+      return answer;
+    };
+    expect(await replaces(file(mine))).toBe(false); // saved before closing: nothing to lose
+    expect(await replaces(file(createEmptyDocument(NOW)))).toBe(false); // another project
+    expect(await replaces({ text: 'not json', handle: null, fileName: null })).toBe(false);
+    expect(result.current.recoverable).toEqual([]);
+    expect(await replaces(file({ ...mine, vlans: [] }))).toBe(true);
+    expect(result.current.recoverable.map((x) => x.draft.projectId)).toEqual(['p-same']);
+    // Once it has been open here, its autosave is this session's own work.
+    await act(() => result.current.recover('p-same'));
+    act(() => s().newProject(NOW));
+    expect(await replaces(file({ ...mine, vlans: [] }))).toBe(false);
   });
 });
 
 describe('draft read failures (#76)', () => {
   it('launch: a failed read shows a notice instead of silently starting fresh', async () => {
-    vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({ ok: false, message: 'boom' });
+    vi.mocked(draft.readDrafts).mockResolvedValueOnce({ ok: false, message: 'boom' });
     const { result } = renderHook(() => usePersistence());
     await waitFor(() => expect(result.current.notice).toMatch(/Couldn't read autosaved drafts/));
-    expect(result.current.recoverable).toBeNull();
+    expect(result.current.recoverable).toEqual([]);
   });
 });
 
@@ -526,34 +718,23 @@ describe('a load that had to repair the file says so (never silently)', () => {
   });
 
   it('recover: the notice lists the repairs', async () => {
-    vi.mocked(draft.readLatestDraft).mockResolvedValueOnce({
-      ok: true,
-      value: draft.makeDraft(damaged('Draft'), 1, NOW),
-    });
+    stored(draft.makeDraft(damaged('Draft'), 1, NOW));
     const { result } = render();
-    await waitFor(() => expect(result.current.recoverable).not.toBeNull());
-    act(() => {
-      expect(result.current.recover()).toBe(true);
-    });
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(async () => expect(await result.current.recover('p-damaged')).toBe(true));
     expect(s().racksAll()[0]!.ruHeight).toBe(1000);
     expect(result.current.notice).toMatch(SUMMARY);
     expect(result.current.notice).toMatch(/^Recovered with/);
   });
 
   it('taking over from another tab: the notice lists the repairs', async () => {
-    // Start from the mocks' defaults: no draft queued by an earlier test.
-    vi.mocked(draft.readLatestDraft).mockReset().mockResolvedValue({ ok: true, value: null });
-    vi.mocked(draft.readDraft).mockReset().mockResolvedValue({ ok: true, value: null });
-    const { result } = renderHook(() => usePersistence());
-    act(() => h.writer?.(false));
-    await act(async () => {}); // let the launch-time draft reads settle first
-    const projectId = s().getDocument().project.id;
-    vi.mocked(draft.readDraft).mockResolvedValueOnce({
-      ok: true,
-      value: draft.makeDraft(damaged('From the other tab', projectId), 1, '2099-01-01T00:00:00.000Z'),
-    });
-    act(() => h.writer?.(true));
-    await act(async () => {});
+    const other = await otherTab('p1');
+    stored(draftOf('Seen here', 'p1', NOW));
+    const { result } = render();
+    await waitFor(() => expect(result.current.recoverable).toHaveLength(1));
+    await act(() => result.current.recover('p1'));
+    stored(draft.makeDraft(damaged('From the other tab', 'p1'), 1, '2099-01-01T00:00:00.000Z'));
+    await act(() => other.release());
     await waitFor(() => expect(s().projectName).toBe('From the other tab'));
     expect(s().racksAll()[0]!.ruHeight).toBe(1000);
     expect(result.current.notice).toMatch(SUMMARY);

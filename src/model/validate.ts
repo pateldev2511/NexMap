@@ -20,8 +20,10 @@ import { couplingProblems } from './coupling';
 import {
   PORTS_PER_PANEL_ROW,
   patchPanelOverCapacity,
+  patchPanelRowCapacity,
   patchPanelRows,
 } from './panelDensity';
+import { panelSockets } from './coupling';
 import { cycleIds, duplicateSiblingTokens, oddNesting, orphanRefs } from './location';
 import { intToIpv4, usableHostRange } from '@/lib/ipam';
 import type {
@@ -63,7 +65,7 @@ export interface ValidationInput {
 
 /**
  * Rule: a patch panel carrying more keystones than its height can physically hold —
- * 48 ports in 1U needs ~744mm across a ~450mm panel. Reported, never auto-corrected:
+ * 96 ports in 1U, where two rows of 24 fit. Reported, never auto-corrected:
  * existing projects contain exactly this, and resizing someone's rack gear without
  * being asked would move everything mounted below it.
  */
@@ -71,14 +73,15 @@ function checkPatchPanelCapacity(devices: Device[]): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (const d of devices) {
     if (d.type !== 'patch-panel') continue;
-    const ports = d.interfaces?.length ?? 0;
+    // The rear of a joined pair is the back of the same socket, not another one.
+    const ports = panelSockets(d).length;
     const span = d.ruSpan ?? 1;
     if (!patchPanelOverCapacity(ports, span)) continue;
     issues.push({
       id: issueId(),
       severity: 'warn',
       code: 'patch-panel-over-capacity',
-      message: `${d.name} has ${ports} ports in ${span}U. A 19" panel fits ${PORTS_PER_PANEL_ROW} keystones per row, so this needs ${patchPanelRows(ports)}U — give it more height or split it.`,
+      message: `${d.name} has ${ports} ports in ${span}U. A 19" panel fits ${PORTS_PER_PANEL_ROW} keystones per row and two rows per U, so this needs ${Math.ceil(patchPanelRows(ports) / patchPanelRowCapacity(1))}U — give it more height or split it.`,
       objectIds: [d.id],
     });
   }
@@ -732,6 +735,7 @@ function checkOrphanedDevices(
   devices: Device[],
   links: Link[],
   rackCables: RackCable[],
+  hasRacks: boolean,
 ): ValidationIssue[] {
   if (devices.length <= 1) return [];
   const connected = new Set<string>();
@@ -770,7 +774,8 @@ function checkOrphanedDevices(
       });
     }
   }
-  if (passive > 0) {
+  // Only worth a word where there are racks: a UPS on a plain network drawing needs none.
+  if (passive > 0 && hasRacks) {
     issues.push({
       id: issueId(),
       severity: 'info',
@@ -896,7 +901,7 @@ export function validate({
     ...checkPortFit(devices, links, rackCables),
     ...checkDuplicateNames(devices),
     ...checkDeviceNames(devices),
-    ...checkOrphanedDevices(devices, links, rackCables),
+    ...checkOrphanedDevices(devices, links, rackCables, racks.length > 0 || devices.some((d) => d.rackId)),
   ];
 }
 

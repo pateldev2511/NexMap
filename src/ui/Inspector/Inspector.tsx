@@ -4,6 +4,7 @@ import { useProjectStore } from '@/store/projectStore';
 import type { CanvasObject, Device, DeviceType, Interface, Link } from '@/model/types';
 import { coupledPartner } from '@/model/coupling';
 import { linkMisfit } from '@/model/portFit';
+import { locationPath } from '@/model/location';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { isConfigurable } from '@/io/deviceConfig/syntax';
 import { requestDialog } from '@/ui/appEvents';
@@ -31,6 +32,9 @@ import {
   MAX_LABEL_HEIGHT,
   DEFAULT_LABEL_HEIGHT,
 } from '@/canvas/nodeCard';
+import { PairPorts } from '@/ui/PairPorts';
+import { PlaceSelect } from '@/ui/PlaceSelect';
+import { positiveOrNone } from '@/rack/numberField';
 import { PortTrace } from './PortTrace';
 import { deleteStakes, deviceStakes, ruleFixes, ruleFixLabel } from '@/model/ruleStakes';
 import { RichTextEditor } from './RichTextEditor';
@@ -113,6 +117,13 @@ function DeviceInspector({ device }: { device: Device }) {
     updateDevice(device.id, before, after);
     endEdit();
   }
+
+  // Locations are picked from the list on the left; without one there is nothing to pick.
+  const placed = useProjectStore((s) => s.locationsAll().length > 0);
+  const rackPlace = useProjectStore((s) => {
+    const at = s.racksAll().find((r) => r.id === device.rackId)?.locationId;
+    return at ? locationPath(s.locationsAll(), at) : '';
+  });
 
   const mgmtErr = ipError(device.managementIp);
   const subnetCount = useProjectStore((s) => s.subnetsAll().length);
@@ -324,6 +335,18 @@ function DeviceInspector({ device }: { device: Device }) {
         <Field label="Warranty expiry">
           <input type="date" value={device.warrantyExpiry ?? ''} onChange={(e) => set('warrantyExpiry', e.target.value)} onBlur={endEdit} />
         </Field>
+        <Field label="Price (USD)">
+          <input
+            type="number"
+            min={0}
+            step="any"
+            aria-label="Price (USD)"
+            title="For one of these. The bill of materials adds them up."
+            value={device.priceUsd ?? ''}
+            onChange={(e) => set('priceUsd', positiveOrNone(e.target.value))}
+            onBlur={endEdit}
+          />
+        </Field>
       </div>
 
       <div className={styles.group}>
@@ -335,6 +358,16 @@ function DeviceInspector({ device }: { device: Device }) {
             onBlur={endEdit}
           />
         </Field>
+        {placed && (
+          <Field label="Place">
+            <PlaceSelect
+              value={device.locationId}
+              none={rackPlace ? `Where its rack is: ${rackPlace}` : 'Not set'}
+              label="Place in Locations"
+              onChange={(at) => useProjectStore.getState().setDeviceLocation(device.id, at)}
+            />
+          </Field>
+        )}
         <Field label="Network role">
           <select
             value={device.topologyRole === 'logical' || device.topologyRole === 'physical-only' ? device.topologyRole : ''}
@@ -601,6 +634,7 @@ function InterfacesSection({ device }: { device: Device }) {
         <NexIcon name="plus" />
         <span>Add interface</span>
       </button>
+      <PairPorts device={device} className={styles.ifaceAdd} />
     </div>
   );
 }

@@ -11,7 +11,7 @@
  * and verified in-browser (jsdom has no real IndexedDB).
  */
 import type { NexMapDocument } from '@/model/types';
-import { readPref, removePref, writePref } from '@/lib/prefs';
+import { prefKeys, readPref, removePref, writePref } from '@/lib/prefs';
 
 export interface DraftRecord {
   projectId: string;
@@ -22,6 +22,8 @@ export interface DraftRecord {
   doc: NexMapDocument;
   /** The project's file has a password. The draft doesn't, so a recovery must ask for one again. */
   protected?: boolean;
+  /** The file that held exactly this when it was written. Absent for work that is in no file. */
+  inFile?: string;
 }
 
 export function makeDraft(
@@ -29,6 +31,7 @@ export function makeDraft(
   generation: number,
   now: string,
   isProtected = false,
+  inFile?: string,
 ): DraftRecord {
   return {
     projectId: doc.project.id,
@@ -38,6 +41,7 @@ export function makeDraft(
     deviceCount: doc.devices.length,
     doc,
     ...(isProtected ? { protected: true } : {}),
+    ...(inFile ? { inFile } : {}),
   };
 }
 
@@ -85,34 +89,26 @@ export function describeWork(doc: NexMapDocument): string {
     .join(' · ');
 }
 
-/**
- * Which designer a document opened from the launch screen (#23) lands in: the
- * Rack designer when everything in it lives in racks, else the Network designer.
- */
-export function designerFor(doc: NexMapDocument): 'network' | 'rack' {
-  const onCanvas =
-    doc.devices.some((d) => !d.rackId) ||
-    doc.links.length > 0 ||
-    (doc.objects ?? []).some((o) => o.kind !== 'text' || !o.rackScope);
-  return !onCanvas && len(doc.racks) > 0 ? 'rack' : 'network';
-}
-
 /** A draft is worth offering for recovery if it has meaningful work. */
 export function isRecoverable(draft: DraftRecord | null | undefined): draft is DraftRecord {
   return !!draft && hasMeaningfulWork(draft.doc);
 }
 
 /**
- * The newest recoverable draft. Eligibility is tested BEFORE recency: a blank
- * project autosaved after a real one (New, then reload) must not hide it.
+ * Every draft with work in it, the newest first, one for each project. Several lists may be
+ * joined (the database and what an unload left behind): the newer copy of a project wins.
  */
-export function pickRecoverable(all: readonly DraftRecord[]): DraftRecord | null {
-  return (
-    all
-      .filter(isRecoverable)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null
-  );
+export function recoverableDrafts(...lists: (readonly DraftRecord[])[]): DraftRecord[] {
+  const byProject = new Map<string, DraftRecord>();
+  for (const d of lists.flat()) {
+    const other = byProject.get(d.projectId);
+    if (!other || time(d) > time(other)) byProject.set(d.projectId, d);
+  }
+  // Judged by the newest copy: a project that was emptied on purpose doesn't come back.
+  return [...byProject.values()].filter(isRecoverable).sort((a, b) => time(b).localeCompare(time(a)));
 }
+
+const time = (d: DraftRecord): string => (typeof d.updatedAt === 'string' ? d.updatedAt : '');
 
 const DB_NAME = 'nexmap';
 const DB_VERSION = 1;
@@ -151,7 +147,15 @@ export type SaveResult =
   | { ok: false; reason: 'quota' | 'unavailable' | 'error'; message: string };
 
 /** Atomically persist a draft. Old record survives if this write fails. */
-export async function putDraft(draft: DraftRecord): Promise<SaveResult> {
+export const putDraft = (draft: DraftRecord): Promise<SaveResult> => write(draft, false);
+
+/**
+ * Persist a draft unless the database already has a newer copy of the project. The look and
+ * the write are one transaction, so another tab can't slip a newer copy in between them.
+ */
+export const putDraftIfNewer = (draft: DraftRecord): Promise<SaveResult> => write(draft, true);
+
+async function write(draft: DraftRecord, onlyIfNewer: boolean): Promise<SaveResult> {
   let db: IDBDatabase;
   try {
     db = await openDb();
@@ -177,7 +181,16 @@ export async function putDraft(draft: DraftRecord): Promise<SaveResult> {
     // value; that must report a failed autosave, not leave it "Saving…" forever.
     try {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(draft);
+      const store = tx.objectStore(STORE);
+      if (onlyIfNewer) {
+        const have = store.get(draft.projectId) as IDBRequest<DraftRecord | undefined>;
+        have.onsuccess = () => {
+          if (!have.result || time(have.result) < draft.updatedAt) store.put(draft);
+        };
+        have.onerror = () => failed(have.error);
+      } else {
+        store.put(draft);
+      }
       tx.oncomplete = () => resolve({ ok: true });
       tx.onabort = () => failed(tx.error);
     } catch (e) {
@@ -210,20 +223,29 @@ function readAll(db: IDBDatabase): Promise<DraftRead<DraftRecord[]>> {
   });
 }
 
-/** Newest recoverable draft (see pickRecoverable), or a failed read. */
-export async function readLatestDraft(): Promise<DraftRead<DraftRecord | null>> {
+/** Every draft worth offering (see recoverableDrafts), or a failed read. */
+export async function readDrafts(): Promise<DraftRead<DraftRecord[]>> {
+  const stashed = readStashedDrafts();
   let db: IDBDatabase;
   try {
     db = await openDb();
   } catch (e) {
-    return readFail(e, 'IndexedDB unavailable.');
+    return stashed.length ? { ok: true, value: recoverableDrafts(stashed) } : readFail(e, 'IndexedDB unavailable.');
   }
   const all = await readAll(db);
-  return all.ok ? { ok: true, value: pickRecoverable(all.value) } : all;
+  if (all.ok) return { ok: true, value: recoverableDrafts(all.value, stashed) };
+  return stashed.length ? { ok: true, value: recoverableDrafts(stashed) } : all;
 }
 
-/** One project's draft (any content), or a failed read. */
+/** One project's draft, the newer of the stored one and what an unload left behind. */
 export async function readDraft(projectId: string): Promise<DraftRead<DraftRecord | null>> {
+  const read = await readStored(projectId);
+  if (!read.ok) return read;
+  const stash = readStashedDraft(projectId);
+  return stash && (!read.value || stash.updatedAt > time(read.value)) ? { ok: true, value: stash } : read;
+}
+
+async function readStored(projectId: string): Promise<DraftRead<DraftRecord | null>> {
   let db: IDBDatabase;
   try {
     db = await openDb();
@@ -242,33 +264,23 @@ export async function readDraft(projectId: string): Promise<DraftRead<DraftRecor
   });
 }
 
-/** Newest recoverable draft, or null — also null when the read failed. Prefer readLatestDraft. */
-export async function getLatestDraft(): Promise<DraftRecord | null> {
-  const r = await readLatestDraft();
-  return r.ok ? r.value : null;
-}
-
-/** One project's draft, or null — also null when the read failed. Prefer readDraft. */
-export async function getDraft(projectId: string): Promise<DraftRecord | null> {
-  const r = await readDraft(projectId);
-  return r.ok ? r.value : null;
-}
-
-export async function deleteDraft(projectId: string): Promise<void> {
+/** Delete a project's draft for good. False when the browser wouldn't. */
+export async function deleteDraft(projectId: string): Promise<boolean> {
+  clearStashedDraft(projectId);
   let db: IDBDatabase;
   try {
     db = await openDb();
   } catch {
-    return;
+    return false;
   }
-  await new Promise<void>((resolve) => {
+  return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).delete(projectId);
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = () => resolve(false);
     } catch {
-      resolve();
+      resolve(false);
     }
   });
 }
@@ -277,11 +289,15 @@ export async function deleteDraft(projectId: string): Promise<void> {
  * Unload stash (#53). An IndexedDB write started in `pagehide` may never commit
  * once the page is torn down, so the edit still inside the autosave debounce is
  * also written SYNCHRONOUSLY to localStorage. The next launch folds it back into
- * IndexedDB (absorbStashedDraft) when it's newer than that project's record. If
+ * IndexedDB (absorbStashedDrafts) when it's newer than that project's record. If
  * the stash can't be written (storage blocked or full), the caller warns before
  * unload instead of dropping the edit silently.
+ *
+ * One entry for each project: tabs with different projects can close at the same moment.
  */
-const STASH_KEY = 'nexmap.pendingDraft';
+const STASH_PREFIX = 'nexmap.pendingDraft.';
+/** Up to 0.7 there was a single entry. */
+const OLD_STASH_KEY = 'nexmap.pendingDraft';
 
 /** Write a draft synchronously. Returns false if it didn't reach real storage. */
 export function stashDraftSync(draft: DraftRecord): boolean {
@@ -291,11 +307,13 @@ export function stashDraftSync(draft: DraftRecord): boolean {
   } catch {
     return false;
   }
-  return writePref(STASH_KEY, json);
+  return writePref(STASH_PREFIX + draft.projectId, json);
 }
 
-export function readStashedDraft(): DraftRecord | null {
-  const raw = readPref(STASH_KEY);
+const stashKeys = () => prefKeys(OLD_STASH_KEY).filter((k) => k === OLD_STASH_KEY || k.startsWith(STASH_PREFIX));
+
+function readStash(key: string): DraftRecord | null {
+  const raw = readPref(key);
   if (!raw) return null;
   try {
     const d = JSON.parse(raw) as DraftRecord;
@@ -311,29 +329,35 @@ export function readStashedDraft(): DraftRecord | null {
   }
 }
 
-export function clearStashedDraft(): void {
-  removePref(STASH_KEY);
+export function readStashedDrafts(): DraftRecord[] {
+  return stashKeys().flatMap((k) => readStash(k) ?? []);
+}
+
+export function readStashedDraft(projectId: string): DraftRecord | null {
+  return readStashedDrafts()
+    .filter((d) => d.projectId === projectId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
+}
+
+export function clearStashedDraft(projectId: string): void {
+  for (const k of stashKeys()) if (readStash(k)?.projectId === projectId) removePref(k);
 }
 
 /**
- * Fold a stash left by an unload back into IndexedDB, if it's newer than what
- * IndexedDB has for that project. Cleared once IndexedDB holds the newer copy.
+ * Fold what unloads left behind into IndexedDB, each where it is newer than the record there.
+ * One that can't be written stays for a later launch: it is never the thing that's lost, and
+ * readDrafts offers it meanwhile.
  */
-export async function absorbStashedDraft(): Promise<void> {
-  const stash = readStashedDraft();
-  if (!stash) {
-    clearStashedDraft(); // unreadable leftovers
-    return;
+export async function absorbStashedDrafts(): Promise<void> {
+  for (const key of stashKeys()) {
+    const raw = readPref(key);
+    const stash = readStash(key);
+    if (!stash) {
+      removePref(key); // unreadable leftovers
+      continue;
+    }
+    const result = await putDraftIfNewer(stash);
+    // Another tab may have left a newer one under this key meanwhile.
+    if (result.ok && readPref(key) === raw) removePref(key);
   }
-  const read = await readDraft(stash.projectId);
-  // Couldn't look: we can't know whether the stash is newer. Keep it and write
-  // nothing — a later launch retries, and the stash is never the thing that's lost.
-  if (!read.ok) return;
-  const current = read.value;
-  if (current && current.updatedAt >= stash.updatedAt) {
-    clearStashedDraft();
-    return;
-  }
-  const result = await putDraft(stash);
-  if (result.ok) clearStashedDraft();
 }

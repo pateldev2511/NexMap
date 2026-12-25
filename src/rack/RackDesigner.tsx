@@ -50,12 +50,15 @@ import { PartsListPanel } from './PartsListPanel';
 import { COLOR_BY_MODES, colorByLegend, failedFeed, type ColorByMode } from './rackColorBy';
 import { rackInsights, type RackInsight } from './rackInsights';
 import { rackHealthScore } from './rackHealthScore';
-import { bomCsv } from './rackBom';
+import { bomCsv, buildBom } from './rackBom';
 import { rackHits, stepHit } from './rackSearch';
 import { gearSpan, isMounted, placingFor, positionLabel, unplacedGear, type PlacingGear } from './unplaced';
 import { onRackAction, type RackAction } from './rackCommands';
 import { RackSettings } from './RackSettings';
-import { amountOrNone } from './numberField';
+import { amountOrNone, positiveOrNone } from './numberField';
+import { panelSockets } from '@/model/coupling';
+import { PairPorts } from '@/ui/PairPorts';
+import { LocationsPanel } from '@/ui/LeftSidebar/LocationsPanel';
 import { hasBulkChanges } from './rackBulk';
 import { validatePhoto, isRasterPhotoDataUri, PHOTO_ACCEPT } from './rackPhotoUpload';
 import { deviceFaceParts, RACK_ART_DEFS } from './rackDeviceArt';
@@ -143,6 +146,14 @@ function insightGroup(insight: RackInsight): InsightGroup {
     return 'Inventory';
   }
   return 'Planning';
+}
+
+/** How far the costing is: a total only ever covers what has a price. */
+function priced(devices: Device[]): string {
+  const { pricedCount: n, totalPriceUsd } = buildBom(devices);
+  if (n === 0) return 'no prices yet (Asset tab)';
+  const total = totalPriceUsd.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return n === devices.length ? `${total} in all` : `${total} for the ${n} with a price`;
 }
 
 function missingInventoryFields(d: Device): string[] {
@@ -1958,6 +1969,18 @@ export function RackDesigner() {
                 />
               </div>
               <div className={styles.field}>
+                <label>Price of each (USD)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  aria-label="Price of each (USD)"
+                  value={bulkPatch.priceUsd ?? ''}
+                  placeholder="Keep unchanged…"
+                  onChange={(e) => setBulkPatch((p) => ({ ...p, priceUsd: positiveOrNone(e.target.value) }))}
+                />
+              </div>
+              <div className={styles.field}>
                 <label>Asset tag prefix</label>
                 <input
                   value={assetPrefix}
@@ -2019,7 +2042,7 @@ export function RackDesigner() {
                 <div className={styles.inspectorPane}>
                   <div className={styles.kv}><span>Type</span><b>{selected.type}</b></div>
                   <div className={styles.kv}><span>Position</span><b>{positionLabel(selected, racks)}</b></div>
-                  <div className={styles.kv}><span>Ports</span><b>{selected.interfaces?.length ?? 0}</b></div>
+                  <div className={styles.kv}><span>Ports</span><b>{panelSockets(selected).length}</b></div>
                   <div className={styles.rowBtns}>
                     {isMounted(selected, racks) && (
                       <>
@@ -2253,6 +2276,7 @@ export function RackDesigner() {
                     );
                   })}
                   <button className={styles.connectBtn} onClick={openConnectFromSelected}>+ Cable from this device…</button>
+                  <PairPorts device={selected} className={styles.connectBtn} />
                 </div>
               )}
               {inspectorTab === 'asset' && (
@@ -2270,6 +2294,7 @@ export function RackDesigner() {
                   <div className={styles.field}><label>Asset tag</label><input value={selected.assetTag ?? ''} onChange={(e) => updateSelected('assetTag', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Owner</label><input value={selected.owner ?? ''} onChange={(e) => updateSelected('owner', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Warranty expiry</label><input type="date" value={selected.warrantyExpiry ?? ''} onChange={(e) => updateSelected('warrantyExpiry', e.target.value)} onBlur={commitSelectedEdit} /></div>
+                  <div className={styles.field}><label>Price (USD)</label><input type="number" min={0} step="any" aria-label="Price (USD)" title="For one of these. The bill of materials adds them up." value={selected.priceUsd ?? ''} onChange={(e) => updateSelected('priceUsd', positiveOrNone(e.target.value))} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Notes</label><textarea value={selected.notes ?? ''} onChange={(e) => updateSelected('notes', e.target.value)} onBlur={commitSelectedEdit} /></div>
                 </div>
               )}
@@ -2279,6 +2304,10 @@ export function RackDesigner() {
           ) : (
             <>
               <RackSettings key={rack.id} rack={rack} onDelete={deleteCurrentRack} />
+              <details className={styles.places}>
+                <summary>Locations</summary>
+                <LocationsPanel picks="gear" />
+              </details>
               <div className={styles.emptyMicro}>Select gear to manage it, or drag equipment from the library to build the rack.</div>
             </>
           )}
@@ -2471,7 +2500,7 @@ export function RackDesigner() {
                 <b>Inventory audit</b>
                 <span>Every item to buy, with models and prices.</span>
                 <small className={styles.exportScope}>
-                  BOM: {handoff.bom.label}, {handoff.bom.devices.length} device{handoff.bom.devices.length === 1 ? '' : 's'} → {handoffFileName(handoff, 'bom', 'csv')}
+                  BOM: {handoff.bom.label}, {handoff.bom.devices.length} device{handoff.bom.devices.length === 1 ? '' : 's'}, {priced(handoff.bom.devices)} → {handoffFileName(handoff, 'bom', 'csv')}
                 </small>
                 <div className={styles.rowBtns}>
                   <button className={styles.btn} onClick={exportBom}>BOM</button>

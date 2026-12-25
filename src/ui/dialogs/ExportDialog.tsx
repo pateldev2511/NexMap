@@ -4,6 +4,7 @@ import {
   exportDiagramSvg,
   formatHasScope,
   runExport,
+  withoutLayers,
   sceneNetworkDoc,
   type ExportFormat,
   type ExportOptions,
@@ -73,6 +74,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const [format, setFormat] = useState<ExportFormat>('png');
   const [scope, setScope] = useState<Scope>('all');
+  const [withHidden, setWithHidden] = useState(false);
   const [scale, setScale] = useState(2);
   const [transparent, setTransparent] = useState(true);
   const [bgColor, setBgColor] = useState('#ffffff');
@@ -104,6 +106,21 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const hasScope = formatHasScope(format);
   const effectiveScope: Scope = hasScope ? scope : 'all';
 
+  // What the canvas hides: the layers that are off now, by hand or by the view in use.
+  const hidden = useMemo(() => {
+    void rev;
+    const st = store();
+    const layers = new Set(st.layersAll().filter((l) => !st.isLayerVisible(l.id)).map((l) => l.id));
+    const all = { devices: st.devicesAll(), links: st.linksAll(), objects: st.objectsAll().filter((o) => o.kind !== 'text' || !o.rackScope) };
+    const shown = withoutLayers(all, layers);
+    return {
+      layers,
+      count:
+        all.devices.length - shown.devices.length + (all.links.length - shown.links.length) + (all.objects.length - shown.objects.length),
+    };
+  }, [rev, store]);
+  const leaveOut = withHidden ? undefined : hidden.layers;
+
   // Scope the scene to the selection if requested (and the format honors a scope).
   const scene = useMemo((): ExportScene => {
     void rev;
@@ -119,9 +136,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       doc,
       // Rules describe the whole design, so they're never cut to the export scope.
       rules: documentRules(doc),
+      hiddenLayers: leaveOut,
     };
     if (effectiveScope === 'all')
-      return { devices: allD, links: allL, objects: allO, ...whole };
+      return withoutLayers({ devices: allD, links: allL, objects: allO, ...whole }, leaveOut);
     const sel = new Set(selection);
     const selectedLinks = allL.filter((l) => sel.has(l.id));
     const endpointIds = new Set<string>();
@@ -141,7 +159,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           sel.has(l.targetId)),
     );
     return { devices, links, objects, ...whole };
-  }, [effectiveScope, selection, store, rev, projectName]);
+  }, [effectiveScope, selection, store, rev, projectName, leaveOut]);
 
   // Artwork loads off the render path; until then the preview shows lettered tiles.
   const [sprites, setSprites] = useState<SpriteData>();
@@ -390,6 +408,16 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               </>
             )}
 
+            {hidden.count > 0 && effectiveScope === 'all' && format !== 'csv-rules' && format !== 'doc-md' && (
+              <>
+                <label>Hidden layers</label>
+                <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input type="checkbox" checked={withHidden} onChange={(e) => setWithHidden(e.target.checked)} />
+                  Include what is on them ({hidden.count} item{hidden.count === 1 ? '' : 's'})
+                </label>
+              </>
+            )}
+
             {isRaster && (
               <>
                 <label>Scale / DPI</label>
@@ -561,6 +589,17 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                 : format === 'html'
                   ? `A single self-contained .html file with a pan/zoom viewer — opens in any browser, 100% local, no NexMap needed (${countSummary}${rulesNote}).`
                   : `Exports ${scope === 'selection' ? 'the selection' : 'the whole diagram'} (${countSummary}${format === 'pdf' ? rulesNote : ''}).`}
+            {hidden.count > 0 && effectiveScope === 'all' && (
+              <div>
+                {format === 'csv-rules' || format === 'doc-md'
+                  ? 'Covers the whole design, hidden layers too.'
+                  : withHidden
+                    ? 'Hidden layers are included.'
+                    : format === 'zip' || format === 'doc-html'
+                      ? 'The picture leaves out hidden layers. The lists cover the whole design.'
+                      : `Leaves out ${hidden.count} item${hidden.count === 1 ? '' : 's'} on hidden layers.`}
+              </div>
+            )}
           </div>
           {msg && (
             <div

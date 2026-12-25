@@ -12,6 +12,9 @@ import { NexIcon } from './icons/NexIcon';
 import { NexMapLogo } from './deck/NexMapLogo';
 import { APP_VERSION } from '../model/schema';
 import { CATEGORY_LABEL, TEMPLATES, type TemplateCategory } from '../model/templates';
+import type { Designer } from '../model/projectKind';
+import { RACK_TEMPLATES } from '../rack/rackTemplates';
+import type { ProjectStart } from './firstrun/projectStart';
 import { PEN_MARKS, type PenMark } from './home/art/penMarks';
 import { DeckLauncher, ReelLightbox, type LaunchAction } from './home/HomeOverlays';
 import { stageAt, storyProgress } from './home/storyStage';
@@ -21,7 +24,7 @@ import type { SiteSceneHandle, SiteSceneStatus } from './home/scene/SiteScene';
 import { IS_MAC } from '@/lib/platform';
 import styles from './DesignerChooser.module.css';
 
-export type DesignerMode = 'network' | 'rack';
+export type DesignerMode = Designer;
 
 // The 3D model is its own chunk: the entry buttons paint and work before it arrives.
 const SiteScene = lazy(() =>
@@ -105,14 +108,17 @@ function Jack() {
 export function DesignerChooser({
   onPick,
   onOpen,
-  onTemplate,
+  onStart,
+  onBoth,
   theme,
   onToggleTheme,
 }: {
   onPick: (mode: DesignerMode) => void;
   onOpen?: () => void;
-  /** Start from a ready-made design (a key of TEMPLATES). */
-  onTemplate?: (key: string) => void;
+  /** Start from a ready-made network or rack. */
+  onStart?: (start: ProjectStart) => void;
+  /** Start a project with racks and a diagram. */
+  onBoth?: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }) {
@@ -170,17 +176,34 @@ export function DesignerChooser({
         icon: 'open-file',
         run: () => onOpen(),
       });
-    if (onTemplate)
+    if (onBoth)
+      list.push({
+        id: 'both',
+        label: 'Racks and a diagram in one project',
+        hint: 'Start with both',
+        icon: 'fabric',
+        run: () => onBoth(),
+      });
+    if (onStart) {
       for (const t of TEMPLATES) {
         if (t.key === 'blank') continue;
         list.push({
           id: `template-${t.key}`,
           label: t.name,
-          hint: 'Template',
-          icon: 'new-file',
-          run: () => onTemplate(t.key),
+          hint: 'Ready-made network',
+          icon: 'connect',
+          run: () => onStart({ what: 'network', template: t.key }),
         });
       }
+      for (const t of RACK_TEMPLATES)
+        list.push({
+          id: `rack-${t.id}`,
+          label: t.label,
+          hint: 'Ready-made rack',
+          icon: 'rack',
+          run: () => onStart({ what: 'rack', template: t.id }),
+        });
+    }
     if (onToggleTheme)
       list.push({
         id: 'theme',
@@ -190,7 +213,7 @@ export function DesignerChooser({
         run: () => onToggleTheme(),
       });
     return list;
-  }, [onPick, onOpen, onTemplate, onToggleTheme, theme]);
+  }, [onPick, onOpen, onStart, onBoth, onToggleTheme, theme]);
 
   // ⌘K / Ctrl+K opens quick launch here, as it does in the editor.
   useEffect(() => {
@@ -391,7 +414,7 @@ export function DesignerChooser({
                 className={`${styles.headline} ${styles.reveal}`}
                 style={{ animationDelay: '60ms' }}
               >
-                Draw the network{' '}
+                Draw it{' '}
                 <span className={styles.penWord}>
                   before
                   <Pen mark={PEN_MARKS.underline} className={styles.penUnderline} />
@@ -402,9 +425,9 @@ export function DesignerChooser({
                 className={`${styles.sub} ${styles.reveal}`}
                 style={{ animationDelay: '120ms' }}
               >
-                NexMap is a drawing board for networks and racks. It checks your work as
-                you draw, shows what goes dark when a cable fails, and writes the
-                documentation. Everything stays on this device.
+                NexMap has two drawing boards: one for networks and one for racks. Use
+                either, or both in one project. It checks your work as you draw and writes
+                the documentation. Everything stays on this device.
               </p>
 
               <div
@@ -434,7 +457,9 @@ export function DesignerChooser({
                   </span>
                   <Jack />
                   <span className={styles.portTitle}>Rack Designer</span>
-                  <span className={styles.portDesc}>Lay out a rack, unit by unit</span>
+                  <span className={styles.portDesc}>
+                    Lay out a rack and cable it. No diagram needed
+                  </span>
                   <span className={styles.portGo} aria-hidden="true">
                     <NexIcon name="arrow-up" />
                   </span>
@@ -451,13 +476,19 @@ export function DesignerChooser({
                     Open a .nexmap file
                   </button>
                 )}
-                {onTemplate && (
+                {onStart && (
                   <button
                     className={styles.minorBtn}
                     onClick={() => scrollToEl(templatesRef.current, -56)}
                   >
                     <NexIcon name="new-file" />
                     Start from a template
+                  </button>
+                )}
+                {onBoth && (
+                  <button className={styles.minorBtn} onClick={onBoth}>
+                    <NexIcon name="fabric" />
+                    Design both
                   </button>
                 )}
                 <button
@@ -547,7 +578,7 @@ export function DesignerChooser({
             ))}
           </div>
 
-          {onTemplate && (
+          {onStart && (
             <section
               ref={templatesRef}
               className={styles.templates}
@@ -565,13 +596,15 @@ export function DesignerChooser({
                 if (items.length === 0) return null;
                 return (
                   <div key={cat} className={styles.templateGroup}>
-                    <h3 className={styles.templateGroupTitle}>{CATEGORY_LABEL[cat]}</h3>
+                    <h3 className={styles.templateGroupTitle}>
+                      Networks · {CATEGORY_LABEL[cat]}
+                    </h3>
                     <div className={styles.templateGrid}>
                       {items.map((t) => (
                         <button
                           key={t.key}
                           className={styles.template}
-                          onClick={() => onTemplate(t.key)}
+                          onClick={() => onStart({ what: 'network', template: t.key })}
                         >
                           <strong>{t.name}</strong>
                           <span>{t.description}</span>
@@ -581,6 +614,21 @@ export function DesignerChooser({
                   </div>
                 );
               })}
+              <div className={styles.templateGroup}>
+                <h3 className={styles.templateGroupTitle}>Racks</h3>
+                <div className={styles.templateGrid}>
+                  {RACK_TEMPLATES.map((t) => (
+                    <button
+                      key={t.id}
+                      className={styles.template}
+                      onClick={() => onStart({ what: 'rack', template: t.id })}
+                    >
+                      <strong>{t.label}</strong>
+                      <span>{t.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </section>
           )}
 

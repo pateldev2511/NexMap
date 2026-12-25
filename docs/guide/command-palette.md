@@ -13,7 +13,7 @@ letters of what you want.
 - Every command that changes the design is one step to undo.
 
 On the launch screen the same keys open a smaller list: the two designers, opening a file
-and the examples.
+and the examples of networks and racks.
 
 ## Build and connect
 
@@ -86,10 +86,10 @@ NexMap offers to declare it. See
 | **Color by VLAN**, **Color by Subnet**, **Color by Site**, **Color by Location**, **Color by Status**, **Color by Vendor** | [Colour the diagram](views.md#colour-the-diagram). **Turn colors off** ends it |
 | **Route selected link(s) around obstacles** | Bends the selected links around devices |
 | **Presentation mode**, **Topology outline (accessible list)** | [Present](present.md#present-your-design), or read the design as a list |
-| **Open in Rack designer**, **Open in Network designer** | Change designer |
+| **Open in Rack designer**, **Open in Network designer**, **Add racks**, **Add a network diagram** | Change designer, or add the other kind to the project |
 | **Toggle theme**, **Settings**, **Turn sounds and effects off** | Change the app |
 | **Keyboard shortcuts**, **About & privacy** | Help |
-| **New project**, **Open .nexmap…**, **Save** | [Files](saving.md) |
+| **New project…**, **Open .nexmap…**, **Save**, **Autosaved projects…** | [Files](saving.md) |
 | **Import…**, **Export…** | [Import](import.md) and [export](export.md) |
 | **Share a safe copy…** | [Without names and addresses](present.md#share-a-safe-copy) |
 | **Protect with a password…** | [Encrypt the file](saving.md#protect-a-file-with-a-password). Later: **Change the project password…** |
@@ -109,7 +109,8 @@ NexMap offers to declare it. See
 | **Show or hide device names on the rack**, **Annotate all devices in the rack**, **Add a title block to the rack**, **Add a cable legend to the rack** | [Finish the drawing](rack-lists.md#finish-the-drawing) |
 | **Export handoff (install packet, cable schedule, BOM, rack elevation)…** | [Hand it over](rack-lists.md) |
 
-The file, view and help commands above are there too.
+The file, view and help commands above are there too. Commands about the network, such as rules
+and device configurations, only appear when the project has a diagram.
 
 In a [view-only tab](saving.md#two-tabs) the palette offers only what doesn't change the
-project.
+project, and **New project…** and **Open .nexmap…**.

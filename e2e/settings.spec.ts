@@ -65,6 +65,7 @@ test('accent, density and text size apply at once, persist, and reset by section
   await expect(page.locator('g[data-id]').first().or(page.getByRole('dialog'))).toBeVisible();
   const recover = page.getByRole('button', { name: /Recover/ });
   if (await recover.isVisible()) await recover.click();
+  await expect(page.getByText('Recover your work?')).toHaveCount(0);
   dialog = await openSettings(page);
   await dialog.getByRole('button', { name: 'Reset Appearance to defaults' }).click();
   expect(await cssVar(page, '--accent')).toBe(blue);
@@ -182,6 +183,7 @@ test('search narrows the list, and Escape clears it before closing', async ({ pa
   const recover = page.getByRole('button', { name: /Recover/ });
   await expect(page.locator('g[data-id]').first().or(recover)).toBeVisible();
   if (await recover.isVisible()) await recover.click();
+  await expect(page.getByText('Recover your work?')).toHaveCount(0);
   await openSettings(page);
   const jump = dialog.getByRole('button', { name: 'Canvas', exact: true });
   await jump.click();

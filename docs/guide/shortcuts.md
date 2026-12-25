@@ -2,52 +2,54 @@
 
 On a Mac, use <kbd>Cmd</kbd> wherever this page says <kbd>Ctrl</kbd>, and
 <kbd>Option</kbd> for <kbd>Alt</kbd>. In the app, press <kbd>?</kbd> or choose **More →
-Keyboard shortcuts** for a short list.
+Keyboard shortcuts** for a short list of the ones that work in the designer you are in.
 
 Shortcuts don't work while you are typing in a field. Press <kbd>Esc</kbd> or click the
 canvas first.
 
 ## The list in the app
 
-| Keys | What it does |
-| --- | --- |
-| <kbd>Alt</kbd>+<kbd>N</kbd> | New project |
-| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open .nexmap |
-| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save |
-| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Export |
-| <kbd>Alt</kbd>+<kbd>H</kbd> | Version history |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
-| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Duplicate selection |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> | Copy / cut selection |
-| <kbd>Ctrl</kbd>+<kbd>V</kbd> | Paste devices, CSV rows or an image |
-| Double-click text | Edit text on canvas |
-| <kbd>Delete</kbd> / <kbd>Backspace</kbd> | Delete selection |
-| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Group (add Shift to ungroup) |
-| <kbd>Ctrl</kbd>+<kbd>]</kbd>+<kbd>[</kbd> | Bring forward / send backward |
-| Arrow keys | Move selection by a pixel (add Shift for a grid step); in a rack, by one U |
-| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Command palette |
-| <kbd>Tab</kbd> | Focus next device |
-| <kbd>Enter</kbd> / <kbd>Space</kbd> | Select focused device |
-| <kbd>V</kbd> | Select tool |
-| <kbd>Q</kbd> | Lasso select tool |
-| <kbd>H</kbd> | Pan tool |
-| <kbd>C</kbd> | Connect tool (network) / Cable tool (rack) |
-| <kbd>T</kbd> | Text note tool |
-| <kbd>R</kbd> | Zone / shape tool |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find device |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tidy up (keeps your arrangement) |
-| Scroll / two-finger | Pan |
-| <kbd>Ctrl</kbd>+<kbd>Scroll</kbd> | Zoom |
-| <kbd>Space</kbd>+drag | Pan |
-| Right / Middle-drag | Pan |
-| <kbd>Ctrl</kbd>+<kbd>0</kbd> | Fit to screen |
-| <kbd>2</kbd> | Zoom to selection |
-| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
-| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> | Zoom in / out |
-| Hold <kbd>Alt</kbd> | Suspend grid snap |
-| <kbd>Esc</kbd> | Deselect / cancel |
+| Keys | What it does | Designer |
+| --- | --- | --- |
+| <kbd>Alt</kbd>+<kbd>N</kbd> | New project | Both |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open .nexmap | Both |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save | Both |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Export | Both |
+| <kbd>Alt</kbd>+<kbd>H</kbd> | Version history | Both |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo | Both |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo | Both |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all | Network |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Duplicate selection | Network |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> | Copy / cut selection | Network |
+| <kbd>Ctrl</kbd>+<kbd>V</kbd> | Paste devices, CSV rows or an image | Network |
+| Double-click text | Edit text on canvas | Network |
+| <kbd>Delete</kbd> / <kbd>Backspace</kbd> | Delete selection | Both |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Group (add Shift to ungroup) | Network |
+| <kbd>Ctrl</kbd>+<kbd>]</kbd>+<kbd>[</kbd> | Bring forward / send backward | Network |
+| Arrow keys | Move selection by a pixel (add Shift for a grid step) | Network |
+| Arrow up / down | Move the selected gear by one U | Rack |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Command palette | Both |
+| <kbd>Tab</kbd> | Focus next device | Network |
+| <kbd>Enter</kbd> / <kbd>Space</kbd> | Select focused device | Network |
+| <kbd>V</kbd> | Select tool | Network |
+| <kbd>Q</kbd> | Lasso select tool | Network |
+| <kbd>H</kbd> | Pan tool | Network |
+| <kbd>C</kbd> | Connect tool | Network |
+| <kbd>C</kbd> | Cable tool | Rack |
+| <kbd>T</kbd> | Text note tool | Network |
+| <kbd>R</kbd> | Zone / shape tool | Network |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find device | Network |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tidy up (keeps your arrangement) | Network |
+| Scroll / two-finger | Pan | Both |
+| <kbd>Ctrl</kbd>+<kbd>Scroll</kbd> | Zoom | Both |
+| <kbd>Space</kbd>+drag | Pan | Both |
+| Right / Middle-drag | Pan | Both |
+| <kbd>Ctrl</kbd>+<kbd>0</kbd> | Fit to screen | Network |
+| <kbd>2</kbd> | Zoom to selection | Network |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings | Both |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>-</kbd> | Zoom in / out | Network |
+| Hold <kbd>Alt</kbd> | Suspend grid snap | Network |
+| <kbd>Esc</kbd> | Deselect / cancel | Both |
 
 ## More keys for the Network Designer
 

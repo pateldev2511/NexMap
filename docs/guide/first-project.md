@@ -14,25 +14,25 @@ Firefox or Safari. There is nothing to install and no account to create.
 
 You see the launch screen with two choices:
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/launch-dark.webp"><img src="images/launch-light.webp" alt="The launch screen: the headline Draw the network before you build it, two buttons for Network Designer and Rack Designer, and a 3D model of a network room beside them"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/launch-dark.webp"><img src="images/launch-light.webp" alt="The launch screen: the headline Draw it before you build it, two buttons for Network Designer and Rack Designer, and a 3D model of a network room beside them"></picture>
 
 - **Network Designer**: draw how devices connect to each other. Start here.
-- **Rack Designer**: plan which equipment goes where in a [rack](glossary.md#rack). See
-  [The Rack Designer](racks.md).
+- **Rack Designer**: plan which equipment goes where in a [rack](glossary.md#rack). You
+  don't need a network diagram for it. See [The Rack Designer](racks.md).
 
-Below them are **Open a .nexmap file**, **Start from a template**, **Search** and **See how
-it works**. Scroll down for a short tour and for ready-made designs.
+Below them are **Open a .nexmap file**, **Start from a template**, **Design both** (racks and
+a diagram in one project), **Search** and **See how it works**. Scroll down for a short tour and for ready-made designs.
 
 > [!NOTE]
-> Next time, NexMap skips this screen and opens the designer you used last. Change to the
-> other one with **Switch designer** in the top bar.
+> Next time, NexMap skips this screen and opens the designer you used last. To
+> start something of the other kind, press **New** in the top bar.
 
 ## 2. Pick a starting point
 
-Choose **Network Designer**. A window called **New project** shows the
-[examples](templates.md):
+Choose **Network Designer**. A window called **New project** opens with **Network diagram**
+chosen at the top, and shows the [examples](templates.md):
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/templates-dark.webp"><img src="images/templates-light.webp" alt="The New project window: Blank project at the top, then home examples such as Home Wi-Fi and Mesh Wi-Fi, and business examples below"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/templates-dark.webp"><img src="images/templates-light.webp" alt="The New project window: a choice between Network diagram, Racks and Both, then Blank project and home examples such as Home Wi-Fi and Mesh Wi-Fi, and business examples below"></picture>
 
 **Blank project** gives you an empty page. Starting from an example close to what you have
 is quicker, and you can change everything in it. For this guide, pick **Home Wi-Fi**.

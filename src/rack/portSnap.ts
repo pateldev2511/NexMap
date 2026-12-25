@@ -126,6 +126,10 @@ export function snapPort(
   const direct = aimable ? portAt(ports, x, y) : null;
   if (direct) {
     if (source && portKey(direct) === portKey(source)) return null;
+    // The front of a joined pair is taken: the cable goes to the back of the same socket.
+    const behind =
+      isFree(direct) ? undefined : ports.find((p) => p.deviceId === direct.deviceId && p.x === direct.x && p.y === direct.y && isFree(p));
+    if (behind && source && !whyNot(behind)) return { port: behind, free: true };
     const why = whyNot(direct);
     return why ? { port: direct, free: false, why } : { port: direct, free: isFree(direct) };
   }
@@ -181,7 +185,9 @@ export function followingPairs(
     const lastIface = all[from];
     if (from < 0 || !lastIface) return [];
     const power = isPowerPort(d, lastIface);
-    return all.slice(from + 1).filter((i) => isPowerPort(d, i) === power);
+    // A run stays on its face of a patch panel: after port 24 comes no port, not the rear of 1.
+    const rear = lastIface.side === 'rear';
+    return all.slice(from + 1).filter((i) => isPowerPort(d, i) === power && (i.side === 'rear') === rear);
   };
   const as = rest(a, last.a.ifaceId);
   const bs = rest(b, last.b.ifaceId);

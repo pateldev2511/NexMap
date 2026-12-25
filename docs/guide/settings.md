@@ -51,7 +51,7 @@ In the app this section is called **Mouse & touchpad**.
 | **Zoom speed** | 25% to 200%, **100%** | For scrolling, and for pinching on a touchpad |
 | **Reverse zoom direction** | On, **off** | Scroll down to zoom in. Pinching is not affected |
 
-**Connect behavior** is also at the bottom of the shortcuts window.
+**Connect behavior** is also at the bottom of the shortcuts window in the Network Designer.
 
 ## Sound and motion
 

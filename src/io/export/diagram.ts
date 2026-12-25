@@ -36,6 +36,25 @@ export interface DiagramRenderOptions {
   colour?: ColourView | null;
 }
 
+/**
+ * A scene without what is on these layers, as the canvas shows it. A connection goes when
+ * either end does. Rack gear that isn't on the diagram stays: layers are a thing of the
+ * drawing, and it is still in its rack.
+ */
+export function withoutLayers<S extends Pick<DiagramScene, 'devices' | 'links' | 'objects'>>(
+  scene: S,
+  hidden: ReadonlySet<string> | undefined,
+): S {
+  if (!hidden?.size) return scene;
+  const gone = new Set(scene.devices.filter((d) => hidden.has(d.layerId) && !isParked(d)).map((d) => d.id));
+  return {
+    ...scene,
+    devices: scene.devices.filter((d) => !gone.has(d.id)),
+    links: scene.links.filter((l) => !hidden.has(l.layerId) && !gone.has(l.sourceId) && !gone.has(l.targetId)),
+    objects: scene.objects.filter((o) => !hidden.has(o.layerId)),
+  };
+}
+
 /** Today as YYYY-MM-DD in the user's own time zone — the blueprint title block's date. */
 export function localDate(now: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');

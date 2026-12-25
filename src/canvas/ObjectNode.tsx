@@ -10,17 +10,14 @@ interface ObjectNodeProps {
   /** Demoted because something else is selected (focus dimming). */
   dimmed?: boolean;
   onPointerDown: (e: React.PointerEvent, id: string) => void;
-  /** When set (iso mode), de-shears the shape label to stay upright. */
-  labelUpright?: (ax: number, ay: number) => string;
 }
 
-/** Renders a text note or a shape/zone. Selection/drag go through the shared handler. */
+/** Renders a text note, an image or a shape/zone (its name is in ZoneLabels, above the links). Selection/drag go through the shared handler. */
 function ObjectNodeImpl({
   object,
   selected,
   dimmed,
   onPointerDown,
-  labelUpright,
 }: ObjectNodeProps) {
   const cls = `${styles.objNode} ${selected ? styles.selected : ''} ${dimmed ? styles.dimmed : ''}`;
   if (object.kind === 'image') {
@@ -83,18 +80,6 @@ function ObjectNodeImpl({
             rx={object.width / 2}
             ry={object.height / 2}
           />
-        )}
-        {object.label && (
-          <text
-            className={styles.shapeLabel}
-            x={object.x + 8}
-            y={object.y + 16}
-            transform={
-              labelUpright ? labelUpright(object.x + 8, object.y + 16) : undefined
-            }
-          >
-            {object.label}
-          </text>
         )}
         {object.locked && (
           <NexIcon

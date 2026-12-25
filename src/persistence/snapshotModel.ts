@@ -4,7 +4,8 @@
  * The IndexedDB glue is in snapshotDb.ts, the operations in snapshots.ts.
  */
 import type { NexMapDocument } from '@/model/types';
-import { describeWork, designerFor } from './draft';
+import { designerFor } from '@/model/projectKind';
+import { describeWork } from './draft';
 
 /** Why a version was taken. `named` = the user asked for it. */
 export type SnapshotReason =

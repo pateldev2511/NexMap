@@ -192,8 +192,10 @@ export function guideTables(): GuideTable[] {
       page: 'shortcuts.md',
       heading: 'The list in the app',
       markdown: table(
-        ['Keys', 'What it does'],
-        SHORTCUTS.flatMap((g) => g.items.map(([k, what]) => [keyCaps(k), what])),
+        ['Keys', 'What it does', 'Designer'],
+        SHORTCUTS.flatMap((g) =>
+          g.items.map(([k, what, only]) => [keyCaps(k), what, only ? { network: 'Network', rack: 'Rack' }[only] : 'Both']),
+        ),
       ),
     },
   ];

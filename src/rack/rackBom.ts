@@ -50,6 +50,7 @@ export function buildBom(devices: Device[]): Bom {
   let totalPriceUsd = 0;
   let pricedCount = 0;
 
+  const unpriced = new Set<string>();
   for (const d of devices) {
     const { vendor, model, type, key } = label(d);
     const watts = d.watts ?? 0;
@@ -69,8 +70,9 @@ export function buildBom(devices: Device[]): Bom {
     line.qty += 1;
     line.watts += watts;
     line.weightKg += weightKg;
-    if (d.priceUsd != null) line.priceUsd = (line.priceUsd ?? 0) + d.priceUsd;
-    else line.priceUsd = undefined; // any unpriced unit makes the line price incomplete
+    // Any unpriced unit makes the line's price incomplete, wherever it is in the list.
+    if (d.priceUsd == null) unpriced.add(key);
+    line.priceUsd = unpriced.has(key) ? undefined : (line.priceUsd ?? 0) + d.priceUsd!;
   }
 
   const lines = [...byKey.values()].sort(

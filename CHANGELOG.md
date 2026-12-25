@@ -6,6 +6,54 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Racks and network diagrams are two equal designers
+
+- **New asks what you want to design**: a network diagram, racks, or both. Racks start from an
+  empty rack of the size you pick or a ready-made one. **Both** makes one project with a rack and
+  with its network gear on a diagram.
+- The launch screen has ready-made racks beside the ready-made networks, and **Design both**.
+- A project that is only racks stays that way. No offers to put gear on a diagram, no network
+  checks, commands, shortcuts or configurations until you press **Add a network diagram**. A
+  project that is only a diagram has **Add racks** in the same place.
+- A project opens in the designer you last used it in, otherwise in the one it is about. NexMap works
+  that out from the contents. The file format is unchanged.
+- The Rack Designer sets a rack's height, depth and place, which needed the Network Designer before,
+  and has **Compare versions**. The documentation of a project without a diagram is about its racks.
+- Projects with both sides behave as before, and everything that joins them is still there.
+
+### Tabs and recovery
+
+- **Different projects can be edited in different tabs.** Only the same project in a second tab is
+  view-only, and that tab can start or open another one. It takes over with the latest autosave when
+  the first tab lets the project go. A tab that still runs an older version is kept apart safely.
+- **Every autosaved project is offered for recovery**, not only the newest, with what it holds and
+  whether a file has it. **Start fresh** deletes nothing, and Discard asks once more.
+  **More → Autosaved projects…** shows the list at any time.
+- Two tabs that close at the same moment no longer overwrite each other's last change.
+- After picking the Rack Designer on the launch screen, unsaved work from last time is offered too.
+- Opening an older file of a project with unsaved work from another session always asks first, also
+  after that work was left alone at launch.
+
+### Added
+
+- **Place** for racks and devices: put them in any site, building, floor or room. **Inside** moves a
+  location into another one.
+- **Join front and rear ports** of a patch panel, so that cable paths run through it.
+- **Price (USD)** for a device, or several at once, for the bill of materials.
+- Saved views can be renamed.
+
+### Fixed
+
+- **Exports leave out hidden layers**, with a choice to include them. They used to be drawn.
+- **Names of zones can be read** on every zone colour, on the canvas and in every export, flat, in 3D
+  and as a blueprint. Links no longer run through them.
+- The ready-made 48-port 1U patch panel no longer gets a warning once its ports are joined, and the
+  warning for panels that are too full names the right height.
+- A line of the bill of materials showed a total although some of its devices had no price.
+- A UPS on a network without racks no longer gets a note about rack gear.
+
 ## [0.7.1] - 2026-12-24
 
 ### Fixed

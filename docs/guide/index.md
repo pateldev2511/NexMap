@@ -9,7 +9,7 @@ account.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/network-dark.webp"><img src="images/network-light.webp" alt="An office network in NexMap: the device library on the left, a firewall, switches, computers and a printer in the middle, and the Inspector on the right"></picture>
 
-This guide describes version 0.7.1 of the web app. The
+This guide describes version 0.8.0 of the web app. The
 [desktop app](https://nexmap.xyz/) is a separate program with a guide of its own, and
 [projects of one don't open in the other](limits.md#web-and-desktop-projects).
 
@@ -41,7 +41,7 @@ This guide describes version 0.7.1 of the web app. The
 | Know what is wrong with a design | [Checking your design](checks.md), [Every finding explained](findings.md) |
 | Hold a design to a standard | [Rules](rules.md) |
 | See what a failure would do | [Health, path check and stress test](failures.md) |
-| Plan a rack | [The Rack Designer](racks.md), [Cable a rack](cabling.md), [Power, space and health](power.md) |
+| Plan a rack, without drawing a network | [The Rack Designer](racks.md), [Cable a rack](cabling.md), [Power, space and health](power.md) |
 | Go back to how it was | [Earlier versions](versions.md) |
 | Bring something in | [Import](import.md) |
 | Hand something over | [Export](export.md), [Hand over a rack](rack-lists.md), [Print labels](labels.md) |

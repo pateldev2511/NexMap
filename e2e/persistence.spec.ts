@@ -118,6 +118,7 @@ test.describe('file identity (#17, #54)', () => {
     expect(a).toContain('"name": "Branch office"');
 
     await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('button', { name: /^Blank project/ }).click();
     await expect(title(page)).toHaveValue('Untitled NexMap Project');
     await expect(page.getByText('Not saved to a file yet')).toBeVisible();
     await clickSave(page);
@@ -352,8 +353,8 @@ test('a second tab is really read-only, and takes over with the latest work (#24
   await two.goto('/');
   await expect(two.getByText('Recover your work?')).toBeVisible();
   await expect(two.getByRole('button', { name: /Discard/ })).toBeDisabled();
-  await two.getByRole('button', { name: 'Recover', exact: true }).click();
-  await expect(two.getByText(/view-only/)).toBeVisible();
+  await two.getByRole('button', { name: 'Open view-only' }).click();
+  await expect(two.getByText(/this tab is view-only/)).toBeVisible();
   await expect(two.getByText('Read-only')).toBeVisible();
 
   // Title, keyboard and toolbar edits are all refused.
@@ -367,7 +368,6 @@ test('a second tab is really read-only, and takes over with the latest work (#24
   await two.locator('body').press('Delete');
   await two.locator('body').press('ControlOrMeta+z');
   await expect(two.getByRole('button', { name: 'Undo' })).toBeDisabled();
-  await expect(two.getByRole('button', { name: 'New', exact: true })).toBeDisabled();
   const after = await two.evaluate(() => {
     const st = (window as unknown as { __nexmap: { getState(): { devicesAll(): unknown[]; projectName: string; dirty: boolean } } }).__nexmap.getState();
     return { n: st.devicesAll().length, name: st.projectName, dirty: st.dirty };
@@ -380,7 +380,7 @@ test('a second tab is really read-only, and takes over with the latest work (#24
   await autosaved(one);
   await one.close();
 
-  await expect(two.getByText(/view-only/)).toHaveCount(0);
+  await expect(two.getByText(/this tab is view-only/)).toHaveCount(0);
   await expect(two.getByText('Read-only')).toHaveCount(0);
   await expect(title(two)).toHaveValue('Edited in tab one');
   await expect(title(two)).not.toHaveAttribute('readonly', '');

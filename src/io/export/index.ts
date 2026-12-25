@@ -4,7 +4,7 @@
  */
 import type { CanvasObject, Device, Link, NexMapDocument, Rack, Subnet, Vlan } from '@/model/types';
 import { protectText, type Lock } from '@/persistence/vault';
-import { buildDiagramSvg, type DiagramRenderOptions } from './diagram';
+import { buildDiagramSvg, withoutLayers, type DiagramRenderOptions } from './diagram';
 import { loadSpriteData } from '@/canvas/sprites';
 import { buildStandaloneHtml } from './html';
 import { rasterize, downloadBlob, scaleWarning } from './raster';
@@ -16,7 +16,7 @@ import { buildPackageZip, packageSvg } from './zip';
 import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown, type ValidationIssueLike } from './networkDoc';
 import { localDate } from './diagram';
 
-export { localDate } from './diagram';
+export { localDate, withoutLayers } from './diagram';
 
 export type ExportFormat =
   | 'png'
@@ -52,6 +52,12 @@ export interface ExportScene {
   doc: NexMapDocument;
   /** The whole design + its declared rules, for the rules report (never scoped). */
   rules?: RulesReportInput;
+  /**
+   * Layers to leave out of the picture in the formats that cover the whole project (the ZIP
+   * package and the documentation). Their lists stay complete. The other formats draw the
+   * scope above, which is already without them.
+   */
+  hiddenLayers?: ReadonlySet<string>;
   /** The open project's password: its editable file inside a package keeps it. */
   lock?: Lock | null;
   /** Validation issues the app already computed, for the network documentation (else it computes them). */
@@ -88,7 +94,7 @@ function renderOptions(opts: ExportOptions): DiagramRenderOptions {
  */
 export function exportDiagramSvg(scene: ExportScene, opts: ExportOptions): string {
   return opts.format === 'zip'
-    ? packageSvg({ doc: scene.doc, projectName: scene.projectName }, renderOptions(opts))
+    ? packageSvg({ doc: scene.doc, projectName: scene.projectName, hiddenLayers: scene.hiddenLayers }, renderOptions(opts))
     : buildDiagramSvg(scene, renderOptions(opts));
 }
 
@@ -178,7 +184,10 @@ export async function runExport(
 
   if (opts.format === 'doc-html') {
     // The same diagram the SVG export writes, for the whole design.
-    const diagramSvg = exportDiagramSvg({ ...scene, devices: scene.doc.devices, links: scene.doc.links, objects: scene.doc.objects }, opts);
+    const diagramSvg = exportDiagramSvg(
+      withoutLayers({ ...scene, devices: scene.doc.devices, links: scene.doc.links, objects: scene.doc.objects }, scene.hiddenLayers),
+      opts,
+    );
     const html = networkDocToHtml(sceneNetworkDoc(scene), { diagramSvg });
     const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'html');
     downloadBlob(new Blob([html], { type: 'text/html' }), fn);
@@ -187,7 +196,7 @@ export async function runExport(
 
   if (opts.format === 'zip') {
     const { blob, warning } = await buildPackageZip(
-      { doc: scene.doc, projectName: scene.projectName },
+      { doc: scene.doc, projectName: scene.projectName, hiddenLayers: scene.hiddenLayers },
       { scale: opts.scale, render: renderOptions(opts) },
       scene.lock ? await protectText(JSON.stringify(scene.doc, null, 2), scene.lock) : undefined,
     );

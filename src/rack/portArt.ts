@@ -5,7 +5,7 @@
  */
 import type { Device } from '@/model/types';
 import { isPowerPort } from '@/model/powerPorts';
-import { devicePortLayout } from './portLayouts';
+import { deviceSockets } from './portLayouts';
 import { jackPart, outletPart, sfpPart } from './faceParts';
 import { buttonPart, c19Part, couplerPart, slotPart, usbPart } from './gearParts';
 import { couplerColor, faceStyleFor, isC19, isFibrePort, isOpticalPort, isQuadPort } from './faceStyle';
@@ -14,7 +14,7 @@ import { opticBlock } from './gearZones';
 import { switchFaceZones } from './faceZones';
 import type { PortRect, Rect } from './rackLayout';
 
-export function portParts(device: Device, p: Rect, rects: PortRect[] = devicePortLayout(device, p)): string[] {
+export function portParts(device: Device, p: Rect, rects: PortRect[] = deviceSockets(device, p)): string[] {
   const ifaces = new Map((device.interfaces ?? []).map((i) => [i.id, i]));
   const kind = panelKindFor(device.type);
   const allFibre = kind === 'patch' && faceStyleFor(device) === 'fiber';

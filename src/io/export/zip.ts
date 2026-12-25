@@ -12,7 +12,7 @@
 import { zipSync, strToU8 } from 'fflate';
 import type { Device, Link, NexMapDocument, Rack, RackCable, Subnet, Vlan } from '@/model/types';
 import { validate, severityRank } from '@/model/validate';
-import { buildDiagramSvg, type DiagramRenderOptions } from './diagram';
+import { buildDiagramSvg, withoutLayers, type DiagramRenderOptions } from './diagram';
 import { rasterize, scaleWarning } from './raster';
 import { buildPdf } from './pdf';
 import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport';
@@ -24,6 +24,8 @@ export interface PackageInput {
   /** The whole project; every file in the package is derived from it. */
   doc: NexMapDocument;
   projectName: string;
+  /** Layers to leave out of the diagram files. The editable file and the lists stay complete. */
+  hiddenLayers?: ReadonlySet<string>;
 }
 
 export interface PackageOptions {
@@ -97,7 +99,10 @@ export function packageTextFiles(input: PackageInput, diagramSvg?: string): Reco
 export function packageSvg(input: PackageInput, render: DiagramRenderOptions): string {
   const { doc } = input;
   return buildDiagramSvg(
-    { devices: doc.devices, links: doc.links, objects: doc.objects, vlans: doc.vlans, projectName: input.projectName },
+    withoutLayers(
+      { devices: doc.devices, links: doc.links, objects: doc.objects, vlans: doc.vlans, projectName: input.projectName },
+      input.hiddenLayers,
+    ),
     render,
   );
 }

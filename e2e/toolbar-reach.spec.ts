@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-const ACTIONS = ['New', 'Open', 'Save', 'Export', 'Switch designer'];
+const ACTIONS = ['New', 'Open', 'Save', 'Export', 'Switch designer: Add racks'];
 
 async function openBranchOffice(page: Page) {
   await page.goto('/');

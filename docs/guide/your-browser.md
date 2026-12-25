@@ -12,7 +12,7 @@ make sure you never lose anything.
 - **Save a file** for anything you want to keep: <kbd>Ctrl</kbd>+<kbd>S</kbd>
   (<kbd>Cmd</kbd>+<kbd>S</kbd> on a Mac). The `.nexmap` file is your backup, and the way
   to move to another computer.
-- NexMap has **no list of projects**. One project is open at a time, and your files are
+- NexMap has **no library of projects**. Each tab has one project open, and your files are
   your library.
 
 ## What is kept, and where
@@ -55,17 +55,17 @@ browser. Keep files of everything if you use Safari.
 your autosaved work. A [password](saving.md#protect-a-file-with-a-password) protects the
 saved file, not the copy in the browser.
 
-## One project at a time
+## One autosave for each project
 
-NexMap keeps an autosave for each project, but when you open the app it offers only the
-**most recent** one. It is meant for picking up where you left off, not as a place to
-collect projects.
+NexMap keeps an autosave for each project. When you open the app, **Recover your work?** lists
+them all, and **More → Autosaved projects…** does so at any time. It is meant for picking up
+where you left off, not as a place to collect projects.
 
-So before you start another project, save the one you have. If you have already moved on
-and didn't save, there is a way back while the browser still has it: reload the page, and
-at **Recover your work?** choose **Discard & start fresh** for the newer project. Reload
-again, and the one before it is offered. Discarding can't be undone, so save the newer
-project first.
+So save a project to a file before you start another. If you moved on and didn't, its autosave
+is in that list for as long as the browser keeps it. Discard the ones you have finished with,
+so that the list stays short.
+
+[Two tabs](saving.md#two-tabs) can have two different projects open at the same time.
 
 ## Back up your projects
 

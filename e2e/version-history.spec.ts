@@ -109,7 +109,8 @@ test('naming, deleting, and surviving a reload', async ({ page }) => {
 
   await expect(page.getByText(/^Autosaved/)).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /Recover/ }).first().click();
+  await page.getByRole('button', { name: 'Recover', exact: true }).click();
+  await expect(page.getByText('Recover your work?')).toHaveCount(0);
   await page.keyboard.press('Alt+h');
   await expect(rows.first()).toContainText('As received');
   await dialog(page).getByRole('button', { name: 'Delete', exact: true }).click();
@@ -144,9 +145,8 @@ test('a view-only tab can look and compare but not change versions', async ({ pa
   await expect(page.getByText(/^Autosaved/)).toBeVisible();
   const second = await context.newPage();
   await second.goto('/');
-  // A view-only tab opens no files; it gets the design from the other tab's autosave.
+  await second.getByRole('button', { name: 'Open view-only' }).click();
   await expect(second.getByText(/this tab is view-only/)).toBeVisible();
-  await second.getByRole('button', { name: 'Recover', exact: true }).click();
   await expect.poll(() => count(second)).toBe(3);
   await second.keyboard.press('Alt+h');
   await expect(dialog(second).locator('[data-version]')).toHaveCount(1, { timeout: 8000 });

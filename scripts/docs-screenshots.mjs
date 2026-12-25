@@ -513,8 +513,14 @@ picture('password', async (page) => {
 picture('recover', async (page) => {
   await office(page);
   await wait(page, 1600);
+  // A second project, so that the list is one.
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('radio', { name: /^Racks/ }).click();
+  await page.getByRole('button', { name: /^Home media/ }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await wait(page, 1600);
   await page.reload();
-  await button(page, 'Recover').waitFor();
+  await page.getByText('Recover your work?').waitFor();
   await wait(page, 500);
   return dialogShot(page, 20);
 }, { scale: 2 });

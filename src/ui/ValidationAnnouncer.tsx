@@ -8,8 +8,11 @@ import { ANNOUNCE_EVENT } from './announce';
  * via a polite live region (visually hidden, announced on change). It also
  * voices transient canvas feedback routed through announce() — e.g. a
  * rejected rack drop's reason, which must outlive its 2.4s visual flash.
+ *
+ * With `issues` off (the Rack Designer) only that feedback is spoken: these checks are
+ * about the network diagram, which isn't on screen and may not exist.
  */
-export function ValidationAnnouncer() {
+export function ValidationAnnouncer({ issues: speaksIssues = true }: { issues?: boolean }) {
   const issues = useProjectStore((s) => s.issues);
   const [transient, setTransient] = useState<string | null>(null);
 
@@ -23,6 +26,7 @@ export function ValidationAnnouncer() {
   }, []);
 
   const message = useMemo(() => {
+    if (!speaksIssues) return '';
     const errors = issues.filter(
       (i) => i.severity === 'error' || i.severity === 'critical',
     ).length;
@@ -32,7 +36,7 @@ export function ValidationAnnouncer() {
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (warnings) parts.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
     return `Validation: ${parts.join(', ')}.`;
-  }, [issues]);
+  }, [issues, speaksIssues]);
 
   return (
     <div
@@ -50,7 +54,7 @@ export function ValidationAnnouncer() {
         border: 0,
       }}
     >
-      {transient ? `${transient} — ${message}` : message}
+      {[transient, message].filter(Boolean).join(' — ')}
     </div>
   );
 }

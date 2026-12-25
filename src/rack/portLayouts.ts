@@ -22,6 +22,7 @@ import {
   switchFaceZones,
   upsFaceZones,
 } from './faceZones';
+import { panelSockets } from '@/model/coupling';
 import type { Device } from '@/model/types';
 
 /** A cage or coupler is wider than it is tall; a copper jack is square. */
@@ -34,7 +35,31 @@ const COUPLER = 1.4;
 /** `portLayout` keeps 4px clear above and below; a zone that already did would lose it twice. */
 const bare = (z: Rect): Rect => ({ ...z, y: z.y - 4, h: z.h + 8 });
 
+/**
+ * Where each port is. The rear half of a joined pair is the back of its front one's socket, so
+ * it is in the same place: a cable behind the panel ends there, and nothing is drawn twice over.
+ */
 export function devicePortLayout(device: Device, panel: Rect): PortRect[] {
+  const sockets = panelSockets(device);
+  const all = device.interfaces ?? [];
+  if (sockets.length === all.length) return socketLayout(device, panel);
+  const rects = socketLayout({ ...device, interfaces: sockets }, panel);
+  const at = new Map(rects.map((r) => [r.ifaceId, r]));
+  const shown = new Set(sockets.map((i) => i.id));
+  return [
+    ...rects,
+    ...all.flatMap((i) => {
+      const front = shown.has(i.id) ? undefined : at.get(i.throughTo ?? '');
+      return front ? [{ ...front, ifaceId: i.id, name: i.name }] : [];
+    }),
+  ];
+}
+
+/** What there is to draw: each socket once. */
+export const deviceSockets = (device: Device, panel: Rect): PortRect[] =>
+  devicePortLayout(device, panel).slice(0, panelSockets(device).length);
+
+function socketLayout(device: Device, panel: Rect): PortRect[] {
   const ifaces = device.interfaces ?? [];
   const ports = ifaces.map((i) => ({ id: i.id, name: i.name }));
   const optics = new Map<string, number>();

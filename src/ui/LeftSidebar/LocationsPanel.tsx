@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   LOCATION_KINDS,
   cycleIds,
+  descendantIds,
   describeBlockers,
   flattenTree,
   locationPath,
@@ -10,6 +11,7 @@ import {
 import type { LocationKind } from '@/model/types';
 import { useProjectStore } from '@/store/projectStore';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { PlaceSelect } from '@/ui/PlaceSelect';
 import styles from './LocationsPanel.module.css';
 
 /** The rung below `kind` — the sensible default when adding a child. */
@@ -29,7 +31,13 @@ function childKind(kind: LocationKind): LocationKind {
  * Deleting is BLOCKED while anything still lives at a location (SD-13) — the
  * refusal explains what is inside rather than cascading.
  */
-export function LocationsPanel() {
+export function LocationsPanel({ picks = 'placed' }: {
+  /**
+   * What clicking a place does: select everything placed there, or (among the racks, where a
+   * selection takes this panel's place) offer a button that selects the gear standing there.
+   */
+  picks?: 'placed' | 'gear';
+} = {}) {
   useProjectStore((s) => s.rev);
   const s = useProjectStore.getState;
 
@@ -75,6 +83,13 @@ export function LocationsPanel() {
     convert.racks === 1 ? 'rack' : 'racks'
   } → ${convert.sites} ${convert.sites === 1 ? 'site' : 'sites'}`;
 
+  const selected = locations.find((l) => l.id === selectedId);
+  /** Gear standing at the picked place, in its racks or by itself. */
+  const gear =
+    picks === 'gear' && selected
+      ? devices.filter((d) => (d.locationId ?? racks.find((r) => r.id === d.rackId)?.locationId) === selected.id)
+      : [];
+
   const toggle = (id: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -86,6 +101,7 @@ export function LocationsPanel() {
   /** Select every rack and device placed at this location. */
   const focusLocation = (id: string) => {
     setSelectedId(id);
+    if (picks === 'gear') return;
     const ids = [
       ...racks.filter((r) => r.locationId === id).map((r) => r.id),
       ...devices.filter((d) => d.locationId === id).map((d) => d.id),
@@ -225,6 +241,7 @@ export function LocationsPanel() {
                       s().updateLocation(l.id, { name: l.name }, { name: e.target.value })
                     }
                     onClick={(e) => e.stopPropagation()}
+                    onFocus={() => setSelectedId(l.id)}
                     aria-label={`Name of ${l.name}`}
                   />
 
@@ -272,10 +289,30 @@ export function LocationsPanel() {
             })}
           </div>
 
-          {selectedId && (
-            <div className={styles.breadcrumb} title="Fully-qualified path (derived)">
-              {locationPath(locations, selectedId) || '—'}
-            </div>
+          {selected && (
+            <>
+              <div className={styles.breadcrumb} title="Fully-qualified path (derived)">
+                {locationPath(locations, selected.id) || '—'}
+              </div>
+              <label className={styles.inside}>
+                <span>Inside</span>
+                <PlaceSelect
+                  value={selected.parentId}
+                  none="Nothing: the top of the list"
+                  // Never inside itself, or inside something that is inside it.
+                  without={new Set([selected.id, ...descendantIds(locations, selected.id)])}
+                  label={`Place that ${selected.name} is inside`}
+                  onChange={(parentId) => s().reparentLocation(selected.id, parentId)}
+                />
+              </label>
+              {gear.length > 0 && (
+                <div className={styles.inside}>
+                  <button className={styles.cta} onClick={() => s().select(gear.map((d) => d.id))}>
+                    Select the {gear.length === 1 ? 'unit' : `${gear.length} units`} here
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {convert.sites > 0 && (

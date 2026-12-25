@@ -25,8 +25,8 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
             <VideoReel />
           </div>
           <p style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-            NexMap is a local-first network infrastructure designer that validates your
-            diagram while you draw it. It runs entirely in your browser.
+            NexMap is a local-first designer for networks and server racks that checks your
+            work while you draw it. It runs entirely in your browser.
           </p>
 
           <div

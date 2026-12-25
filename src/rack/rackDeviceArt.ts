@@ -31,7 +31,7 @@ import { hasRackPhoto, rackPhotoSkinParts } from './rackPhotoSkins';
 import { GEAR_PART_DEFS, supplyPart } from './gearParts';
 import { gearFaceParts, pduStripParts, verticalManagerParts } from './gearFaces';
 import { portParts, uplinkParts } from './portArt';
-import { devicePortLayout } from './portLayouts';
+import { devicePortLayout, deviceSockets } from './portLayouts';
 import {
   FACE_PART_DEFS,
   REAR_LABEL_INSET,
@@ -323,7 +323,7 @@ export function deviceFaceParts(
     out.push(`<rect x="${n(panel.x + 8)}" y="${n(panel.y + panel.h - 4.6)}" width="18" height="1.8" rx="0.9" fill="${accent}"/>`);
   } else if (kind === 'patch') {
     out.push(plate({ faceplate: 'url(#rkPatch)', led: '#3a4654', darkText: true }));
-    const jacks = devicePortLayout(device, panel);
+    const jacks = deviceSockets(device, panel);
     const patchRows = patchPanelRows(jacks.length);
     out.push(...portParts(device, panel, jacks));
     jacks.forEach((j, i) => {

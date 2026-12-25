@@ -64,8 +64,8 @@ A view remembers the zoom, the position, whether you are in 3D, and which
 2. Press **+** beside **Views** in the top bar and type a name.
 3. Pick the view from the list whenever you want to return to it.
 
-To delete the view you are in, press the cross beside the list. Views can't be renamed:
-save a new one and delete the old one. They are saved in the project file.
+The buttons beside the list rename the view you are in (the letter **T**) and delete it (the
+cross). Views are saved in the project file.
 
 > [!TIP]
 > Make a view for each part you want to explain in a meeting, and switch between them

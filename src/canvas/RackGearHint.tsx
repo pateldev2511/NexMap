@@ -7,7 +7,7 @@ import styles from './RackGearHint.module.css';
 
 /**
  * Says that the racks hold network gear this diagram doesn't show, and offers to add it. On an
- * empty diagram it is the way in; beside a drawn one it is a small note that can be put away.
+ * empty diagram it is the way in; beside a drawn one it is a small note. Either can be put away.
  */
 export function RackGearHint() {
   const rev = useProjectStore((s) => s.rev);
@@ -19,7 +19,7 @@ export function RackGearHint() {
     return { waiting: waitingGear(all).length, empty: all.every(isParked) };
   }, [rev]);
   // Put away until there is more of it, or another project.
-  if (waiting === 0 || (!empty && hidden?.doc === doc && waiting <= hidden.count)) return null;
+  if (waiting === 0 || (hidden?.doc === doc && waiting <= hidden.count)) return null;
   const gear = `${waiting} device${waiting === 1 ? '' : 's'}`;
   const add = () => useProjectStore.getState().addRackGearToDiagram();
 
@@ -30,9 +30,14 @@ export function RackGearHint() {
         Add the {gear} from your racks here, arranged and connected the way they are cabled. Power strips, patch panels
         and cable managers stay in the rack.
       </p>
-      <button type="button" className={styles.primary} onClick={add}>
-        Add {gear} to the diagram
-      </button>
+      <div className={styles.actions}>
+        <button type="button" className={styles.primary} onClick={add}>
+          Add {gear} to the diagram
+        </button>
+        <button type="button" className={styles.plain} onClick={() => setHidden({ doc, count: waiting })}>
+          Start with an empty diagram
+        </button>
+      </div>
     </div>
   ) : (
     <div className={styles.chip} role="region" aria-label="Rack gear" data-canvas-chrome>

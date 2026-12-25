@@ -12,8 +12,9 @@ import { deviceVisual } from '@/canvas/deviceVisuals';
 import { placeDevice, type SpriteData, type SpritePlacement, type SpriteView } from '@/canvas/sprites';
 import { BLUEPRINT, deviceIconBlueprintGroup } from '@/canvas/blueprintArt';
 import { clampIconScale } from '@/canvas/nodeCard';
-import { isoProjectPx } from '@/canvas/iso';
+import { isoProjectPx, isoUnprojectPx } from '@/canvas/iso';
 import { ISO_TILE } from '@/canvas/isoFloor';
+import { alongLabel, labelWidth, parsePaint, zoneLabelLook, type LabelSetting } from '@/canvas/zoneLabel';
 import { calloutRowsOrPlaceholder, clampFontSize, rowAnchor } from '@/model/callout';
 import { isSafeImageHref, safeColor } from '@/model/schema';
 import {
@@ -86,7 +87,6 @@ function modernZoneParts(o: {
   shape?: string;
   fill?: string;
   stroke?: string;
-  label?: string;
 }): string {
   const accent = safeColor(o.stroke, '#2563eb');
   const fill = safeColor(o.fill, '#eef2ff');
@@ -100,16 +100,70 @@ function modernZoneParts(o: {
       `<rect data-id="${escapeXml(o.id)}" x="${o.x}" y="${o.y}" width="${o.width}" height="${o.height}" rx="18" fill="${fill}" fill-opacity="0.6" stroke="${accent}" stroke-opacity="0.45" stroke-width="1.5" filter="url(#nexmap-zone-shadow)"/>`,
     );
   }
-  if (o.label) {
-    // Accent header: a soft pill + bold label in the zone's color.
-    const tw = o.label.length * 8.4 + 24;
-    parts.push(
-      `<rect x="${o.x + 16}" y="${o.y + 14}" width="${tw.toFixed(0)}" height="26" rx="13" fill="#ffffff" fill-opacity="0.75"/>` +
-        `<circle cx="${o.x + 30}" cy="${o.y + 27}" r="4" fill="${accent}"/>` +
-        `<text x="${o.x + 42}" y="${o.y + 32}" fill="${accent}" font-size="13" font-weight="700" font-family="${MODERN_FONT}">${escapeXml(o.label)}</text>`,
-    );
-  }
   return parts.join('');
+}
+
+/** Ink of a modern zone's name: its pill is solid white, so this always reads. */
+const MODERN_INK = '#1c2733';
+
+/** A modern zone's name: a white pill with a dot in the zone's colour. (x, y) is its corner. */
+function modernZoneName(label: string, stroke: string | undefined, x: number, y: number): string {
+  const accent = safeColor(stroke, '#2563eb');
+  const f = (v: number) => v.toFixed(1);
+  return (
+    `<g data-zone-name=""><rect x="${f(x)}" y="${f(y)}" width="${f(label.length * 8.4 + 38)}" height="26" rx="13" fill="#ffffff" stroke="${accent}" stroke-opacity="0.35"/>` +
+    `<circle cx="${f(x + 14)}" cy="${f(y + 13)}" r="4" fill="${accent}"/>` +
+    `<text x="${f(x + 26)}" y="${f(y + 18)}" fill="${MODERN_INK}" font-size="13" font-weight="700" font-family="${MODERN_FONT}">${escapeXml(label)}</text></g>`
+  );
+}
+
+/** The colour a zone gets in an export when it has none of its own, or an unusable one. */
+const ZONE_FILL = '#e8effb';
+
+/** Room for the zones' names, which can be longer than the zone is wide. */
+const zoneNameBoxes = (objects: readonly CanvasObject[], modern: boolean, to: (x: number, y: number) => { x: number; y: number }) =>
+  objects.flatMap((o) => {
+    if (o.kind !== 'shape' || !o.label) return [];
+    const at = to(o.x + 8, o.y);
+    return [{ ...at, width: modern ? o.label.length * 8.4 + 50 : labelWidth(o.label) + 10, height: 20 }];
+  });
+
+/**
+ * The names of the zones, drawn after the links so that none runs through them. Each is
+ * lettered for what is really behind it (see canvas/zoneLabel.ts).
+ */
+function zoneNames(objects: readonly CanvasObject[], paper: string | null, how: 'flat' | 'iso' | 'blueprint', modern: boolean): string {
+  const bp = how === 'blueprint';
+  const setting: LabelSetting = {
+    objects,
+    paper,
+    fillOf: (fill) => (bp ? parsePaint('none') : parsePaint(safeColor(fill, ZONE_FILL))),
+  };
+  return objects
+    .map((o) => {
+      if (o.kind !== 'shape' || !o.label) return '';
+      const iso = how === 'iso';
+      const to = (x: number, y: number) => (iso ? isoProjectPx(x, y, ISO_GRID, ISO_TILE) : { x, y });
+      if (modern) {
+        const at = iso ? to(o.x, o.y) : { x: o.x + 10, y: o.y + 10 };
+        return modernZoneName(o.label, o.stroke, at.x + 6, at.y + 4);
+      }
+      const at = to(o.x + 8, o.y + 16);
+      const label = bp ? o.label.toUpperCase() : o.label;
+      const width = labelWidth(label);
+      const look = zoneLabelLook(
+        setting,
+        alongLabel(at.x, at.y, width, iso ? (p) => isoUnprojectPx(p.x, p.y, ISO_GRID, ISO_TILE) : undefined),
+      );
+      const plate = look.plate
+        ? `<rect x="${at.x - 5}" y="${at.y - 12}" width="${width + 12}" height="17" rx="5" fill="${look.ground}"/>`
+        : '';
+      return (
+        `<g data-zone-name="">${plate}<text x="${at.x}" y="${at.y}" fill="${bp && !look.plate ? BLUEPRINT.ink : look.ink}" font-size="11" font-weight="600" ` +
+        `paint-order="stroke" stroke="${look.ground}" stroke-width="3" stroke-linejoin="round">${escapeXml(label)}</text></g>`
+      );
+    })
+    .join('');
 }
 
 /** A modern device node: soft rounded chip behind the icon + a label pill. */
@@ -316,7 +370,8 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
     paper,
     mono: bp,
   });
-  const b = bounds([...devices, ...objects, ...cables.boxes.map(toBox)], padding) ?? {
+  const names = zoneNameBoxes(objects, modern, (x, y) => ({ x, y }));
+  const b = bounds([...devices, ...objects, ...names, ...cables.boxes.map(toBox)], padding) ?? {
     minX: 0,
     minY: 0,
     maxX: 400,
@@ -374,7 +429,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
       continue;
     }
     // Blueprint zones are outlined areas — a user fill would paint over the sheet.
-    const fill = bp ? 'none' : safeColor(o.fill, '#e8effb');
+    const fill = bp ? 'none' : safeColor(o.fill, ZONE_FILL);
     const stroke = bp ? BLUEPRINT.inkDim : safeColor(o.stroke, '#2563eb');
     const pen = bp ? ' stroke-width="1.25" stroke-dasharray="6 3"' : ' stroke-width="1.5"';
     if (o.shape === 'ellipse') {
@@ -386,14 +441,11 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
         `<rect data-id="${escapeXml(o.id)}" x="${o.x}" y="${o.y}" width="${o.width}" height="${o.height}" rx="6" fill="${fill}" stroke="${stroke}"${pen}/>`,
       );
     }
-    if (o.label)
-      parts.push(
-        `<text x="${o.x + 8}" y="${o.y + 16}" fill="${bp ? BLUEPRINT.inkDim : '#64748b'}" font-size="11">${escapeXml(bp ? o.label.toUpperCase() : o.label)}</text>`,
-      );
   }
 
   // Links (under devices).
   parts.push(cables.lines);
+  parts.push(zoneNames(objects, paper || null, bp ? 'blueprint' : 'flat', modern));
 
   // Devices.
   for (const d of devices) {
@@ -629,6 +681,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
     paper: opts.background && (modern ? '#f8fafc' : opts.background),
     mono: false,
   });
+  for (const n of zoneNameBoxes(objects, modern, P)) pts.push({ x: n.x, y: n.y }, { x: n.x + n.width, y: n.y + n.height });
   for (const r of cables.boxes) pts.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h });
   if (pts.length === 0) pts.push({ x: 0, y: 0 }, { x: 400, y: 300 });
   // Not Math.min(...all): a big design has more points than a call may have arguments.
@@ -672,7 +725,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   }
   for (const o of objects) {
     if (o.kind !== 'shape') continue;
-    const fill = safeColor(o.fill, '#e8effb');
+    const fill = safeColor(o.fill, ZONE_FILL);
     const stroke = safeColor(o.stroke, '#2563eb');
     if (o.shape === 'ellipse') {
       parts.push(
@@ -711,28 +764,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   parts.push(`</g>`);
 
   // --- Upright shape labels (at projected anchors). ---
-  for (const o of objects) {
-    if (o.kind !== 'shape' || !o.label) continue;
-    if (modern) {
-      // Header pill + colored dot + bold accent label, anchored at the plane's
-      // top-left corner (projected) so it reads clearly over the tinted plane.
-      const accent = safeColor(o.stroke, '#2563eb');
-      const p = P(o.x, o.y);
-      const tw = o.label.length * 7.2 + 34;
-      parts.push(
-        `<g transform="translate(${p.x.toFixed(1)},${(p.y + 4).toFixed(1)})">` +
-          `<rect x="6" y="0" width="${tw.toFixed(1)}" height="24" rx="12" fill="#ffffff" fill-opacity="0.82" stroke="${accent}" stroke-opacity="0.35" stroke-width="1" filter="url(#nexmap-shadow)"/>` +
-          `<circle cx="20" cy="12" r="4" fill="${accent}"/>` +
-          `<text x="30" y="16" fill="${accent}" font-size="12" font-weight="700" font-family="${MODERN_FONT}">${escapeXml(o.label)}</text>` +
-          `</g>`,
-      );
-    } else {
-      const p = P(o.x + 8, o.y + 16);
-      parts.push(
-        `<text x="${p.x}" y="${p.y}" fill="#64748b" font-size="11">${escapeXml(o.label)}</text>`,
-      );
-    }
-  }
+  parts.push(zoneNames(objects, opts.background && (modern ? '#f8fafc' : opts.background), 'iso', modern));
 
   // --- Device tiles (upright, painter's order by x+y). ---
   const sorted = [...devices].sort((d1, d2) => d1.x + d1.y - (d2.x + d2.y));

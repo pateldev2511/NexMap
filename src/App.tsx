@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './ui/shell/AppShell';
 import { PasswordPrompt } from './ui/dialogs/PasswordDialog';
 import { askNewLock, unlock } from './persistence/passwordPrompt';
@@ -7,12 +7,14 @@ import { MoreMenu } from './ui/shell/MoreMenu';
 import { rackPaletteCommands, runRackAction } from '@/rack/rackCommands';
 import { onDialogRequest, requestDialog } from './ui/appEvents';
 import { FirstRun, shouldShowFirstRun } from './ui/firstrun/FirstRun';
+import { buildStart, type ProjectKind, type ProjectStart } from './ui/firstrun/projectStart';
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { RecoveryDialog } from './ui/dialogs/RecoveryDialog';
 import { usePasteToCanvas } from './io/import/usePasteToCanvas';
 import { ViewSwitcher } from './ui/ViewSwitcher';
 import { DesignerChooser, type DesignerMode } from './ui/DesignerChooser';
-import { designerFor } from './persistence/draft';
+import { openingDesigner, projectSides } from './model/projectKind';
+import { lastDesigner, rememberDesigner } from './lib/lastDesigner';
 import { UnsavedChangesDialog, type UnsavedChoice } from './ui/dialogs/UnsavedChangesDialog';
 import { CommandPalette, type PaletteCommand } from './ui/CommandPalette';
 import {
@@ -60,7 +62,7 @@ import { severityRank } from './model/validate';
 import { defaultDeviceName } from './model/schema';
 import { QUICK_CREATE_TYPES } from './canvas/QuickCreateMenu';
 import { colourCommands } from './canvas/colour/colourCommands';
-import { TEMPLATES, buildTemplate } from './model/templates';
+import { TEMPLATES } from './model/templates';
 import shell from './ui/shell/AppShell.module.css';
 
 // Code-split (#44). The launch screen needs none of these: each designer, the
@@ -201,6 +203,8 @@ function EditableTitle() {
   );
 }
 
+const projectId = () => useProjectStore.getState().getDocument().project.id;
+
 export function App() {
   const theme = useResolvedTheme();
   const effects = useFx();
@@ -216,6 +220,8 @@ export function App() {
     const m = readPref('nexmap.mode');
     return m === 'rack' || m === 'network' ? m : null;
   });
+  /** The New window over the open project, and which kind it starts on. */
+  const [newAsk, setNewAsk] = useState<ProjectKind | null>(null);
   /** The open save/discard/cancel question, if any (#19). */
   const [unsavedAsk, setUnsavedAsk] = useState<{
     action: string;
@@ -250,11 +256,36 @@ export function App() {
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const runValidation = useProjectStore((s) => s.runValidation);
-  const newProject = useProjectStore((s) => s.newProject);
   const flash = useProjectStore((s) => s.flash);
   const docRevision = useProjectStore((s) => s.docRevision);
 
   const persistence = usePersistence();
+  const recoverable = persistence.recoverable.length > 0;
+  const untouched = docRevision === 0;
+
+  // What the project is about, for what each designer offers. The rules live beside the model.
+  const rev = useProjectStore((s) => s.rev);
+  const declaredRules = useProjectStore((s) => s.invariantsEnabled.size + s.customRules.length);
+  const sides = useMemo(() => {
+    void rev;
+    const st = useProjectStore.getState();
+    const found = projectSides({
+      devices: st.devicesAll(),
+      links: st.linksAll(),
+      objects: st.objectsAll(),
+      subnets: st.subnetsAll(),
+      vlans: st.vlansAll(),
+      racks: st.racksAll(),
+      rackCables: st.rackCablesAll(),
+    });
+    return { ...found, network: found.network || declaredRules > 0 };
+  }, [rev, declaredRules]);
+  /** The project has only this designer's side: the other one is something to add, not to go back to. */
+  const addsSide = mode === 'rack' ? sides.rack && !sides.network : sides.network && !sides.rack;
+  const switchLabel =
+    mode === 'rack'
+      ? addsSide ? 'Add a network diagram' : 'Open in Network designer'
+      : addsSide ? 'Add racks' : 'Open in Rack designer';
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Version history: automatic versions, in this browser only.
@@ -325,11 +356,16 @@ export function App() {
     };
   }
 
-  async function handleNew() {
-    if (persistence.readOnly) return;
-    if (!(await confirmReplace('starting a new project')())) return;
-    newProject(new Date().toISOString());
-    setFirstRunDone(true);
+  /** New asks what to design first; nothing is replaced until a starting point is picked. */
+  function handleNew() {
+    if (mode) setNewAsk(mode); // the launch screen asks already
+  }
+
+  /** Work in this designer, and open the project in it next time. */
+  function enter(m: DesignerMode) {
+    setMode(m);
+    writePref('nexmap.mode', m);
+    rememberDesigner(projectId(), m);
   }
 
   function pickMode(m: DesignerMode) {
@@ -345,37 +381,34 @@ export function App() {
    * project is New. The launch chooser still offers either designer standalone.
    */
   function switchDesigner() {
-    const next: DesignerMode = mode === 'rack' ? 'network' : 'rack';
-    setMode(next);
-    writePref('nexmap.mode', next);
+    enter(mode === 'rack' ? 'network' : 'rack');
     // Never cover the open project with the template gallery — but a pending
     // recovery decision stays up.
-    if (!persistence.recoverable) setFirstRunDone(true);
+    if (!recoverable) setFirstRunDone(true);
   }
 
-  /** A document was just opened: show it, in a designer that suits it from the launch screen. */
+  /** A document was just opened: show it, in the designer it is about. */
   function enterOpened() {
     setFirstRunDone(true);
-    if (mode === null) {
-      const m = designerFor(useProjectStore.getState().getDocument());
-      setMode(m);
-      writePref('nexmap.mode', m);
-    }
+    setNewAsk(null);
+    enter(openingDesigner(useProjectStore.getState().getDocument(), lastDesigner(projectId()), mode));
   }
 
-  /** Launch screen: start from a ready-made design, in the designer that suits it. */
-  async function startFromTemplate(key: string) {
-    if (persistence.readOnly) return;
-    if (!TEMPLATES.some((t) => t.key === key)) return;
-    // Unsaved work from last time comes first: go in and let the recovery prompt ask,
-    // rather than cover the draft with a template.
-    if (persistence.recoverable) {
-      pickMode('network');
+  /** Start a new project, from the New window or a ready-made design on the launch screen. */
+  async function startProject(start: ProjectStart) {
+    // Unsaved work from last time comes first on the launch screen: go in and let the
+    // recovery prompt ask, rather than cover the draft with a template.
+    if (mode === null && recoverable) {
+      pickMode(start.what === 'rack' ? 'rack' : 'network');
       return;
     }
-    if (!(await confirmReplace('starting from a template')())) return;
-    useProjectStore.getState().loadDoc(buildTemplate(key, new Date().toISOString()));
-    enterOpened();
+    if (!(await confirmReplace('starting a new project')())) return;
+    const { doc, designer } = buildStart(start, new Date().toISOString());
+    useProjectStore.getState().loadDoc(doc);
+    persistence.leaveRecoverable();
+    setFirstRunDone(true);
+    setNewAsk(null);
+    enter(designer);
   }
 
   /** Ask for the password of a protected file. Null when the user gives up or it is damaged. */
@@ -408,9 +441,9 @@ export function App() {
     const file = { ...picked, ...opened };
     // Another copy of the project with unsaved work from last time: opening it would
     // overwrite that work, so (as with a template) the recovery prompt comes first.
-    if (persistence.replacesDraft(file)) {
-      if (mode === null) pickMode('network');
-      setFirstRunDone(false);
+    if (await persistence.replacesDraft(file)) {
+      setNewAsk(null);
+      if (mode === null) pickMode(openingDesigner(JSON.parse(file.text), null, null));
       useProjectStore
         .getState()
         .setFlash('This project has unsaved work from last time. Recover or discard it, then open the file again.');
@@ -425,11 +458,32 @@ export function App() {
    * The file is chosen and validated first; only a sound file prompts or replaces.
    */
   async function handleOpen() {
-    if (persistence.readOnly) return;
     if (canOpenPicker) {
       const picked = await persistence.pickFile();
       if (picked) await openPicked(picked);
     } else fileInputRef.current?.click();
+  }
+
+  async function openFromInput(file: File) {
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      useProjectStore.getState().setFlash(`Could not read “${file.name}”. Nothing was opened.`);
+      return;
+    }
+    await openPicked({ text, handle: null, fileName: file.name });
+  }
+
+  /** Go on with an autosaved copy, in the designer it is about. */
+  async function recoverDraft(id: string) {
+    if (!(await confirmReplace('opening the autosaved copy')())) return;
+    if (await persistence.recover(id)) enterOpened();
+  }
+
+  async function findRecoverable() {
+    if ((await persistence.refreshRecoverable()).length === 0)
+      useProjectStore.getState().setFlash('This browser holds no autosaved work from other projects.');
   }
 
   const fileInput = (
@@ -442,7 +496,7 @@ export function App() {
       onChange={async (e) => {
         const file = e.target.files?.[0];
         e.target.value = '';
-        if (file) await openPicked({ text: await file.text(), handle: null, fileName: file.name });
+        if (file) await openFromInput(file);
       }}
     />
   );
@@ -461,16 +515,17 @@ export function App() {
   const readOnly = persistence.readOnly;
 
   // View-only second tab (#24): editing shortcuts stop here, before the canvas
-  // or app stages see them. Save a copy (⌘S), export, the command menu, help and
-  // Esc still work; Tab and other plain keys keep their native behavior.
+  // or app stages see them. Save a copy (⌘S), open or start another project, export,
+  // the command menu, help and Esc still work; Tab and other plain keys keep their
+  // native behavior.
   useEffect(() => {
     if (!readOnly) return;
     return keyboardRouter.registerOverlay((e) => {
       if (e.key === 'Escape' || e.key === '?') return false;
-      if (e.altKey && e.code === 'KeyH') return false;
+      if (e.altKey && (e.code === 'KeyH' || e.code === 'KeyN')) return false;
       if (e.metaKey || e.ctrlKey) {
         const k = e.key.toLowerCase();
-        if (k === 's' || k === 'e' || k === 'k') return false;
+        if (k === 's' || k === 'o' || k === 'e' || k === 'k') return false;
         e.preventDefault();
       }
       return true;
@@ -481,8 +536,7 @@ export function App() {
     <>
       <button
         className={shell.topbarBtn}
-        onClick={() => void handleNew()}
-        disabled={readOnly}
+        onClick={handleNew}
         title="New project (Alt+N)"
       >
         <NexIcon name="new-file" />
@@ -491,7 +545,6 @@ export function App() {
       <button
         className={shell.topbarBtn}
         onClick={() => void handleOpen()}
-        disabled={readOnly}
         title="Open .nexmap (Ctrl+O)"
       >
         <NexIcon name="open-file" />
@@ -557,11 +610,11 @@ export function App() {
       <button
         className={shell.topbarBtn}
         onClick={switchDesigner}
-        title={`Open this project in the ${mode === 'rack' ? 'Network' : 'Rack'} designer`}
-        aria-label="Switch designer"
+        title={addsSide ? `${switchLabel} to this project` : switchLabel}
+        aria-label={addsSide ? `Switch designer: ${switchLabel}` : 'Switch designer'}
       >
-        <NexIcon name={mode === 'rack' ? 'rack' : 'connect'} />
-        <span>{mode === 'rack' ? 'Rack designer' : 'Network designer'}</span>
+        <NexIcon name={addsSide ? 'plus' : mode === 'rack' ? 'rack' : 'connect'} />
+        <span>{addsSide ? switchLabel : mode === 'rack' ? 'Rack designer' : 'Network designer'}</span>
       </button>
       <button
         className={shell.topbarBtn}
@@ -615,16 +668,19 @@ export function App() {
                   <NexIcon name="plus" />
                   <span>Subnet calculator</span>
                 </button>
-                <button className={shell.menuItem} onClick={() => { setShowCompare(true); close(); }}>
-                  <NexIcon name="pages" />
-                  <span>Compare versions</span>
-                </button>
               </>
             )}
-            <button className={shell.menuItem} onClick={() => { setConfigs({}); close(); }}>
-              <NexIcon name="inspector" />
-              <span>Device configs</span>
+            <button className={shell.menuItem} onClick={() => { setShowCompare(true); close(); }}>
+              <NexIcon name="pages" />
+              <span>Compare versions</span>
             </button>
+            {/* Configurations are written from the network diagram. */}
+            {(mode === 'network' || sides.network) && (
+              <button className={shell.menuItem} onClick={() => { setConfigs({}); close(); }}>
+                <NexIcon name="inspector" />
+                <span>Device configs</span>
+              </button>
+            )}
             <button className={shell.menuItem} onClick={() => { setSafeCopy(true); close(); }}>
               <NexIcon name="share-safe" />
               <span>Share a safe copy…</span>
@@ -645,9 +701,13 @@ export function App() {
               <NexIcon name="history" />
               <span>Version history</span>
             </button>
+            <button className={shell.menuItem} onClick={() => { void findRecoverable(); close(); }}>
+              <NexIcon name="open-file" />
+              <span>Autosaved projects…</span>
+            </button>
             <button className={shell.menuItem} onClick={() => { switchDesigner(); close(); }}>
-              <NexIcon name="rack" />
-              <span>{mode === 'rack' ? 'Open in Network designer' : 'Open in Rack designer'}</span>
+              <NexIcon name={mode === 'rack' ? 'connect' : 'rack'} />
+              <span>{switchLabel}</span>
             </button>
             <button className={shell.menuItem} onClick={() => { toggleTheme(); close(); }}>
               <NexIcon name="theme" />
@@ -679,7 +739,7 @@ export function App() {
   const presentingRef = useRef(presentation);
   presentingRef.current = presentation;
   // The registered handler outlives renders; reach the current handleNew (it
-  // reads `dirty` for the unsaved-work confirm) rather than a stale capture.
+  // reads the designer) rather than a stale capture.
   const handleNewRef = useRef(handleNew);
   handleNewRef.current = handleNew;
   useEffect(() => {
@@ -701,7 +761,7 @@ export function App() {
       // macOS is a dead key (e.key is 'Dead'/'˜'), not 'n'.
       if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyN') {
         e.preventDefault();
-        void handleNewRef.current();
+        handleNewRef.current();
         return true;
       }
       // Version history, by code for the same reason. Not on the launch screen.
@@ -823,11 +883,10 @@ export function App() {
     );
   }
 
-  const showRecovery = !firstRunDone && persistence.recoverable !== null;
   const showFirstRun = shouldShowFirstRun({
     done: firstRunDone,
     docRevision,
-    recoverable: persistence.recoverable !== null,
+    recoverable,
     mode,
   });
 
@@ -845,7 +904,11 @@ export function App() {
         <DesignerChooser
           onPick={pickMode}
           onOpen={() => void handleOpen()}
-          onTemplate={persistence.readOnly ? undefined : (key) => void startFromTemplate(key)}
+          onStart={(start) => void startProject(start)}
+          onBoth={() => {
+            pickMode('network');
+            setNewAsk('both');
+          }}
           theme={theme}
           onToggleTheme={toggleTheme}
         />
@@ -906,28 +969,26 @@ export function App() {
               <Canvas showPages={showPages} readOnly={readOnly} />
             )}
           </Suspense>
-          {showFirstRun && (
+          {(newAsk || showFirstRun) && !recoverable && (
             <FirstRun
-              onDone={() => setFirstRunDone(true)}
-              onBlank={() => setFirstRunDone(true)}
-              onOpenText={async (text) => {
-                const opened = await unlockFile(text, null);
-                return !!opened && persistence.openText(opened.text, confirmReplace('opening another file'), opened.lock);
+              key={newAsk ?? 'first'}
+              initial={newAsk ?? 'network'}
+              replacing={newAsk !== null && !showFirstRun}
+              onStart={(start) => void startProject(start)}
+              onClose={() => {
+                setNewAsk(null);
+                if (showFirstRun) setFirstRunDone(true);
               }}
+              onOpenFile={(file) => void openFromInput(file)}
             />
           )}
-          {showRecovery && persistence.recoverable && (
+          {recoverable && (
             <RecoveryDialog
-              draft={persistence.recoverable}
-              onRecover={() => {
-                if (persistence.recover()) setFirstRunDone(true);
-              }}
-              onDiscard={() => {
-                persistence.discardDraft();
-              }}
-              discardBlocked={
-                readOnly ? 'Open in another tab — close it to discard here.' : undefined
-              }
+              drafts={persistence.recoverable}
+              leaveLabel={untouched ? 'Start fresh' : 'Not now'}
+              onRecover={(id) => void recoverDraft(id)}
+              onDiscard={(id) => void persistence.discardDraft(id)}
+              onLeave={persistence.leaveRecoverable}
             />
           )}
           {persistence.error && <ErrorToast message={persistence.error} />}
@@ -945,7 +1006,7 @@ export function App() {
               <ImportDialog initialText={importing.text} onClose={() => setImporting(null)} />
             )}
             {exporting && <ExportDialog onClose={() => setExporting(false)} />}
-            {showHelp && <ShortcutsDialog onClose={() => setShowHelp(false)} />}
+            {showHelp && <ShortcutsDialog designer={mode} onClose={() => setShowHelp(false)} />}
             {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
             {showOutline && <OutlineDialog onClose={() => setShowOutline(false)} />}
             {subnetCalc && (
@@ -965,13 +1026,13 @@ export function App() {
               <SettingsDialog onClose={() => setShowSettings(false)} />
             )}
           </Suspense>
-          <ValidationAnnouncer />
+          <ValidationAnnouncer issues={!isRack} />
           {showPalette &&
             (() => {
               const st = useProjectStore.getState;
               // Commands relevant in both designers.
               const generic: PaletteCommand[] = [
-                { id: 'new', label: 'New project', hint: keys('⌥N'), group: 'File', run: () => void handleNew() },
+                { id: 'new', label: 'New project…', hint: keys('⌥N'), group: 'File', run: handleNew },
                 { id: 'open', label: 'Open .nexmap…', hint: keys('⌘O'), group: 'File', run: () => void handleOpen() },
                 { id: 'save', label: 'Save', hint: keys('⌘S'), group: 'File', run: () => void persistence.save() },
                 {
@@ -993,11 +1054,18 @@ export function App() {
                     ]
                   : []),
                 { id: 'history', label: 'Version history…', hint: keys('⌥H'), group: 'File', run: () => setShowHistory(true) },
+                {
+                  id: 'recover',
+                  label: 'Autosaved projects…',
+                  hint: 'work this browser kept, to recover or discard',
+                  group: 'File',
+                  run: () => void findRecoverable(),
+                },
                 { id: 'undo', label: 'Undo', hint: keys('⌘Z'), group: 'Edit', run: doUndo },
                 { id: 'redo', label: 'Redo', hint: keys('⌘⇧Z'), group: 'Edit', run: doRedo },
                 {
                   id: 'switch',
-                  label: mode === 'rack' ? 'Open in Network designer' : 'Open in Rack designer',
+                  label: switchLabel,
                   hint: 'same project',
                   group: 'View',
                   run: switchDesigner,
@@ -1014,12 +1082,23 @@ export function App() {
                   group: 'File',
                   run: () => setLabels({}),
                 },
+                ...(mode === 'network' || sides.network
+                  ? [
+                      {
+                        id: 'configs',
+                        label: 'Device configs (Cisco, Arista, Junos, Aruba, MikroTik, netplan)…',
+                        hint: 'starter configurations from the diagram',
+                        group: 'File',
+                        run: () => setConfigs({}),
+                      },
+                    ]
+                  : []),
                 {
-                  id: 'configs',
-                  label: 'Device configs (Cisco, Arista, Junos, Aruba, MikroTik, netplan)…',
-                  hint: 'starter configurations from the diagram',
+                  id: 'compare',
+                  label: 'Compare with another version…',
+                  hint: 'what changed since an older save',
                   group: 'File',
-                  run: () => setConfigs({}),
+                  run: () => setShowCompare(true),
                 },
               ];
               // Conductor (slice 1): summon a device by name. Type its name in the
@@ -1370,21 +1449,14 @@ export function App() {
                   group: 'Address',
                   run: () => setSubnetCalc({}),
                 },
-                {
-                  id: 'compare',
-                  label: 'Compare with another version…',
-                  hint: 'what changed since an older save',
-                  group: 'File',
-                  run: () => setShowCompare(true),
-                },
               ];
               // A view-only tab (#24) offers only what doesn't edit the project.
-              const VIEW_SAFE = new Set(['save', 'switch', 'theme', 'settings', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
+              const VIEW_SAFE = new Set(['new', 'open', 'recover', 'save', 'switch', 'theme', 'settings', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
               const cmds: PaletteCommand[] = readOnly
                 ? generic.filter((c) => VIEW_SAFE.has(c.id))
                 : mode === 'rack'
                   ? [...rackPaletteCommands(st().racksAll().length > 0), ...generic]
-                  : [...generic.slice(0, 6), ...networkOnly, ...generic.slice(6)];
+                  : [...generic.slice(0, 7), ...networkOnly, ...generic.slice(7)];
               // Declare a rule by saying it: when the query reads as a custom rule
               // ("every camera lives in CCTV"), offer it first, with a live preview of
               // what it would flag. An identical rule already declared is shown, disabled.
@@ -1451,7 +1523,8 @@ export function App() {
               return (
                 <CommandPalette
                   commands={cmds}
-                  intent={readOnly ? () => [] : ruleIntent}
+                  // Rules are about the network: nothing to declare for racks alone.
+                  intent={readOnly || (isRack && !sides.network) ? () => [] : ruleIntent}
                   onClose={() => setShowPalette(false)}
                 />
               );

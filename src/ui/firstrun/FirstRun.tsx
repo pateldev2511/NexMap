@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { LinkedText } from '@/ui/LinkedText';
+import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { NexMapLogo } from '@/ui/deck/NexMapLogo';
-import { useProjectStore } from '@/store/projectStore';
-import {
-  TEMPLATES,
-  buildTemplate,
-  CATEGORY_LABEL,
-  type TemplateCategory,
-} from '@/model/templates';
-import { loadDocument, loadRepairSummary } from '@/model/migrate';
+import { NexIcon } from '@/ui/icons/NexIcon';
+import { useModalDialog } from '@/ui/dialogs/useModalDialog';
+import { TEMPLATES, CATEGORY_LABEL, type TemplateCategory } from '@/model/templates';
+import { RACK_TIERS, TIER_LABEL, templatesByTier } from '@/rack/rackTemplates';
+import { RACK_PRESETS } from '@/rack/rackTypes';
+import type { ProjectKind, ProjectStart } from './projectStart';
 import styles from './FirstRun.module.css';
 
 /**
@@ -29,116 +26,126 @@ export function shouldShowFirstRun(s: {
 
 const SECTION_ORDER: TemplateCategory[] = ['general', 'home', 'enterprise'];
 
+const KINDS: { kind: ProjectKind; label: string; hint: string; icon: 'connect' | 'rack' | 'fabric' }[] = [
+  { kind: 'network', label: 'Network diagram', hint: 'What connects to what', icon: 'connect' },
+  { kind: 'rack', label: 'Racks', hint: 'What goes where in a cabinet', icon: 'rack' },
+  { kind: 'both', label: 'Both', hint: 'The racks, and the network in them', icon: 'fabric' },
+];
+
+const TAGLINE: Record<ProjectKind, string> = {
+  network: 'Start from an empty canvas or a ready-made network. You can add racks at any time.',
+  rack: 'Start from an empty rack or a ready-made one. You can add a network diagram at any time.',
+  both: 'One project with racks and a diagram of the network gear in them.',
+};
+
 /**
- * First-run start screen (design review DA-DES-1.3) — the cure for "four empty
- * regions greet a new user". Blank / template / open. The `.nexmap` open works
- * already because loadDocument + the migration guard exist (M1).
+ * What to start with: a network diagram, racks, or both, each with its own starting points.
+ * Two uses. On a fresh start it is the cure for "four empty regions greet a new user"
+ * (design review DA-DES-1.3), and closing it keeps the empty project. From New it asks
+ * before anything is replaced, and closing it changes nothing.
  */
 export function FirstRun({
-  onDone,
-  onBlank,
-  onOpenText,
+  initial = 'network',
+  replacing = false,
+  onStart,
+  onClose,
+  onOpenFile,
 }: {
-  onDone: () => void;
-  /** ✕ / Escape: keep the empty project and just close the gallery. Changes nothing. */
-  onBlank?: () => void;
-  /** Opens the text as the project; resolves false if it was refused or cancelled. */
-  onOpenText?: (text: string) => Promise<boolean>;
+  initial?: ProjectKind;
+  /** A project is open: closing keeps it. */
+  replacing?: boolean;
+  onStart: (start: ProjectStart) => void;
+  onClose: () => void;
+  onOpenFile: (file: File) => void;
 }) {
-  const loadDoc = useProjectStore((s) => s.loadDoc);
+  const [what, setWhat] = useState<ProjectKind>(initial);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const kindRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // Take focus so Escape works straight away (the canvas behind is not interactive).
-  useEffect(() => {
-    if (onBlank) closeRef.current?.focus();
-  }, [onBlank]);
+  const card = (key: string, title: string, text: string, start: ProjectStart) => (
+    <button key={key} className={styles.template} onClick={() => onStart(start)}>
+      <strong>{title}</strong>
+      <span>{text}</span>
+    </button>
+  );
+  const section = (title: string, cards: React.ReactNode[]) =>
+    cards.length > 0 && (
+      <section key={title} className={styles.section}>
+        <div className={styles.sectionTitle}>{title}</div>
+        <div className={styles.grid}>{cards}</div>
+      </section>
+    );
 
-  function pickTemplate(key: string) {
-    loadDoc(buildTemplate(key, new Date().toISOString()));
-    onDone();
-  }
-
-  async function openFile(file: File) {
-    setError(null);
-    try {
-      const text = await file.text();
-      if (onOpenText) {
-        // A refused file keeps the start screen up (the reason shows as a toast).
-        if (await onOpenText(text)) onDone();
-        return;
-      }
-      const result = loadDocument(text);
-      if (result.ok) {
-        loadDoc(result.doc);
-        // Say what the load repaired (the gallery is closing, so use the app's banner).
-        const repaired = loadRepairSummary(result);
-        if (repaired) useProjectStore.getState().setFlash(repaired);
-        onDone();
-      } else {
-        setError(result.message);
-      }
-    } catch (err) {
-      const reason = err instanceof Error && err.message ? ` (${err.message})` : '';
-      setError(`Could not read “${file.name}”${reason}. Nothing was opened.`);
-    }
-  }
-
+  const Card = replacing ? ModalCard : StartCard;
   return (
-    <div
-      className={styles.overlay}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && onBlank) {
-          e.stopPropagation();
-          onBlank();
-        }
-      }}
-    >
-      <div className={styles.card} role="dialog" aria-label="Start a new project">
+    <div className={styles.overlay}>
+      <Card onClose={onClose}>
         <div className={styles.head}>
           <NexMapLogo size={30} />
           <span className={styles.kicker}>NEW PROJECT</span>
-          {onBlank && (
-            <button
-              ref={closeRef}
-              type="button"
-              className={styles.close}
-              onClick={onBlank}
-              aria-label="Close and start with a blank project"
-              title="Blank project (Esc)"
-            >
-              ✕
-            </button>
-          )}
+          <button
+            type="button"
+            className={styles.close}
+            onClick={onClose}
+            aria-label={replacing ? 'Close and keep the open project' : 'Close and start with a blank project'}
+            title={replacing ? 'Cancel (Esc)' : 'Blank project (Esc)'}
+          >
+            ✕
+          </button>
         </div>
-        <p className={styles.tagline}>
-          Design network diagrams that validate themselves. Local, no login — start
-          from a blank canvas or a ready-made topology.
-        </p>
 
-        <div className={styles.templates}>
-          {SECTION_ORDER.map((cat) => {
-            const items = TEMPLATES.filter((t) => t.category === cat);
-            if (items.length === 0) return null;
-            return (
-              <section key={cat} className={styles.section}>
-                <div className={styles.sectionTitle}>{CATEGORY_LABEL[cat]}</div>
-                <div className={styles.grid}>
-                  {items.map((t) => (
-                    <button
-                      key={t.key}
-                      className={styles.template}
-                      onClick={() => pickTemplate(t.key)}
-                    >
-                      <strong>{t.name}</strong>
-                      <span>{t.description}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
+        <div className={styles.kinds} role="radiogroup" aria-label="What do you want to design?">
+          {KINDS.map((k, i) => (
+            <button
+              key={k.kind}
+              ref={(el) => {
+                kindRefs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={what === k.kind}
+              tabIndex={what === k.kind ? 0 : -1}
+              className={styles.kind}
+              onClick={() => setWhat(k.kind)}
+              onKeyDown={(e) => {
+                const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+                if (!step) return;
+                e.preventDefault();
+                const at = (i + step + KINDS.length) % KINDS.length;
+                setWhat(KINDS[at]!.kind);
+                kindRefs.current[at]?.focus();
+              }}
+            >
+              <NexIcon name={k.icon} />
+              <strong>{k.label}</strong>
+              <span>{k.hint}</span>
+            </button>
+          ))}
+        </div>
+        <p className={styles.tagline}>{TAGLINE[what]}</p>
+
+        <div className={styles.templates} key={what}>
+          {what === 'network'
+            ? SECTION_ORDER.map((cat) =>
+                section(
+                  CATEGORY_LABEL[cat],
+                  TEMPLATES.filter((t) => t.category === cat).map((t) =>
+                    card(t.key, t.name, t.description, { what, template: t.key }),
+                  ),
+                ),
+              )
+            : [
+                section(
+                  what === 'both' ? 'An empty rack and an empty diagram' : 'An empty rack',
+                  RACK_PRESETS.map((p) => card(p.id, p.label, p.hint, { what, size: p.id })),
+                ),
+                ...RACK_TIERS.map((tier) =>
+                  section(
+                    `Ready-made · ${TIER_LABEL[tier]}`,
+                    templatesByTier(tier).map((t) => card(t.id, t.label, t.hint, { what, template: t.id })),
+                  ),
+                ),
+              ]}
         </div>
 
         <div className={styles.row}>
@@ -153,17 +160,50 @@ export function FirstRun({
             style={{ display: 'none' }}
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void openFile(file);
+              if (file) onOpenFile(file);
               e.target.value = '';
             }}
           />
         </div>
-        {error && (
-          <div className={styles.error} role="alert">
-            <LinkedText text={error} />
-          </div>
-        )}
-      </div>
+      </Card>
+    </div>
+  );
+}
+
+const cardProps = { className: styles.card, 'aria-label': 'Start a new project' };
+interface CardProps {
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** Over an open project: a modal, so that no key reaches the design behind it. */
+function ModalCard({ onClose, children }: CardProps) {
+  const { dialogProps } = useModalDialog(onClose);
+  return (
+    <div {...(dialogProps as HTMLAttributes<HTMLDivElement>)} {...cardProps} aria-labelledby={undefined}>
+      {children}
+    </div>
+  );
+}
+
+/** Over an empty project there is nothing to protect: menus and shortcuts go on working. */
+function StartCard({ onClose, children }: CardProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Take focus so Escape works straight away (the canvas behind is not interactive).
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div
+      ref={ref}
+      {...cardProps}
+      role="dialog"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      {children}
     </div>
   );
 }

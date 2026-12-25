@@ -39,8 +39,8 @@ import { calloutRowsOrPlaceholder } from '@/model/callout';
 import { titleBlockBlocks, legendBlocks, legendEntries } from '@/model/docBlocks';
 import { canFit, isFullDepth, isFullHeightRail, nearestFreeRail, slotOf, type FitResult, type Slot } from '@/rack/rackModel';
 import { checkConnect, pruneCablesForInterfaces } from '@/rack/rackCables';
-import { presetByKey, presetSpan } from '@/rack/rackDevicePresets';
-import { catalogById, planCatalogDepths } from '@/rack/rackCatalog';
+import { presetByKey } from '@/rack/rackDevicePresets';
+import { planCatalogDepths } from '@/rack/rackCatalog';
 import { estimateCableLengthFt } from '@/rack/cableLength';
 import {
   isTransitive,
@@ -49,11 +49,9 @@ import {
   type TraceResult,
 } from '@/rack/cableTrace';
 import { reconcile, type Reconciliation } from '@/rack/reconcile';
-import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
 import { cableMisfit, linkMisfit } from '@/model/portFit';
-import { cordsIntoPdu, isPdu, nextPduFeed, proposePowerBalance } from '@/rack/rackPower';
+import { isPdu, nextPduFeed, proposePowerBalance } from '@/rack/rackPower';
 import { pickBulkPatch } from '@/rack/rackBulk';
-import { rackFieldsFromPreset, rackPresetById, DEFAULT_RACK_PRESET } from '@/rack/rackTypes';
 import type { RackTemplate } from '@/rack/rackTemplates';
 import {
   createDevice,
@@ -151,6 +149,7 @@ import { MADE_WITH } from '@/model/origin';
 import { mergeRules, readRulesFile, sanitizeStoredRule } from '@/io/rulesFile';
 import { parsePartsList, planMount } from '@/rack/partsList';
 import { planOntoDiagram } from '@/rack/ontoDiagram';
+import { templateRacks } from '@/rack/rackProject';
 import { PARKED, isParked } from '@/model/parked';
 import { planShift, type ShiftPlan } from '@/rack/rackMove';
 import { catalogPorts } from '@/rack/catalogPorts';
@@ -4919,49 +4918,12 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
     applyRackTemplate(template) {
       // Append to the end of the current row so applying a template is never destructive.
-      let order = [...model.racks.values()].length;
-      const cmds: Command[] = [];
-      const newDevices: Device[] = [];
-      const newRackIds: string[] = [];
-      for (const tr of template.racks) {
-        const preset = rackPresetById(tr.rackPresetId) ?? DEFAULT_RACK_PRESET;
-        const rack = createRack(tr.name, preset.ruHeight, { ...rackFieldsFromPreset(preset), order: order++ });
-        newRackIds.push(rack.id);
-        cmds.push(new AddRackCommand(rack));
-        for (const td of tr.devices) {
-          const p = presetByKey(td.presetKey);
-          if (!p) continue;
-          const catalog = td.catalogId ? catalogById(td.catalogId) : undefined;
-          const ports = p.ports > 0
-            ? Array.from({ length: p.ports }, (_, i) =>
-                createInterface(p.portName(i), isPowerDevice(p.type) ? { kind: DEFAULT_OUTLET_MEDIA } : {}),
-              )
-            : [];
-          const interfaces = (catalog && catalogPorts(ports, catalog.id)) ?? ports;
-          const dev = createDevice(p.type, PARKED, PARKED, firstLayerId(), {
-            ...(td.name ? { name: td.name } : {}),
-            ...(catalog ? { vendor: catalog.vendor, model: catalog.model } : {}),
-            interfaces,
-            rackId: rack.id,
-            ru: td.ru,
-            // The model's real height: a 2U NAS isn't the 4U generic storage preset.
-            ruSpan: catalog?.span ?? presetSpan(p, rack.ruHeight),
-            mount: p.mount ?? 'rack',
-            side: td.side ?? 'front',
-            bay: td.bay ?? 'full',
-            ...(isPdu({ type: p.type, mount: p.mount }) ? { powerFeed: nextPduFeed(rack.id, newDevices) } : {}),
-            ...(tr.dualCorded && cordsIntoPdu({ type: p.type, mount: p.mount, name: td.name ?? '', rackAccessory: p.accessory }) ? { powerFeed: 'AB' as const } : {}),
-            ...(td.feed && !isPdu({ type: p.type, mount: p.mount }) ? { powerFeed: td.feed } : {}),
-            ...(p.accessory ? { rackAccessory: p.accessory } : {}),
-            ...((catalog?.watts ?? p.watts) ? { watts: catalog?.watts ?? p.watts } : {}),
-            ...((catalog?.weightKg ?? p.weightKg) ? { weightKg: catalog?.weightKg ?? p.weightKg } : {}),
-            ...(catalog?.depthMm ? { depthMm: catalog.depthMm } : {}),
-            ...(catalog?.outputW ? { ratedWatts: catalog.outputW } : {}),
-          });
-          newDevices.push(dev);
-          cmds.push(new AddDeviceCommand(dev));
-        }
-      }
+      const { racks, devices: newDevices } = templateRacks(template, model.racks.size, firstLayerId());
+      const newRackIds = racks.map((r) => r.id);
+      const cmds: Command[] = [
+        ...racks.map((r) => new AddRackCommand(r)),
+        ...newDevices.map((d) => new AddDeviceCommand(d)),
+      ];
       if (!cmds.length) return [];
       history.dispatch(transaction('Apply template', cmds), model);
       for (const dv of newDevices) index.insert(dv.id, deviceBox(dv));

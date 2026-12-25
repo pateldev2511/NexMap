@@ -82,7 +82,9 @@ flowchart LR
   out. The editor and every exported report share it.
 - **Persistence** (`src/persistence/`): IndexedDB drafts (debounced, flushed
   when the tab hides), File System Access save/open with a download fallback,
-  and Web Locks so a second tab is view-only. Version history (`snapshots.ts`)
+  and one Web Lock for each project (`locks.ts`), so tabs with different projects
+  are independent and a second tab with the same project is view-only. Nothing
+  writes a project's draft without its lock. Version history (`snapshots.ts`)
   has its own database, `nexmap-history`, so it can't hold up autosave; if the
   browser runs out of space, old automatic versions go before autosave fails.
 - **Offline:** `public/sw.js` precaches every file of the build (the list is

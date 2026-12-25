@@ -86,3 +86,46 @@ describe('ExportDialog documentation formats', () => {
     expect(screen.getByLabelText('Documentation preview').textContent).toBe(before);
   });
 });
+
+describe('ExportDialog and hidden layers', () => {
+  const s = () => useProjectStore.getState();
+  const svg = () => decodeURIComponent((screen.getByAltText('Export preview') as HTMLImageElement).src);
+  let hiddenLayer: string;
+  beforeEach(() => {
+    s().newProject('2026-01-01T00:00:00.000Z');
+    const seen = s().addDeviceAt('router', 0, 0);
+    s().updateDevice(seen, {}, { name: 'Seen' });
+    hiddenLayer = s().addLayer();
+    s().setActiveLayer(hiddenLayer);
+    const unseen = s().addDeviceAt('access-point', 200, 0);
+    s().updateDevice(unseen, {}, { name: 'Unseen' });
+    s().connect(seen, unseen);
+    s().setLayerVisible(hiddenLayer, false);
+  });
+
+  it('leaves out what they hold, says so, and includes it on request', async () => {
+    render(<ExportDialog onClose={() => {}} />);
+    await act(async () => {});
+    expect(svg()).toContain('Seen');
+    expect(svg()).not.toContain('Unseen');
+    expect(screen.getByText('Leaves out 2 items on hidden layers.')).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByLabelText(/Include what is on them \(2 items\)/)));
+    expect(svg()).toContain('Unseen');
+    expect(screen.getByText('Hidden layers are included.')).toBeTruthy();
+  });
+
+  it('the package draws without them, and says its lists are whole', async () => {
+    render(<ExportDialog onClose={() => {}} />);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'ZIP package' })));
+    expect(svg()).not.toContain('Unseen');
+    expect(screen.getByText(/The lists cover the whole design/)).toBeTruthy();
+  });
+
+  it('nothing hidden, nothing asked', async () => {
+    s().setLayerVisible(hiddenLayer, true);
+    render(<ExportDialog onClose={() => {}} />);
+    await act(async () => {});
+    expect(screen.queryByText('Hidden layers')).toBeNull();
+    expect(svg()).toContain('Unseen');
+  });
+});

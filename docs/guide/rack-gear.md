@@ -33,9 +33,8 @@ panels.
 strip and a UPS supply power, so they have no consumption of their own.
 
 > [!NOTE]
-> The library's 48-port patch panel is 1U high, as many are sold. NexMap still warns that a
-> single row fits only 24 ordinary sockets. If your panel has two rows, set its **Height
-> (U)** to 2 in the Network Designer's Inspector.
+> The library's 48-port patch panel is 1U high, with two rows of 24 sockets, as many are sold.
+> If yours is 2U, set its **Height (U)** to 2 in the Network Designer's Inspector.
 
 | Gear | Group | Height | Ports | Power | Weight |
 | --- | --- | --- | --- | --- | --- |

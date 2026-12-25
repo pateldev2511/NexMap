@@ -3,24 +3,25 @@ import { getConnectMode, setConnectMode, type ConnectMode } from '@/lib/prefs';
 import { GUIDE } from '@/lib/links';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
-import { SHORTCUTS } from './shortcuts';
+import type { Designer } from '@/model/projectKind';
+import { shortcutsFor } from './shortcuts';
 import styles from './ImportDialog.module.css';
 
-export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+export function ShortcutsDialog({ designer = 'network', onClose }: { designer?: Designer; onClose: () => void }) {
   const [connect, setConnect] = useState<ConnectMode>(() => getConnectMode());
   const { titleId, dialogProps } = useModalDialog(onClose);
   return (
     <div className={styles.overlay} onClick={onClose}>
       <div className={styles.dialog} {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <div className={styles.head}>
-          <h2 id={titleId}>Keyboard shortcuts &amp; settings</h2>
+          <h2 id={titleId}>Keyboard shortcuts{designer === 'network' && <> &amp; settings</>}</h2>
           <button className={styles.close} onClick={onClose} aria-label="Close">
             <NexIcon name="close" />
           </button>
         </div>
         <div className={styles.body}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
-            {SHORTCUTS.map((g) => (
+            {shortcutsFor(designer).map((g) => (
               <div key={g.title}>
                 <div
                   style={{
@@ -35,7 +36,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                 </div>
                 {g.items.map(([key, desc]) => (
                   <div
-                    key={key}
+                    key={key + desc}
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -53,7 +54,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               </div>
             ))}
           </div>
-          <div
+          {designer === 'network' && <div
             style={{
               marginTop: 18,
               paddingTop: 14,
@@ -85,7 +86,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <option value="drag">Drag only</option>
               <option value="click">Click only</option>
             </select>
-          </div>
+          </div>}
         </div>
         <div className={styles.foot}>
           <a href={GUIDE} target="_blank" rel="noreferrer noopener" style={{ marginRight: 'auto', fontSize: 13 }}>

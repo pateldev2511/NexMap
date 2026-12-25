@@ -26,8 +26,10 @@ Each file is named after what it covers, such as `all-racks-cables.csv`.
 | **Labels** | **Print labels…** | See [Print labels](labels.md) |
 | **Rack elevation** | **PDF**, **PNG** | The drawing on its own, as you see it |
 
-The bill of materials has a price column, but the app has no field for prices, so it is
-empty unless your file came with them. Add prices in your spreadsheet.
+The bill of materials has a price column. Type the price of a device in the **Asset** tab,
+under **Price (USD)**, or give several the same price at once: select them and use **Price of
+each (USD)**. The card says how far you are, such as *$4,200.00 for the 6 with a price*. A line
+in the list has a total only when every device in it has a price.
 
 > [!TIP]
 > Before you export, look at the **Inventory** part of the

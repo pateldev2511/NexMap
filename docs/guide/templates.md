@@ -6,8 +6,10 @@ delete anything in it.
 ## Start a project from an example
 
 1. On the launch screen, scroll down to **Start from one that is already drawn** (or press
-   **Start from a template**), and click an example.
-2. Or choose **Network Designer**. The **New project** window lists the same examples.
+   **Start from a template**), and click a network or a rack.
+2. Or press **New**, and choose **Network diagram**, **Racks** or **Both** at the top of the
+   window. Each has its own examples. **Both** takes a rack example and draws its network gear
+   on a diagram as well.
 3. Pick one. It opens as a new project with the example's name.
 
 If you have work that is not saved to a file, NexMap asks first whether to save it.
@@ -71,8 +73,9 @@ own, or clear them and let
 
 ## Rack examples
 
-These are complete cabinets for the [Rack Designer](racks.md). Find them on its
-start page, or under **Templates** once you have a rack. Adding one never replaces a rack
+These are complete cabinets for the [Rack Designer](racks.md). Find them on the launch screen,
+in the **New project** window and on the start page of the Rack Designer, or under
+**Templates** once you have a rack. Adding one never replaces a rack
 you already have: it goes to the end of the row.
 
 *Enterprise core* and *Enterprise compute* come with two power strips and two UPS units, so

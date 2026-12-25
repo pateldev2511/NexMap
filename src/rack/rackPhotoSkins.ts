@@ -10,7 +10,7 @@ import type { Device } from '@/model/types';
 import { escapeXml } from '@/io/export/buildSvg';
 import type { Rect } from './rackLayout';
 import { panelKindFor, type PanelKind } from './panelKind';
-import { devicePortLayout } from './portLayouts';
+import { deviceSockets } from './portLayouts';
 import { portParts, uplinkParts } from './portArt';
 import { supplyPart } from './gearParts';
 import {
@@ -314,7 +314,7 @@ function applianceFrontSkin(device: Device, p: Rect, opts: { faceplate: string; 
 
 function patchPanelSkin(device: Device, p: Rect): string[] {
   const out = base(device, p, { fill: 'url(#rkPatch)', darkText: true });
-  const ports = devicePortLayout(device, p);
+  const ports = deviceSockets(device, p);
   out.push(...portParts(device, p, ports));
   ports.forEach((j, i) => {
     // Top row numbered above, bottom row below — as real two-row panels are marked,

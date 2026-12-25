@@ -1975,3 +1975,16 @@
     color: var(--accent-fg);
   }
 }
+
+.places {
+  margin: 4px 0 8px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.places summary {
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -1,6 +1,7 @@
 /** #76: IndexedDB read failures are reported, not swallowed as "no draft". */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createEmptyDocument } from '@/model/schema';
+import { createEmptyDocument, createRack } from '@/model/schema';
+import { memoryIndexedDb } from '@/test/memoryIdb';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 
@@ -61,16 +62,15 @@ describe('draft reads', () => {
   it('a getAll error is ok:false, not an empty list', async () => {
     stubIdb({ readFails: true });
     const d = await import('./draft');
-    const r = await d.readLatestDraft();
+    const r = await d.readDrafts();
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toMatch(/read blew up/);
-    expect(await d.getLatestDraft()).toBeNull(); // legacy wrapper unchanged
   });
 
-  it('a healthy empty store is ok:true with null', async () => {
+  it('a healthy empty store is ok:true with nothing', async () => {
     stubIdb({});
     const d = await import('./draft');
-    expect(await d.readLatestDraft()).toEqual({ ok: true, value: null });
+    expect(await d.readDrafts()).toEqual({ ok: true, value: [] });
     expect(await d.readDraft('p')).toEqual({ ok: true, value: null });
   });
 
@@ -78,28 +78,76 @@ describe('draft reads', () => {
     let fail = true;
     const { open } = stubIdb({ openFails: () => fail });
     const d = await import('./draft');
-    expect((await d.readLatestDraft()).ok).toBe(false);
+    expect((await d.readDrafts()).ok).toBe(false);
     fail = false;
-    expect(await d.readLatestDraft()).toEqual({ ok: true, value: null });
+    expect(await d.readDrafts()).toEqual({ ok: true, value: [] });
     expect(open).toHaveBeenCalledTimes(2);
   });
 
-  it('absorbStashedDraft keeps the stash and writes nothing when the read failed', async () => {
-    const { puts } = stubIdb({ readFails: true });
+  it('a database that cannot be read still offers what an unload left behind', async () => {
+    stubIdb({ readFails: true });
     const d = await import('./draft');
     const doc = createEmptyDocument(NOW);
-    expect(d.stashDraftSync(d.makeDraft(doc, 1, NOW))).toBe(true);
-    await d.absorbStashedDraft();
-    expect(puts).toHaveLength(0);
-    expect(d.readStashedDraft()).not.toBeNull();
+    doc.racks.push(createRack('R'));
+    const draft = d.makeDraft(doc, 1, NOW);
+    expect(d.stashDraftSync(draft)).toBe(true);
+    await d.absorbStashedDrafts();
+    expect(d.readStashedDraft(draft.projectId)).toEqual(draft);
+    expect(await d.readDrafts()).toEqual({ ok: true, value: [draft] });
+  });
+});
+
+describe('two tabs, one database', () => {
+  const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`;
+  async function setup() {
+    const idb = memoryIndexedDb('projectId');
+    vi.stubGlobal('indexedDB', idb.indexedDB);
+    const one = await import('./draft');
+    vi.resetModules();
+    const two = await import('./draft');
+    const doc = createEmptyDocument(NOW);
+    doc.racks.push(createRack('R'));
+    return { ...idb, one, two, doc, id: doc.project.id };
+  }
+
+  it('an old leftover never replaces a newer autosave, whichever comes first', async () => {
+    const { records, one, two, doc, id } = await setup();
+    const older = one.makeDraft(doc, 1, at(1));
+    const newer = one.makeDraft(doc, 2, at(2));
+    await Promise.all([one.putDraftIfNewer(older), two.putDraft(newer)]);
+    expect(records.get(id)).toEqual(newer);
+    await Promise.all([two.putDraft(newer), one.putDraftIfNewer(older)]);
+    expect(records.get(id)).toEqual(newer);
+    await one.putDraftIfNewer(one.makeDraft(doc, 3, at(3)));
+    expect(records.get(id)).toMatchObject({ generation: 3 });
   });
 
-  it('absorbStashedDraft still folds the stash in when the read succeeds', async () => {
-    const { puts } = stubIdb({});
-    const d = await import('./draft');
-    d.stashDraftSync(d.makeDraft(createEmptyDocument(NOW), 1, NOW));
-    await d.absorbStashedDraft();
-    expect(puts).toHaveLength(1);
-    expect(d.readStashedDraft()).toBeNull();
+  it('two tabs starting together fold the same leftovers in once, and lose none', async () => {
+    const { records, one, two, doc, id } = await setup();
+    const other = createEmptyDocument(NOW);
+    one.stashDraftSync(one.makeDraft(doc, 1, at(1)));
+    one.stashDraftSync(one.makeDraft(other, 1, at(1)));
+    await Promise.all([one.absorbStashedDrafts(), two.absorbStashedDrafts()]);
+    expect([...records.keys()].sort()).toEqual([id, other.project.id].sort());
+    expect(one.readStashedDrafts()).toEqual([]);
+  });
+
+  it('one that is left behind while the old one is being written stays', async () => {
+    const { one, two, doc, id } = await setup();
+    one.stashDraftSync(one.makeDraft(doc, 1, at(1)));
+    const absorbing = one.absorbStashedDrafts();
+    two.stashDraftSync(two.makeDraft(doc, 2, at(2)));
+    await absorbing;
+    expect(one.readStashedDraft(id)).toMatchObject({ generation: 2 });
+    expect(await one.readDraft(id)).toMatchObject({ ok: true, value: { generation: 2 } });
+  });
+
+  it('discarding takes the leftover with it', async () => {
+    const { records, one, doc, id } = await setup();
+    await one.putDraft(one.makeDraft(doc, 1, at(1)));
+    one.stashDraftSync(one.makeDraft(doc, 2, at(2)));
+    expect(await one.deleteDraft(id)).toBe(true);
+    expect(records.size).toBe(0);
+    expect(await one.readDrafts()).toEqual({ ok: true, value: [] });
   });
 });

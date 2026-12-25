@@ -1,7 +1,7 @@
 {
-  "name": "NexMap — Network Diagram Designer",
+  "name": "NexMap — Network and Rack Designer",
   "short_name": "NexMap",
-  "description": "Local-first network infrastructure diagrams that validate themselves.",
+  "description": "Local-first network diagrams and server racks that check themselves.",
   "id": "/",
   "start_url": "./",
   "scope": "./",

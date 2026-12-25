@@ -5,7 +5,7 @@ import shell from './shell/AppShell.module.css';
 /**
  * Multi-view switcher (Phase 5). A view is a saved perspective — which layers are
  * visible + the camera. Switching applies it; "Save view" snapshots the current
- * state; delete removes the active view.
+ * state; rename and delete act on the active view.
  */
 export function ViewSwitcher() {
   useProjectStore((s) => s.rev);
@@ -42,6 +42,20 @@ export function ViewSwitcher() {
       >
         <NexIcon name="plus" />
       </button>
+      {active && (
+        <button
+          className={shell.topbarBtn}
+          title="Rename current view"
+          aria-label="Rename current view"
+          onClick={() => {
+            const old = views.find((v) => v.id === active)?.name ?? '';
+            const name = prompt('View name', old)?.trim();
+            if (name && name !== old) s().renameView(active, name);
+          }}
+        >
+          <NexIcon name="text" />
+        </button>
+      )}
       {active && (
         <button
           className={shell.topbarBtn}

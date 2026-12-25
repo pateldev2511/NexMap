@@ -51,8 +51,8 @@ everything except the name and the type is optional.
 | **Network** | **Management IP** with **Suggest**, and **Config…** for a [starter configuration](configurations.md) |
 | **Interfaces** | The device's [ports](#ports) |
 | **Rack placement** | **Rack**, **Position (U)**, **Height (U)** and **Power feed** |
-| **Lifecycle & asset** | **Status** (Active, Planned, Maintenance, Decommissioned), **Serial**, **Asset tag**, **Owner**, **Warranty expiry** |
-| **Location & Notes** | **Location**, **Network role**, **Description**, **Notes** |
+| **Lifecycle & asset** | **Status** (Active, Planned, Maintenance, Decommissioned), **Serial**, **Asset tag**, **Owner**, **Warranty expiry**, **Price (USD)** (for the [bill of materials](rack-lists.md)) |
+| **Location & Notes** | **Location** (your own words), **Place** (from [Locations](places.md#locations)), **Network role**, **Description**, **Notes** |
 | **Rules** | Which of your [rules](rules.md) this device breaks or holds up. Shown once you have rules |
 
 A few of them need a word:

@@ -35,6 +35,7 @@ You only see the options that apply to the format.
 | --- | --- |
 | **Scope** | **Entire diagram**, or **Selection only**: select something before you open the window |
 | **Scale / DPI** | From 0.5× to 4×. Higher is sharper and makes a larger file. 2× is good for documents, 3× or 4× for print |
+| **Hidden layers** | Shown when a [hidden layer](places.md#layers) has something on it. It is left out, unless you tick **Include what is on them** |
 | **Background** | **Transparent**, or a colour |
 | **Quality** | JPG only: smaller file or better picture |
 | **Labels** | **Include device names**, or leave them out |
@@ -45,9 +46,11 @@ You only see the options that apply to the format.
 | **Pages**, **Paper** | PDF only, see below |
 | **Filename** | The project's name, if you leave it empty |
 
-An **Entire diagram** contains everything, also what is on
-[hidden layers](places.md#layers). Lists and documents always cover the whole
-design.
+An export shows what you see: what is on hidden layers stays out of the pictures and the two
+device and connection lists, until you ask for it. The documentation, the rules and the lists
+in the ZIP package always cover the whole design, hidden layers too, and the window says so.
+
+Names of zones are lettered in whichever colour can be read on the zone, whatever colour that is.
 
 ## PDF pages
 
@@ -65,6 +68,8 @@ would print, and suggests the best of these under **Pages**:
 [rules](rules.md), they follow after the drawing.
 
 ## The documentation
+
+A project with racks and no diagram gets a *Rack documentation*, without a score for the network.
 
 **Documentation (HTML)** and **Documentation (Markdown)** write the document that is
 usually forgotten. It has these chapters, as far as your design has something for them:

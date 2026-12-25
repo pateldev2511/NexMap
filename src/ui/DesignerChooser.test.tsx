@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { forwardRef } from 'react';
 import { DesignerChooser } from './DesignerChooser';
 import { TEMPLATES } from '@/model/templates';
+import { RACK_TEMPLATES } from '@/rack/rackTemplates';
 import { setReduceMotion } from '@/lib/prefs';
 
 // The 3D model is a canvas; these tests are about the page around it.
@@ -18,7 +19,8 @@ function setup(extra: Partial<Parameters<typeof DesignerChooser>[0]> = {}) {
   const props = {
     onPick: vi.fn(),
     onOpen: vi.fn(),
-    onTemplate: vi.fn(),
+    onStart: vi.fn(),
+    onBoth: vi.fn(),
     onToggleTheme: vi.fn(),
     theme: 'dark' as const,
     ...extra,
@@ -54,19 +56,27 @@ describe('DesignerChooser (home screen)', () => {
     );
   });
 
-  it('lists every template but the blank one, and starts from the one picked', () => {
+  it('lists every ready-made network and rack, and starts from the one picked', () => {
     const p = setup();
     const region = screen.getByRole('region', {
       name: /Start from one that is already drawn/,
     });
     const cards = within(region).getAllByRole('button');
-    expect(cards).toHaveLength(TEMPLATES.filter((t) => t.key !== 'blank').length);
+    expect(cards).toHaveLength(TEMPLATES.filter((t) => t.key !== 'blank').length + RACK_TEMPLATES.length);
     fireEvent.click(within(region).getByRole('button', { name: /Branch office/ }));
-    expect(p.onTemplate).toHaveBeenCalledWith('branch-office');
+    expect(p.onStart).toHaveBeenLastCalledWith({ what: 'network', template: 'branch-office' });
+    fireEvent.click(within(region).getByRole('button', { name: /Home lab \(6U\)/ }));
+    expect(p.onStart).toHaveBeenLastCalledWith({ what: 'rack', template: 'home-lab-6u' });
+  });
+
+  it('offers racks and a diagram together', () => {
+    const p = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Design both' }));
+    expect(p.onBoth).toHaveBeenCalledTimes(1);
   });
 
   it('hides the template section when no template handler is given', () => {
-    setup({ onTemplate: undefined });
+    setup({ onStart: undefined });
     expect(screen.queryByText(/already drawn/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Start from a template/ })).toBeNull();
   });
@@ -77,7 +87,7 @@ describe('DesignerChooser (home screen)', () => {
     const input = screen.getByLabelText('Quick launch search');
     fireEvent.change(input, { target: { value: 'branch' } });
     fireEvent.click(screen.getByRole('option', { name: /Branch office/ }));
-    expect(p.onTemplate).toHaveBeenCalledWith('branch-office');
+    expect(p.onStart).toHaveBeenLastCalledWith({ what: 'network', template: 'branch-office' });
     expect(screen.queryByLabelText('Quick launch search')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Search/ }));
@@ -86,6 +96,11 @@ describe('DesignerChooser (home screen)', () => {
     });
     fireEvent.click(screen.getByRole('option', { name: /Open a \.nexmap file/ }));
     expect(p.onOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Search/ }));
+    fireEvent.change(screen.getByLabelText('Quick launch search'), { target: { value: 'server room' } });
+    fireEvent.click(screen.getByRole('option', { name: /Office server room.*Ready-made rack/ }));
+    expect(p.onStart).toHaveBeenLastCalledWith({ what: 'rack', template: 'office-server-room-24u' });
   });
 
   it('theme toggle says where it goes', () => {

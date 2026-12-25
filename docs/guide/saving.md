@@ -28,7 +28,9 @@ saving to its own file.
 
 ## Open a file
 
-Press **Open** or <kbd>Ctrl</kbd>+<kbd>O</kbd>, on the launch screen too. NexMap checks the
+Press **Open** or <kbd>Ctrl</kbd>+<kbd>O</kbd>, on the launch screen too. The project opens
+in the designer you last used it in. The first time that is the one it is about: racks in the
+Rack Designer, a network diagram in the Network Designer. NexMap checks the
 file first. If it is damaged, or made by something else, it says so, and the project you
 have open is not touched.
 
@@ -47,16 +49,22 @@ To bring a file **into** the open project rather than replace it, see
 ## Autosave and recovery
 
 NexMap keeps a copy in your browser about a second after each change. The status bar shows
-the time. When you open NexMap again, it asks **Recover your work?** and says what the copy
-holds and when it was saved.
+the time. When you open NexMap again, it asks **Recover your work?** and lists every project
+it has a copy of, the newest first: what it holds, when it was saved, and whether a file has
+the same.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/recover-dark.webp"><img src="images/recover-light.webp" alt="The question Recover your work, with the name of the project, what it holds and when it was saved, and the buttons Recover and Discard and start fresh"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/recover-dark.webp"><img src="images/recover-light.webp" alt="The question Recover your work, with two projects, what each holds, when it was saved and whether it is in a file, and the buttons Recover, Discard and Start fresh"></picture>
 
-- **Recover** opens it.
-- **Discard & start fresh** deletes that copy. This can't be undone.
+- **Recover** opens it, in the designer it is about.
+- **Discard** deletes that copy, after asking once more. This can't be undone.
+- **Start fresh** goes on without them. Nothing is deleted: you are asked again next time.
+- **Open view-only** stands in place of **Recover** when another tab has the project open.
 
-You are asked even if you had saved to a file: NexMap can't know whether that file is still
-there.
+To see the list later, choose **More → Autosaved projects…**. The button that leaves it is
+then called **Not now**.
+
+You are asked even about projects you had saved to a file: NexMap can't know whether that file
+is still there.
 
 > [!WARNING]
 > After **Recover**, the project is no longer tied to its file. The status bar says *Not
@@ -68,8 +76,17 @@ is full or blocked. Save to a file, and see
 
 ## Start another project
 
-**New** (<kbd>Alt</kbd>+<kbd>N</kbd>) starts an empty project. If there are changes that
-aren't in a file, NexMap asks first:
+**New** (<kbd>Alt</kbd>+<kbd>N</kbd>) asks what you want to design:
+
+- **Network diagram**: an empty canvas or a [ready-made network](templates.md).
+- **Racks**: an empty rack of the size you pick, or a ready-made one. There is no diagram to
+  deal with.
+- **Both**: one project with racks, and with the network gear in them on a diagram.
+
+Nothing is final: you can add the other kind to a project at any time. Closing the window with
+the cross or <kbd>Esc</kbd> keeps the project you have open.
+
+If that project has changes that aren't in a file, NexMap asks once you have picked something:
 
 - **Save**, then go on.
 - **Discard changes** and go on. The file on your disk stays as it was.
@@ -79,15 +96,17 @@ Opening a file or an example asks the same.
 
 ## Two tabs
 
-Only one tab can edit at a time. If you open NexMap in a second tab, that tab is
-**view-only**: you can look around, compare, export and save a copy, but not change
-anything. This holds even if you wanted to open a different project there. Otherwise the
-tabs could overwrite each other's autosave.
+You can work on **different projects** in different tabs, side by side. Each has its own
+autosave.
 
-Close the first tab, and the second takes over by itself, with the latest version of the
-project.
+**One project** has one tab that can change it. If you open the same project in a second tab,
+that tab is **view-only**: you can look around, compare, export and save a copy, but not change
+anything. Otherwise the tabs could overwrite each other's autosave. A copy of the file counts
+as the same project.
 
-To look at two projects side by side, use a second browser, or a private window.
+Close the project in the first tab, or that tab, and the second takes over by itself, with the
+latest version. In a view-only tab you can also press **New** or **Open** and go on with
+something else.
 
 ## Protect a file with a password
 

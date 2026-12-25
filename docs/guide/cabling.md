@@ -92,10 +92,16 @@ alone. One undo takes everything back.
 
 ## Patch panels
 
-A cable into a patch panel ends there, as far as NexMap knows: it can't tell which cable
-continues behind the panel. So a connection from a switch through a panel to a server does
-not count as cabled from end to end. If you want NexMap to compare it with the diagram,
-cable the two devices directly, and note the panel in the cable's label.
+A panel passes a cable on: what goes in at the front comes out at the back. Tell NexMap so with
+**Join front and rear ports**. It is in the **Cabling** tab of the panel in the Rack Designer,
+and under **Interfaces** in the Network Designer's Inspector. Each front port gets a rear one,
+with an *r* after its number: `12` and `12r`.
+
+Then cable both sides. A plug you drop on a socket that is taken at the front goes to its back,
+and **+ Connect ports…** lists the rear ports by name. NexMap follows the path through the
+panel, so a switch, a panel and a server count as cabled from end to end.
+
+Until the ports are joined, a cable into a panel ends there.
 
 ## Cable managers
 

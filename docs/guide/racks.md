@@ -4,8 +4,9 @@ A [rack](glossary.md#rack) is the metal cabinet that holds network equipment. Th
 Designer shows what goes where, how it is cabled, and whether power and space add up,
 before anyone lifts a screwdriver.
 
-Open it from the launch screen, or press **Switch designer** in the Network Designer. Both
-work on the **same project**. Where this page says <kbd>Ctrl</kbd>, use <kbd>Cmd</kbd> on a
+Open it from the launch screen, or with **New → Racks**. You don't need a network diagram: a
+project can be racks and nothing else. If you have a diagram already, press **Add racks** in
+the top bar. Both designers then work on the **same project**. Where this page says <kbd>Ctrl</kbd>, use <kbd>Cmd</kbd> on a
 Mac.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-dark.webp"><img src="images/rack-light.webp" alt="The Rack Designer with one rack up close: the gear library on the left, a cabled 42U rack in the middle, and the settings of the rack, suggestions and the cable schedule on the right"></picture>
@@ -15,12 +16,15 @@ Mac.
 - **From an example**: pick one under **Templates**. See
   [Rack examples](templates.md#rack-examples).
 - **From nothing**: choose a [rack type](rack-gear.md#rack-types) and press **+ New
-  rack**. Later, **+ Rack** adds one more of the same type.
+  rack**, or pick a size under **New → Racks**. Later, **+ Rack** adds one more.
 - **From one you have**: **Clone** copies the rack with its gear and cabling.
 
-Select nothing, and the panel on the right shows the rack itself: its **Rack name**,
-**Power cap (W)** and **Weight cap (kg)**, and **Delete rack**. Its height, depth and site
-are in the **Racks** tab of the Network Designer.
+Select nothing, and the panel on the right shows the rack itself: its **Rack name**, **Height
+(U)**, **Depth (mm)**, **Power cap (W)**, **Weight cap (kg)** and **Place**, and **Delete
+rack**. A rack can't be made lower than its highest gear.
+
+**Place** is where the rack stands. **Add a site for it** makes the first one. The list of
+[locations](places.md#locations) below it adds buildings, floors and rooms.
 
 Racks are measured in **U** ([rack units](glossary.md#u-rack-unit)). One U is 1.75 inches,
 the height of a thin switch. U1 is at the bottom.
@@ -104,8 +108,8 @@ Deleting a **rack** keeps its gear, too: it goes to **Unplaced gear**.
 | **Placement** | Type, position and ports, moving up and down, **Unmount**, **Delete**, and which rack it is in |
 | **Hardware** | **Apply known model…**, vendor, model, role, **Accessory**, **Airflow** and a **Photo** |
 | **Power** | Watts, weight, depth, power feed and, for strips and UPS units, the rating. See [Power, space and health](power.md) |
-| **Cabling** | Its cables, and **+ Cable from this device…** |
-| **Asset** | Status, serial, asset tag, owner, warranty and notes |
+| **Cabling** | Its cables, **+ Cable from this device…** and, for a patch panel, [**Join front and rear ports**](cabling.md#patch-panels) |
+| **Asset** | Status, serial, asset tag, owner, warranty, **Price (USD)** and notes |
 
 With a **Photo**, the device looks like your real one, also in exports. Use a PNG, JPEG or
 WebP file of up to 512 KB.
@@ -113,7 +117,7 @@ WebP file of up to 512 KB.
 ### Change several at once
 
 Select several with <kbd>Shift</kbd> and a click, or drag a box around them in **Single
-rack**. You can then set their status, power feed, owner and warranty together, and give
+rack**. You can then set their status, power feed, owner, warranty and price together, and give
 them numbered **asset tags** that begin with a prefix of yours, such as `DC1-R01`.
 
 ## Mount a parts list
@@ -137,13 +141,20 @@ takes it all back. One line can stand for up to 100 pieces.
 
 ## From rack to network diagram
 
-Gear in a rack is not on the network diagram by itself. Open the project in the Network
-Designer, and NexMap offers to **add the devices from your racks**. It arranges them from
+Racks stay racks until you decide otherwise: NexMap doesn't ask for a diagram, and doesn't
+check for one. When you want one, press **Add a network diagram** in the top bar. The Network
+Designer opens and gives you the choice:
+
+- **Add … devices to the diagram** brings in the network gear from your racks.
+- **Start with an empty diagram** leaves the drawing to you.
+
+If you take your gear along, NexMap arranges it from
 the edge of the network downwards and connects them the way they are cabled. Power strips,
 UPS units, patch panels and cable managers stay in the rack.
 
-What you had already drawn doesn't move, and one undo takes it back. The command **Add
-rack gear to the diagram** does the same at any time.
+What you had already drawn doesn't move, and one undo takes it back. Rack gear you add later
+is offered in a small note above the diagram, and the command **Add rack gear to the diagram**
+does the same at any time.
 
 It works the other way round as well: select a device on the diagram and choose a rack
 under **Rack placement**.

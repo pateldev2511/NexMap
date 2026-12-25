@@ -5,8 +5,8 @@ import {
   hasMeaningfulWork,
   isRecoverable,
   makeDraft,
-  pickRecoverable,
   readStashedDraft,
+  recoverableDrafts,
   stashDraftSync,
 } from './draft';
 import {
@@ -88,25 +88,36 @@ describe('isRecoverable', () => {
   });
 });
 
-describe('pickRecoverable', () => {
-  it('a newer blank draft does not hide an older real one', () => {
-    const real = createEmptyDocument(NOW);
-    real.racks.push(createRack('MDF'));
-    const blank = createEmptyDocument(NOW);
-    const older = makeDraft(real, 1, '2026-01-01T00:00:00.000Z');
-    const newer = makeDraft(blank, 2, '2026-01-02T00:00:00.000Z');
-    expect(pickRecoverable([newer, older])).toBe(older);
+describe('recoverableDrafts', () => {
+  const work = (id: string, at: string, racks = 1) => {
+    const doc = createEmptyDocument(NOW);
+    doc.project = { ...doc.project, id };
+    for (let i = 0; i < racks; i++) doc.racks.push(createRack('R'));
+    return makeDraft(doc, 1, at);
+  };
+
+  it('offers every project with work, the newest first, and no blank one', () => {
+    const old = work('old', '2026-01-01T00:00:00.000Z');
+    const mid = work('mid', '2026-01-02T00:00:00.000Z');
+    const blank = work('blank', '2026-01-04T00:00:00.000Z', 0);
+    const late = work('late', '2026-01-03T00:00:00.000Z');
+    expect(recoverableDrafts([old, blank, late, mid])).toEqual([late, mid, old]);
+    expect(recoverableDrafts([blank])).toEqual([]);
   });
 
-  it('prefers the newest of several recoverable drafts, and null when none qualify', () => {
-    const a = createEmptyDocument(NOW);
-    a.racks.push(createRack('A'));
-    const b = createEmptyDocument(NOW);
-    b.objects.push(createTextObject(0, 0, b.layers[0]!.id));
-    const da = makeDraft(a, 1, '2026-01-01T00:00:00.000Z');
-    const db = makeDraft(b, 1, '2026-01-03T00:00:00.000Z');
-    expect(pickRecoverable([da, db])).toBe(db);
-    expect(pickRecoverable([makeDraft(createEmptyDocument(NOW), 1, NOW)])).toBeNull();
+  it('takes the newer copy of a project from either list, also when that one is empty', () => {
+    const stored = work('p', '2026-01-01T00:00:00.000Z');
+    const stash = work('p', '2026-01-02T00:00:00.000Z', 2);
+    expect(recoverableDrafts([stored], [stash])).toEqual([stash]);
+    expect(recoverableDrafts([stash], [stored])).toEqual([stash]);
+    const emptied = work('p', '2026-01-03T00:00:00.000Z', 0);
+    expect(recoverableDrafts([stored], [emptied])).toEqual([]);
+  });
+
+  it('survives a record without a time', () => {
+    const odd = { ...work('odd', ''), updatedAt: undefined } as never;
+    const good = work('good', NOW);
+    expect(recoverableDrafts([odd, good])).toEqual([good, odd]);
   });
 });
 
@@ -116,9 +127,30 @@ describe('unload stash', () => {
     doc.project = { ...doc.project, name: 'Last edit' };
     const draft = makeDraft(doc, 1, NOW);
     expect(stashDraftSync(draft)).toBe(true);
-    expect(readStashedDraft()?.name).toBe('Last edit');
-    clearStashedDraft();
-    expect(readStashedDraft()).toBeNull();
+    expect(readStashedDraft(draft.projectId)?.name).toBe('Last edit');
+    clearStashedDraft(draft.projectId);
+    expect(readStashedDraft(draft.projectId)).toBeNull();
+  });
+
+  it('two tabs that close at once do not overwrite each other', () => {
+    const [a, b] = [createEmptyDocument(NOW), createEmptyDocument(NOW)].map((d) => makeDraft(d, 1, NOW)) as [
+      ReturnType<typeof makeDraft>,
+      ReturnType<typeof makeDraft>,
+    ];
+    stashDraftSync(a);
+    stashDraftSync(b);
+    expect(readStashedDraft(a.projectId)).toEqual(a);
+    expect(readStashedDraft(b.projectId)).toEqual(b);
+    clearStashedDraft(a.projectId);
+    expect(readStashedDraft(b.projectId)).toEqual(b);
+  });
+
+  it('reads and clears the single entry that versions up to 0.7 left', () => {
+    const old = makeDraft(createEmptyDocument(NOW), 1, NOW);
+    localStorage.setItem('nexmap.pendingDraft', JSON.stringify(old));
+    expect(readStashedDraft(old.projectId)).toEqual(old);
+    clearStashedDraft(old.projectId);
+    expect(localStorage.getItem('nexmap.pendingDraft')).toBeNull();
   });
 
   it('reports failure when storage refuses the write', () => {

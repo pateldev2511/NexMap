@@ -58,6 +58,18 @@ export function removePref(key: string): void {
   }
 }
 
+/** The stored keys that begin like this, session-only ones included. */
+export function prefKeys(prefix: string): string[] {
+  const keys = new Set(memory.keys());
+  try {
+    const s = storage();
+    for (let i = 0; s && i < s.length; i++) keys.add(s.key(i)!);
+  } catch {
+    storageFailed = true;
+  }
+  return [...keys].filter((k) => k.startsWith(prefix));
+}
+
 /** Forget every preference (Settings → clear local data). */
 export function clearPrefs(): void {
   memory.clear();

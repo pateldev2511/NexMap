@@ -14,6 +14,7 @@ import { subnetUsage, usableHostRange } from '@/lib/ipam';
 import { parseCidr, parseIpv4, stripPrefix } from '@/lib/ipcidr';
 import { parseVlanList } from '@/model/colourBy';
 import { defaultDeviceName } from '@/model/schema';
+import { projectSides } from '@/model/projectKind';
 import type {
   Device,
   DeviceType,
@@ -215,6 +216,8 @@ function summarySection(
   mint: (t: string) => string,
   facts: {
     sites: number;
+    /** There is a diagram, so weak points can be spoken of. */
+    topology: boolean;
     spofCount: number;
     errors: number;
     warnings: number;
@@ -243,7 +246,7 @@ function summarySection(
   if (doc.vlans.length) lead.push(plural(doc.vlans.length, 'VLAN'));
   if (doc.racks.length) lead.push(plural(doc.racks.length, 'rack'));
   const sentences = [`${lead.join(', ')}.`];
-  sentences.push(
+  if (facts.topology) sentences.push(
     facts.spofCount > 0
       ? `${plural(facts.spofCount, 'single point of failure', 'single points of failure')}.`
       : 'No single points of failure found.',
@@ -854,9 +857,11 @@ export function buildNetworkDoc(input: NetworkDocInput): NetworkDoc {
       doc.racks.length ===
     0;
   const name = doc.project.name.trim() || 'Untitled project';
+  // Racks without a diagram have no topology to judge: no score, and no "weak points" either way.
+  const racksOnly = doc.racks.length > 0 && !projectSides(doc).network;
   const out: NetworkDoc = {
-    title: `Network documentation: ${name}`,
-    subtitle: `As-built network document, ${date}`,
+    title: `${racksOnly ? 'Rack' : 'Network'} documentation: ${name}`,
+    subtitle: `As-built ${racksOnly ? 'rack' : 'network'} document, ${date}`,
     sections: [],
   };
 
@@ -873,9 +878,10 @@ export function buildNetworkDoc(input: NetworkDocInput): NetworkDoc {
       }));
   const sites = new Set(doc.devices.map((d) => (d.location ?? '').trim()).filter(Boolean))
     .size;
-  const health = empty || doc.devices.length === 0 ? null : healthSection(doc, mint);
+  const health = empty || racksOnly || doc.devices.length === 0 ? null : healthSection(doc, mint);
   const facts = {
     sites,
+    topology: !racksOnly,
     spofCount: health?.spofs ?? 0,
     errors: issues.filter((i) => i.severity === 'error' || i.severity === 'critical')
       .length,

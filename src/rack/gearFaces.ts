@@ -3,10 +3,11 @@
  * `faceStyleFor` picks the style, `gearZones` places everything, the parts kit draws it, and
  * ports always come from `portParts`. Returns null when the general art should draw the unit.
  */
+import { panelSockets } from '@/model/coupling';
 import type { Device } from '@/model/types';
 import { faceStyleFor, isOpticalPort, type FaceStyle } from './faceStyle';
 import { gearZones, isThumb, pduHeadHeight } from './gearZones';
-import { devicePortLayout } from './portLayouts';
+import { devicePortLayout, deviceSockets } from './portLayouts';
 import { portParts } from './portArt';
 import { labelRoom, patchPanelRows } from './faceZones';
 import { drivePart, fanPart, jackPart, labelPart, lcdPart, ledPart, n, platePart, range, sfpPart, ventPart, REAR_LABEL_INSET } from './faceParts';
@@ -71,7 +72,7 @@ function plate(device: Device, p: Rect, room: number, fill = '#262e38', ink = IN
   return [...platePart(p, fill, EDGE), ...labelPart(device, p, room, ink), ledPart(p.x + p.w - 4, p.y + 5, led)];
 }
 
-const portCount = (d: Device) => d.interfaces?.length ?? 0;
+const portCount = (d: Device) => panelSockets(d).length;
 
 const FRONTS: Record<FaceStyle, Draw> = {
   // Serial lines in the pale blue every console port wears, numbered, with LAN and USB beside.
@@ -216,7 +217,7 @@ const FRONTS: Record<FaceStyle, Draw> = {
 
   // Cassettes of twelve couplers on a black enclosure, push-pins between them.
   fiber(device, p) {
-    const rects = devicePortLayout(device, p);
+    const rects = deviceSockets(device, p);
     const out = plate(device, p, labelRoom('patch', p), '#2a323c', INK, '#3a4654');
     const rows = patchPanelRows(rects.length);
     const bank = 6 * rows;

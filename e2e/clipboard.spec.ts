@@ -163,7 +163,7 @@ test('presentation ignores paste and editing keys; zoom and exit still work (#35
   await expect.poll(() => counts(page)).toEqual({ devices: 10, links: 9 });
 });
 
-test('Alt/Option+N starts a new project after the unsaved-work confirm (#56)', async ({
+test('Alt/Option+N asks what to start, then about unsaved work (#56)', async ({
   page,
 }) => {
   await openBranchOffice(page);
@@ -173,6 +173,7 @@ test('Alt/Option+N starts a new project after the unsaved-work confirm (#56)', a
 
   // Unsaved work: the Save / Discard / Cancel prompt (#19) asks first.
   await page.keyboard.press('Alt+n');
+  await page.getByRole('button', { name: /^Blank project/ }).click();
   const prompt = page.getByRole('alertdialog', { name: 'Unsaved changes' });
   await expect(prompt).toBeVisible();
   await prompt.getByRole('button', { name: /Discard/ }).click();
