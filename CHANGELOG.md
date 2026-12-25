@@ -6,6 +6,13 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-24
+
+### Fixed
+
+- After you call off dragging a rack with <kbd>Escape</kbd>, letting go of the mouse no longer
+  opens that rack.
+
 ## [0.9.0] - 2026-12-24
 
 ### Racks on a wall

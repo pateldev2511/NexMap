@@ -51,7 +51,10 @@ test('a rack is dragged into another area; Escape puts it back; a click still op
   await drag(page, 'Reception', await middleOf(page, 'Server room'));
   await expect(page.getByTestId('rack-slot')).toBeVisible();
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(400); // a person takes a moment to let go
   await page.mouse.up();
+  await page.waitForTimeout(100);
+  await expect(page.getByRole('img', { name: 'All racks' })).toBeVisible(); // nor is letting go
   expect(await store(page)).toEqual({ 'Main rack': 'Server room', Reception: 'Reception' });
 
   await drag(page, 'Reception', await middleOf(page, 'Server room'));

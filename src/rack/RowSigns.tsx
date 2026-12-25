@@ -78,10 +78,10 @@ export function RowSigns(props: RowSignsProps) {
       dragging = true;
       setHeld({ rackId, name, x: m.clientX - (box?.left ?? 0), y: m.clientY - (box?.top ?? 0), to: landing(m.clientX, m.clientY, rackId) });
     };
-    const end = (commit: boolean) => {
+    const end = (commit: boolean, released: boolean) => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', cancel);
+      el.removeEventListener('pointercancel', stop);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('blur', cancel);
       const h = heldRef.current;
@@ -93,16 +93,30 @@ export function RowSigns(props: RowSignsProps) {
         c.stopImmediatePropagation();
       };
       el.addEventListener('click', swallow, { capture: true });
-      window.setTimeout(() => {
-        el.removeEventListener('click', swallow, { capture: true });
-        el.blur();
-      }, 50);
+      const settle = () =>
+        window.setTimeout(() => {
+          el.removeEventListener('click', swallow, { capture: true });
+          el.blur();
+        }, 50);
+      // After Escape the button is still down, for as long as the person holds it: the click
+      // comes when they let go.
+      if (released) settle();
+      else {
+        const letGo = () => {
+          window.removeEventListener('pointerup', letGo, true);
+          window.removeEventListener('pointercancel', letGo, true);
+          settle();
+        };
+        window.addEventListener('pointerup', letGo, true);
+        window.addEventListener('pointercancel', letGo, true);
+      }
       if (!commit || !h?.to) return;
       if (h.to === 'new') onNewArea?.(rackId);
       else onPlaceRack(rackId, h.to.zone?.area.id ?? null, h.to.before);
     };
-    const up = () => end(true);
-    const cancel = () => end(false);
+    const up = () => end(true, true);
+    const stop = () => end(false, true);
+    const cancel = () => end(false, false);
     const key = (k: KeyboardEvent) => {
       if (k.key !== 'Escape') return;
       k.stopPropagation();
@@ -110,7 +124,7 @@ export function RowSigns(props: RowSignsProps) {
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('pointercancel', stop);
     window.addEventListener('keydown', key, true);
     window.addEventListener('blur', cancel);
   };
