@@ -40,6 +40,27 @@ A small preview shows what you change.
 The two link settings only affect new lines. To change those you have, use
 [Use this look for all connections](links.md#change-the-look).
 
+## Cables
+
+The colour that new cables in a rack get, by what they are. Cables you have keep theirs. Tick **By
+turns** to give each new one the next colour of the palette.
+
+| Setting | Normal choice |
+| --- | --- |
+| **Copper** | By turns |
+| **OM3 and OM4 fibre** | Aqua |
+| **OM5 fibre** | Lime |
+| **OS2 fibre** | Yellow |
+| **DAC**, **Breakout** | Dark and light slate |
+| **AOC** | Orange |
+| **Stacking** | Violet |
+| **Power cord** | Black, with the feed on its plug |
+| **Console** | Light blue |
+| **Coax** | Brown |
+| **USB**, **Telephone** | Greys |
+
+The colours of fibre are those of the cabling standard TIA-598.
+
 ## Mouse and touchpad
 
 In the app this section is called **Mouse & touchpad**.

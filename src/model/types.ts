@@ -112,7 +112,78 @@ export interface Interface {
    * device's management IP.
    */
   ip?: string;
+  /**
+   * The module in this port's cage: a key of model/modules.ts ("10gbase-t") or somebody's own
+   * words. Additive and optional: absent → none recorded.
+   */
+  module?: string;
+  /** The part of the device this port is on (`DevicePart.id`). Additive; absent → the device itself. */
+  partId?: string;
   notes?: string;
+  extra?: ExtraFields;
+}
+
+/** What a part of a device is. An unknown one is kept, and drawn as a plain module. */
+export type PartKind =
+  /** Ports that are built in. */
+  | 'ports'
+  | 'supply'
+  | 'network-card'
+  | 'storage-adapter'
+  | 'management'
+  | 'console'
+  | 'usb'
+  | 'stacking'
+  | 'uplinks'
+  | 'line-card'
+  | 'fans'
+  /** An empty place for a part, with a blank over it. */
+  | 'bay';
+
+/**
+ * A part of a device, such as a power supply, a card or a block of ports: it has a place on
+ * one side, and goes in and out as one thing with the ports that name it (`Interface.partId`).
+ * Additive and optional: a device without parts is drawn and counted as before.
+ */
+export interface DevicePart {
+  id: string;
+  kind: PartKind;
+  /** As printed beside it: "PSU 1", "Slot 2", "iDRAC". */
+  name?: string;
+  /** Absent → front. */
+  side?: 'front' | 'rear';
+  /**
+   * Its left and top edge, in millimetres from the top left corner of that side as one looks at
+   * it (a full-width face is 450 wide, a U 44.45 high). Absent → wherever there is room.
+   */
+  x?: number;
+  y?: number;
+  /** Rows its ports stand in. Absent → one, or two from nine ports up. */
+  rows?: number;
+  /** How its ports are named, such as "Gi1/0/{n}". */
+  pattern?: string;
+  /** What a supply can give, in watts. */
+  watts?: number;
+  /** The feed a supply's cord goes to. Absent → worked out: the first to A, the next to B. */
+  feed?: 'A' | 'B';
+  /** Whether it can be changed while the device runs. */
+  hotSwap?: boolean;
+  extra?: ExtraFields;
+}
+
+/** How many of its supplies a device can lose and go on: none, one, or half of them. */
+export type Redundancy = 'none' | 'n+1' | 'n+n';
+
+/** The ports and parts of a device, kept in the design under a name to give to others. */
+export interface PortLayout {
+  id: string;
+  name: string;
+  /** The type of device it was made for, and its height in U. */
+  type: DeviceType;
+  ruSpan?: number;
+  redundancy?: Redundancy;
+  parts: DevicePart[];
+  interfaces: Interface[];
   extra?: ExtraFields;
 }
 
@@ -200,6 +271,10 @@ export interface Device {
    * (survives losing either feed). Absent → single feed 'A' (back-compat).
    */
   powerFeed?: 'A' | 'B' | 'AB';
+  /** What it is built of. Absent → its ports are drawn where such devices usually have them. Additive. */
+  parts?: DevicePart[];
+  /** How many of its supplies it can lose. Absent → worked out: half when they are on both feeds. Additive. */
+  redundancy?: Redundancy;
   /**
    * A PDU's input rating: the circuit's amps and volts, as printed on the strip or its
    * breaker. Single-phase capacity is amps × volts; three-phase is √3 × amps × volts,
@@ -277,6 +352,8 @@ export interface Link {
   width?: number;
   /** Routing: straight polyline (default), orthogonal elbow, or a smooth curve. */
   routing?: 'straight' | 'orthogonal' | 'curved';
+  /** Its ports are joined although something is missing in between, on purpose. Additive. */
+  asIs?: boolean;
   /** Draw each carried VLAN as its own coloured, labelled line. Additive. */
   splitVlans?: boolean;
   /** Where the label sits, 0 (source) to 1 (target). Absent = wherever it is clear. Additive. */
@@ -550,6 +627,13 @@ export interface RackCable {
   label?: string;
   /** Optional, user-entered run length in feet (v1: no auto-compute). */
   lengthFt?: number;
+  /**
+   * What the cable is ("cat6a", "om4", "dac", see model/cableKind.ts), when somebody said so.
+   * Additive: absent → worked out from its ends, and what is worked out is never written here.
+   */
+  kind?: string;
+  /** Joined although something is missing in between, on purpose. Additive. */
+  asIs?: boolean;
   extra?: ExtraFields;
 }
 
@@ -630,6 +714,13 @@ export interface NexMapDocument {
    * that predates it opens the file fine and simply doesn't enforce.
    */
   enforcedRules?: string[];
+  /** Ports and parts somebody saved to use for other devices. Optional and additive. */
+  portLayouts?: PortLayout[];
+  /**
+   * What goes in between two kinds of port, by case (model/between.ts), as answered with "don't
+   * ask again in this design". Optional and additive.
+   */
+  joinChoices?: Record<string, string>;
   // Forward-declared, unused yet — preserved verbatim on load→save.
   interfaces: unknown[];
   assets: unknown[];
@@ -645,4 +736,6 @@ export interface ValidationIssue {
   objectIds: string[];
   /** For an address finding (duplicate IP): the canonical address, so the UI can open the field that holds it. */
   address?: string;
+  /** The cable or connection that something can be put in between of, to put it right. */
+  fixes?: { cableId?: string; linkId?: string };
 }

@@ -26,6 +26,7 @@ import type {
   PortRef,
   Rack,
   RackCable,
+  PortLayout,
   RackCableEnd,
   Subnet,
   TextObject,
@@ -38,7 +39,12 @@ import { DEFAULT_LEADER } from '@/model/leader';
 import { calloutRowsOrPlaceholder } from '@/model/callout';
 import { titleBlockBlocks, legendBlocks, legendEntries } from '@/model/docBlocks';
 import { canFit, isFullDepth, isFullHeightRail, nearestFreeRail, slotOf, type FitResult, type Slot } from '@/rack/rackModel';
-import { checkConnect, pruneCablesForInterfaces } from '@/rack/rackCables';
+import { pruneCablesForInterfaces } from '@/rack/rackCables';
+import { planJoin, question, type How, type JoinPlan, type JoinScene } from '@/rack/joining';
+import { colourOfKind, newCableColour } from '@/rack/cableColors';
+import type { Between } from '@/model/between';
+import { cableFacts, kindName } from '@/model/cableKind';
+import { applyLayout, feedOfSupplies, feedPatch, suppliesOf, layoutOf, lostPorts, type Build as PortBuild } from '@/model/parts';
 import { presetByKey } from '@/rack/rackDevicePresets';
 import { planCatalogDepths } from '@/rack/rackCatalog';
 import { estimateCableLengthFt } from '@/rack/cableLength';
@@ -52,7 +58,7 @@ import {
   type TraceResult,
 } from '@/rack/cableTrace';
 import { reconcile, type Reconciliation } from '@/rack/reconcile';
-import { cableMisfit, linkMisfit } from '@/model/portFit';
+import { linkMisfit, type JoinCase } from '@/model/portFit';
 import { isPdu, nextPduFeed, proposePowerBalance } from '@/rack/rackPower';
 import { pickBulkPatch } from '@/rack/rackBulk';
 import type { RackTemplate } from '@/rack/rackTemplates';
@@ -67,7 +73,6 @@ import {
   createLayer,
   createLocation,
   createRack,
-  createRackCable,
   createShapeObject,
   createSubnet,
   createTextObject,
@@ -193,6 +198,7 @@ import {
   SetRulesCommand,
   type RulesState,
   UpdateObjectCommand,
+  UpdatePortMemoryCommand,
   UpdateRackCableCommand,
   UpdateRackCommand,
   UpdateSubnetCommand,
@@ -1165,20 +1171,51 @@ export interface ProjectStore {
     rackId: string,
     slot: Slot,
   ): string | null;
-  /** Add a physical cable; returns its id, or null if the connection is invalid. */
+  /**
+   * Add a physical cable; returns its id, or null if the connection is invalid or needs
+   * something in between and `how` doesn't say what. A colour of null goes by the cable's kind.
+   */
   connectRackCable(
     aEnd: RackCableEnd,
     bEnd: RackCableEnd,
-    color: string,
+    color: string | null,
     label?: string,
     lengthFt?: number,
+    how?: How,
+    /** What the cable is, when somebody says so. */
+    kind?: string,
   ): string | null;
-  /** Run several cables as ONE undo entry, skipping any that are invalid. Returns count made. */
+  /**
+   * Run several cables as ONE undo entry, skipping any that are invalid. Returns count made.
+   * `how` is the answer for those that need something in between, by case.
+   */
   connectRackCables(
-    runs: { aEnd: RackCableEnd; bEnd: RackCableEnd; color: string; lengthFt?: number }[],
+    runs: { aEnd: RackCableEnd; bEnd: RackCableEnd; color: string | null; lengthFt?: number }[],
+    how?: (found: Between) => How | undefined,
   ): number;
   /** Move one plug of a cable to another free port (one undo). False if the port can't take it. */
-  moveRackCableEnd(id: string, end: 'a' | 'b', to: RackCableEnd, lengthFt?: number): boolean;
+  moveRackCableEnd(id: string, end: 'a' | 'b', to: RackCableEnd, lengthFt?: number, how?: How): boolean;
+  /** Put a cable right that is there: with its module, converter or cord, or marked as meant. One undo. Why not, or null. */
+  settleRackCable(id: string, how: How): string | null;
+  /** Many cables that lack something, as one undo. `how` answers by case. Returns how many are right now. */
+  settleRackCables(ids: readonly string[], how: (found: Between) => How | undefined): number;
+  /** The same for a connection on the diagram. */
+  settleLink(id: string, how: How): string | null;
+  /** Remember an answer about what goes in between for this design, or forget it. */
+  rememberJoin(joinCase: JoinCase, key: string | null): void;
+  joinChoices(): Record<string, string>;
+  /** Why the last cable that was asked for couldn't be made. */
+  joinRefusal(): string;
+  /**
+   * New ports and parts of a device, as one undo. Cables and connections of ports that are no
+   * longer there go with them: `lostPorts` says which, so ask first.
+   */
+  buildDevice(deviceId: string, build: PortBuild, label: string, more?: Partial<Device>): void;
+  /** Give a layout to devices, as one undo. Returns how many got it. */
+  applyPortLayout(ids: readonly string[], layout: Pick<PortLayout, 'parts' | 'interfaces' | 'redundancy'>, name: string): number;
+  savePortLayout(deviceId: string, name: string): void;
+  deletePortLayout(id: string): void;
+  portLayouts(): PortLayout[];
   updateRackCable(id: string, before: Partial<RackCable>, after: Partial<RackCable>): void;
   /** Estimate + fill length (ft) from rack geometry for every cable missing one. Returns count updated. */
   autoLengthRackCables(): number;
@@ -1186,7 +1223,7 @@ export interface ProjectStore {
    * Patch schedule from the topology: cable every logical link between rack-mounted gear
    * (free ports, P-### labels, estimated lengths). One undo. Returns cables added.
    */
-  patchFromTopology(): number;
+  patchFromTopology(how?: (found: Between) => How | undefined): number;
   /**
    * Put rack gear that isn't on the network diagram yet on it, beside what is there, with the
    * connections its cabling already has. One undoable step; returns how many were added.
@@ -1286,6 +1323,112 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const ends = [l.sourceId, l.targetId].map((id) => deviceOf(id)?.name).join(' to ');
       return why ? [`The link ${ends} joins ports that don't fit. It is imported all the same. ${why}`] : [];
     });
+  }
+
+  /** Why the last cable was refused, for whoever made it. */
+  let lastRefusal = '';
+
+  const joinScene = (): JoinScene => ({
+    deviceOf,
+    devices: () => [...model.devices.values()],
+    racks: () => [...model.racks.values()],
+    cables: [...model.rackCables.values()],
+  });
+
+  /** The design with plans on top that aren't in it yet, for many cables in one go. */
+  function stagedScene() {
+    const changed = new Map<string, Device>();
+    const cables = [...model.rackCables.values()];
+    return {
+      deviceOf: (id: string) => changed.get(id) ?? model.devices.get(id),
+      devices: () => [...new Map([...model.devices, ...changed]).values()],
+      racks: () => [...model.racks.values()],
+      cables,
+      stage(plan: JoinPlan) {
+        for (const { end, module } of plan.modules) {
+          const d = changed.get(end.deviceId) ?? model.devices.get(end.deviceId)!;
+          changed.set(d.id, { ...d, interfaces: d.interfaces!.map((i) => (i.id === end.ifaceId ? { ...i, module } : i)) });
+        }
+        if (plan.add) changed.set(plan.add.id, plan.add);
+        cables.push(...plan.cables);
+      },
+    };
+  }
+
+  const colouring = (color: string | null) => (kind: string | undefined) =>
+    color ?? newCableColour(kind, [...model.rackCables.values()].pop()?.color);
+
+  /** The answer this design keeps for what these two need, if there is one. */
+  function remembered(a: RackCableEnd, b: RackCableEnd): How | undefined {
+    const found = question(joinScene(), a, b);
+    const key = found ? model.portMemory.joins[found.case] : undefined;
+    if (!found || !key) return undefined;
+    if (key === 'as-is') return { asIs: true };
+    const way = found.ways.find((w) => w.key === key);
+    return way && { way };
+  }
+
+  /** `scene`: modules of one batch pile up in the same list of ports, so each step starts from the last. */
+  function joinCommands(plan: JoinPlan, scene?: ReturnType<typeof stagedScene>): Command[] {
+    const byDevice = new Map<string, Map<string, string>>();
+    for (const { end, module } of plan.modules) byDevice.set(end.deviceId, (byDevice.get(end.deviceId) ?? new Map()).set(end.ifaceId, module));
+    return [
+      ...[...byDevice].map(([id, modules]) => {
+        const after = (scene?.deviceOf(id) ?? model.devices.get(id)!).interfaces ?? [];
+        const before = model.devices.get(id)!.interfaces ?? [];
+        return new UpdateDeviceCommand(id, { interfaces: before }, { interfaces: after.map((i) => (modules.has(i.id) ? { ...i, module: modules.get(i.id)! } : i)) });
+      }),
+      ...(plan.add ? [new AddDeviceCommand(plan.add)] : []),
+      ...plan.cables.map((c) => new AddRackCableCommand(c)),
+    ];
+  }
+
+  /** A cable that is there becomes what the plan says, and keeps its id, label and colour. */
+  function recable(cable: RackCable, plan: JoinPlan, scene?: ReturnType<typeof stagedScene>): Command[] {
+    const [first, ...others] = plan.cables;
+    const keys = ['aEnd', 'bEnd', 'lengthFt', 'kind', 'asIs'] as const;
+    // What the person said it is stays, unless the plan says otherwise.
+    const kind = first!.kind ?? (cable.kind && !plan.add && !['dac', 'aoc', 'breakout'].includes(cable.kind) ? cable.kind : undefined);
+    const after = { ...first!, kind };
+    const pick = (c: Partial<RackCable>) => Object.fromEntries(keys.map((k) => [k, c[k]])) as Partial<RackCable>;
+    return [...joinCommands({ ...plan, cables: others }, scene), new UpdateRackCableCommand(cable.id, pick(cable), pick(after))];
+  }
+
+  /** Ports with a cable or a connection. */
+  function usedPortIds(): Set<string> {
+    return new Set([
+      ...[...model.rackCables.values()].flatMap((c) => [c.aEnd.ifaceId, c.bEnd.ifaceId]),
+      ...[...model.links.values()].flatMap((l) => [l.sourceIfaceId, l.targetIfaceId]).filter((x): x is string => !!x),
+    ]);
+  }
+
+  /** New ports and parts for a device, with everything that hangs on ports that are gone. */
+  function buildCommands(d: Device, build: PortBuild, more: Partial<Device> = {}): Command[] {
+    const parts = build.parts?.length ? build.parts : undefined;
+    // `powerFeed` says the same as the supplies do, for whatever reads only that.
+    const feed = parts ? feedOfSupplies({ parts, powerFeed: d.powerFeed }) : d.powerFeed;
+    const after: Partial<Device> = { interfaces: build.interfaces ?? [], ...more, ...(feed !== d.powerFeed ? { powerFeed: feed } : {}), ...(parts || d.parts ? { parts } : {}) };
+    const before = Object.fromEntries(Object.keys(after).map((k) => [k, d[k as keyof Device]])) as Partial<Device>;
+    const gone = new Set(lostPorts(d, build).map((i) => i.id));
+    const cmds: Command[] = [new UpdateDeviceCommand(d.id, before, after)];
+    for (const c of model.rackCables.values())
+      if ([c.aEnd, c.bEnd].some((e) => e.deviceId === d.id && gone.has(e.ifaceId))) cmds.push(new DeleteRackCableCommand(c.id));
+    const names = new Map((build.interfaces ?? []).map((i) => [i.id, i.name]));
+    for (const l of model.links.values()) {
+      const [was, now]: [Partial<Link>, Partial<Link>] = [{}, {}];
+      for (const [dev, port, label] of [['sourceId', 'sourceIfaceId', 'sourceInterface'], ['targetId', 'targetIfaceId', 'targetInterface']] as const) {
+        const id = l[port];
+        if (l[dev] !== d.id || !id) continue;
+        const name = gone.has(id) ? undefined : names.get(id);
+        if (!gone.has(id) && name === l[label]) continue;
+        was[port] = id;
+        was[label] = l[label];
+        now[port] = gone.has(id) ? undefined : id;
+        now[label] = name;
+      }
+      if (Object.keys(now).length > 0) cmds.push(new UpdateLinkCommand(l.id, was, now));
+    }
+    return cmds;
   }
 
   function portExists(end: RackCableEnd): boolean {
@@ -1561,7 +1704,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           (c) => model.devices.get(c.aEnd.deviceId)?.rackId === rackId,
         )
       : [...model.rackCables.values()];
-    return legendBlocks(legendEntries(cables));
+    return legendBlocks(legendEntries(cables.map((c) => {
+      const kind = cableFacts(c, deviceOf).kind;
+      return { ...c, ...(kind ? { kindName: kindName(kind) } : {}) };
+    })));
   }
 
   /** Create + place a generated document-block callout (column for a rack, else free). */
@@ -5517,56 +5663,189 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       history.commitCoalesceBoundary();
       return plan;
     },
-    connectRackCable(aEnd, bEnd, color, label, lengthFt) {
-      const existing = [...model.rackCables.values()];
+    connectRackCable(aEnd, bEnd, color, label, lengthFt, how, kind) {
       if (!portExists(aEnd) || !portExists(bEnd)) return null;
-      if (!checkConnect(existing, aEnd, bEnd).ok || cableMisfit(deviceOf, aEnd, bEnd)) return null;
-      const cable = createRackCable(aEnd, bEnd, color, {
-        ...(label ? { label } : {}),
-        ...(lengthFt != null && Number.isFinite(lengthFt) && lengthFt > 0 ? { lengthFt } : {}),
-      });
-      commit(new AddRackCableCommand(cable));
-      history.commitCoalesceBoundary();
-      return cable.id;
-    },
-    connectRackCables(runs) {
-      const planned = [...model.rackCables.values()];
-      const cmds: Command[] = [];
-      for (const r of runs) {
-        if (!portExists(r.aEnd) || !portExists(r.bEnd)) continue;
-        if (!checkConnect(planned, r.aEnd, r.bEnd).ok || cableMisfit(deviceOf, r.aEnd, r.bEnd)) continue;
-        const cable = createRackCable(
-          r.aEnd,
-          r.bEnd,
-          r.color,
-          r.lengthFt ? { lengthFt: r.lengthFt } : {},
-        );
-        planned.push(cable); // later runs must respect earlier ones in the same batch
-        cmds.push(new AddRackCableCommand(cable));
+      const plan = planJoin(joinScene(), { aEnd, bEnd, label, lengthFt, colour: colouring(color) }, how ?? remembered(aEnd, bEnd));
+      if ('why' in plan) {
+        lastRefusal = plan.why;
+        return null;
       }
-      if (!cmds.length) return 0;
-      commit(transaction('Connect ports', cmds));
+      if (kind && !plan.add) plan.cables[0]!.kind = kind;
       history.commitCoalesceBoundary();
-      return cmds.length;
+      commit(transaction('Connect ports', joinCommands(plan)), { reindex: !!plan.add });
+      history.commitCoalesceBoundary();
+      if (plan.add) get().runValidation();
+      return plan.cables[0]!.id;
     },
-    moveRackCableEnd(id, end, to, lengthFt) {
+    connectRackCables(runs, how) {
+      const cmds: Command[] = [];
+      let made = 0;
+      // Later runs must respect earlier ones in the same batch.
+      const scene = stagedScene();
+      for (const r of runs) {
+        const found = question(scene, r.aEnd, r.bEnd, r.lengthFt);
+        const plan = planJoin(scene, { ...r, colour: colouring(r.color) }, remembered(r.aEnd, r.bEnd) ?? (found ? how?.(found) : undefined));
+        if ('why' in plan) continue;
+        scene.stage(plan);
+        cmds.push(...joinCommands(plan, scene));
+        made++;
+      }
+      if (!made) return 0;
+      commit(transaction('Connect ports', cmds), { reindex: true });
+      history.commitCoalesceBoundary();
+      return made;
+    },
+    moveRackCableEnd(id, end, to, lengthFt, how) {
       const cable = model.rackCables.get(id);
       if (!cable || !portExists(to)) return false;
-      const others = [...model.rackCables.values()].filter((c) => c.id !== id);
+      const scene = { ...joinScene(), cables: [...model.rackCables.values()].filter((c) => c.id !== id) };
       const fixed = end === 'a' ? cable.bEnd : cable.aEnd;
-      if (!checkConnect(others, fixed, to).ok || cableMisfit(deviceOf, fixed, to)) return false;
-      const key = end === 'a' ? 'aEnd' : 'bEnd';
+      const [aEnd, bEnd] = end === 'a' ? [to, fixed] : [fixed, to];
+      const plan = planJoin(scene, { aEnd, bEnd, label: cable.label, lengthFt: lengthFt ?? cable.lengthFt, colour: colouring(cable.color) }, how ?? remembered(aEnd, bEnd));
+      if ('why' in plan) {
+        lastRefusal = plan.why;
+        return false;
+      }
       history.commitCoalesceBoundary(); // two re-plugs in a row are two undos
-      commit(
-        new UpdateRackCableCommand(
-          id,
-          { [key]: cable[key], lengthFt: cable.lengthFt },
-          { [key]: to, lengthFt: lengthFt ?? cable.lengthFt },
-        ),
-      );
+      commit(transaction('Move plug', recable(cable, plan)), { reindex: !!plan.add });
       history.commitCoalesceBoundary();
       return true;
     },
+    settleRackCable(id, how) {
+      const cable = model.rackCables.get(id);
+      if (!cable) return 'That cable is gone.';
+      if ('asIs' in how) {
+        history.commitCoalesceBoundary();
+        commit(new UpdateRackCableCommand(id, { asIs: cable.asIs }, { asIs: true }));
+      } else {
+        const scene = { ...joinScene(), cables: [...model.rackCables.values()].filter((c) => c.id !== id) };
+        const plan = planJoin(scene, { aEnd: cable.aEnd, bEnd: cable.bEnd, label: cable.label, lengthFt: cable.lengthFt, colour: colouring(cable.color) }, how);
+        if ('why' in plan) return plan.why;
+        history.commitCoalesceBoundary();
+        commit(transaction('Put a cable right', recable(cable, plan)), { reindex: !!plan.add });
+      }
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return null;
+    },
+    settleRackCables(ids, how) {
+      const cmds: Command[] = [];
+      let made = 0;
+      const scene = stagedScene();
+      for (const id of ids) {
+        const cable = model.rackCables.get(id);
+        const found = cable && question(scene, cable.aEnd, cable.bEnd, cable.lengthFt);
+        const answer = found?.needed ? how(found) : undefined;
+        if (!cable || !answer) continue;
+        if ('asIs' in answer) {
+          cmds.push(new UpdateRackCableCommand(id, { asIs: cable.asIs }, { asIs: true }));
+          made++;
+          continue;
+        }
+        const plan = planJoin({ ...scene, cables: scene.cables.filter((c) => c.id !== id) }, { aEnd: cable.aEnd, bEnd: cable.bEnd, label: cable.label, lengthFt: cable.lengthFt, colour: colouring(cable.color) }, answer);
+        if ('why' in plan) {
+          lastRefusal = plan.why;
+          continue;
+        }
+        scene.cables.splice(scene.cables.findIndex((c) => c.id === id), 1);
+        scene.stage(plan);
+        cmds.push(...recable(cable, plan, scene));
+        made++;
+      }
+      if (!made) return 0;
+      history.commitCoalesceBoundary();
+      commit(transaction('Put cables right', cmds), { reindex: true });
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return made;
+    },
+    settleLink(id, how) {
+      const link = model.links.get(id);
+      if (!link) return 'That connection is gone.';
+      const cmds: Command[] = [];
+      let box: Device | undefined;
+      if ('asIs' in how) cmds.push(new UpdateLinkCommand(id, { asIs: link.asIs }, { asIs: true }));
+      else {
+        const [aEnd, bEnd] = [
+          { deviceId: link.sourceId, ifaceId: link.sourceIfaceId ?? '' },
+          { deviceId: link.targetId, ifaceId: link.targetIfaceId ?? '' },
+        ];
+        if (!portExists(aEnd) || !portExists(bEnd)) return 'Choose a port at both ends first: only a port of the device can hold a module.';
+        // The diagram knows nothing of sockets that are taken, so only this pair is looked at.
+        const plan = planJoin({ ...joinScene(), cables: [], racks: () => [] }, { aEnd, bEnd, colour: () => '#64748b' }, how);
+        if ('why' in plan) return plan.why;
+        cmds.push(...joinCommands({ ...plan, add: undefined, cables: [] }));
+        const names = (e: RackCableEnd) => deviceOf(e.deviceId)?.interfaces?.find((i) => i.id === e.ifaceId)?.name;
+        if (plan.add) {
+          box = { ...plan.add, topologyRole: 'both', layerId: link.layerId };
+          const [near, far] = box.interfaces!;
+          cmds.push(
+            new AddDeviceCommand(box),
+            new UpdateLinkCommand(id, { targetId: link.targetId, targetIfaceId: link.targetIfaceId, targetInterface: link.targetInterface }, { targetId: box.id, targetIfaceId: near!.id, targetInterface: near!.name }),
+            new AddLinkCommand(createLink(box.id, link.targetId, link.layerId, { sourceIfaceId: far!.id, sourceInterface: far!.name, targetIfaceId: link.targetIfaceId, targetInterface: link.targetInterface, ...(link.bandwidth ? { bandwidth: link.bandwidth } : {}), ...(link.vlan ? { vlan: link.vlan } : {}), ...(link.mode ? { mode: link.mode } : {}) })),
+          );
+        } else if (how.way.port) {
+          const c = plan.cables[0]!;
+          cmds.push(new UpdateLinkCommand(id, { sourceIfaceId: link.sourceIfaceId, sourceInterface: link.sourceInterface, targetIfaceId: link.targetIfaceId, targetInterface: link.targetInterface }, { sourceIfaceId: c.aEnd.ifaceId, sourceInterface: names(c.aEnd), targetIfaceId: c.bEnd.ifaceId, targetInterface: names(c.bEnd) }));
+        } else if (how.way.kind) {
+          const type = kindName(how.way.kind);
+          cmds.push(new UpdateLinkCommand(id, { linkType: link.linkType }, { linkType: type }));
+        }
+      }
+      history.commitCoalesceBoundary();
+      commit(transaction('Put a connection right', cmds), { reindex: !!box });
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return null;
+    },
+    rememberJoin(joinCase, key) {
+      const { [joinCase]: _old, ...joins } = model.portMemory.joins;
+      if (key === (_old ?? null)) return;
+      commit(new UpdatePortMemoryCommand(key ? 'Remember what goes in between' : 'Ask again', model.portMemory, { ...model.portMemory, joins: key ? { ...joins, [joinCase]: key } : joins }));
+      history.commitCoalesceBoundary();
+    },
+    joinChoices: () => model.portMemory.joins,
+    joinRefusal: () => lastRefusal,
+    buildDevice(deviceId, build, label, more) {
+      const d = model.devices.get(deviceId);
+      if (!d) return;
+      const cmds = buildCommands(d, build, more);
+      history.commitCoalesceBoundary();
+      commit(transaction(label, cmds));
+      history.commitCoalesceBoundary();
+      get().runValidation();
+    },
+    applyPortLayout(ids, layout, name) {
+      const inUse = usedPortIds();
+      const cmds = ids.flatMap((id) => {
+        const d = model.devices.get(id);
+        if (!d || d.locked) return [];
+        const { redundancy, ...build } = applyLayout(d, layout, inUse);
+        return buildCommands(d, build, { redundancy });
+      });
+      const n = ids.filter((id) => model.devices.has(id) && !model.devices.get(id)!.locked).length;
+      if (!cmds.length) return 0;
+      history.commitCoalesceBoundary();
+      commit(transaction(`Apply ${name}`, cmds));
+      history.commitCoalesceBoundary();
+      get().runValidation();
+      return n;
+    },
+    savePortLayout(deviceId, name) {
+      const d = model.devices.get(deviceId);
+      const as = name.trim().slice(0, 80);
+      if (!d || !as) return;
+      const others = model.portMemory.layouts.filter((l) => l.name.toLowerCase() !== as.toLowerCase());
+      commit(new UpdatePortMemoryCommand(`Save layout ${as}`, model.portMemory, { ...model.portMemory, layouts: [...others, layoutOf(d, as)] }));
+      history.commitCoalesceBoundary();
+    },
+    deletePortLayout(id) {
+      const gone = model.portMemory.layouts.find((l) => l.id === id);
+      if (!gone) return;
+      commit(new UpdatePortMemoryCommand(`Delete layout ${gone.name}`, model.portMemory, { ...model.portMemory, layouts: model.portMemory.layouts.filter((l) => l.id !== id) }));
+      history.commitCoalesceBoundary();
+    },
+    portLayouts: () => model.portMemory.layouts,
     updateRackCable(id, before, after) {
       commit(new UpdateRackCableCommand(id, before, after));
     },
@@ -5593,7 +5872,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return cmds.length;
     },
 
-    patchFromTopology() {
+    patchFromTopology(how) {
       const plan = planPatches(
         [...model.devices.values()],
         [...model.links.values()],
@@ -5617,16 +5896,22 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         set({ flash: `${why}${tail.length ? ` — ${tail.join(', ')}` : ''}.` });
         return 0;
       }
-      const cmds: Command[] = plan.items.map(
-        (it) =>
-          new AddRackCableCommand(
-            createRackCable(it.aEnd, it.bEnd, PATCH_COLOR, {
-              label: it.label,
-              ...(it.lengthFt != null ? { lengthFt: it.lengthFt } : {}),
-            }),
-          ),
-      );
+      const scene = stagedScene();
+      const open: string[] = [];
+      const cmds: Command[] = plan.items.flatMap((it) => {
+        const found = question(scene, it.aEnd, it.bEnd, it.lengthFt ?? undefined);
+        const said = found ? (remembered(it.aEnd, it.bEnd) ?? how?.(found)) : undefined;
+        const joined = planJoin(scene, { aEnd: it.aEnd, bEnd: it.bEnd, label: it.label, lengthFt: it.lengthFt ?? undefined, colour: (kind) => colourOfKind(kind) || PATCH_COLOR }, said);
+        if ('why' in joined) {
+          open.push(joined.why.replace(/\.$/, ''));
+          return [];
+        }
+        scene.stage(joined);
+        return joinCommands(joined, scene);
+      });
+      tail.push(...open);
       history.dispatch(transaction('Patch cables from topology', cmds), model);
+      rebuildIndex();
       history.commitCoalesceBoundary();
       const n = plan.items.length;
       const range = n === 1 ? plan.items[0]!.label : `${plan.items[0]!.label}–${plan.items[n - 1]!.label}`;
@@ -5787,7 +6072,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const proposal = proposePowerBalance([...model.devices.values()]);
       if (!proposal.flips.length) return 0;
       const cmds: Command[] = proposal.flips.map(
-        (f) => new UpdateDeviceCommand(f.deviceId, { powerFeed: f.from }, { powerFeed: f.to }),
+        (f) => {
+          const d = model.devices.get(f.deviceId)!;
+          return new UpdateDeviceCommand(f.deviceId, { powerFeed: f.from, ...(d.parts ? { parts: d.parts } : {}) }, feedPatch(d, f.to));
+        },
       );
       history.dispatch(transaction('Balance power feeds', cmds), model);
       history.commitCoalesceBoundary();
@@ -5826,15 +6114,16 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         const d = model.devices.get(id);
         if (!d) continue; // skip stale/unknown ids rather than aborting the batch
         // Capture only the keys we change as `before` so undo restores exactly those.
+        const own: Partial<Device> = 'powerFeed' in after && suppliesOf(d).length > 0 ? { ...after, ...feedPatch(d, after.powerFeed) } : after;
         const before: Partial<Device> = {};
         let changed = false;
-        for (const k of keys) {
-          if (d[k] !== after[k]) {
+        for (const k of Object.keys(own) as (keyof Device)[]) {
+          if (d[k] !== own[k]) {
             (before as Record<string, unknown>)[k] = d[k];
-            changed = true;
+            changed = changed || k !== 'parts' || !!d.parts;
           }
         }
-        if (changed) cmds.push(new UpdateDeviceCommand(id, before, after));
+        if (changed) cmds.push(new UpdateDeviceCommand(id, before, own));
       }
       if (!cmds.length) return 0;
       history.dispatch(transaction('Bulk edit devices', cmds), model);

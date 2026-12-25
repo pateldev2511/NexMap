@@ -11,7 +11,7 @@
  * hit test needs no per-rack transform.
  */
 import { bayOrigin, deviceRect, type Rect } from './rackLayout';
-import { devicePortLayout } from './rackDeviceArt';
+import { devicePortLayout, hasRearPorts } from './portLayouts';
 import { slotOf } from './rackModel';
 import type { PortTarget } from './portHit';
 import type { DeviceBox } from './portSnap';
@@ -38,31 +38,31 @@ export function rowPortTargets(
   showRear: boolean,
 ): PortTarget[] {
   const out: PortTarget[] = [];
-  for (const col of cols) {
-    for (const d of devices) {
-      if (d.rackId !== col.rack.id || d.ru == null) continue;
-      const slot = slotOf(d);
-      // 0U rail gear (PDUs, vertical managers) has no faceplate jack grid.
-      if (slot.mount === 'rail') continue;
-      const face = slot.side ?? 'front';
-      if (face === 'rear' && !showRear) continue;
-      const colX = face === 'rear' ? col.rearX : col.frontX;
-      const origin = bayOrigin(colX, col.y);
-      const r = deviceRect(col.rack, d);
-      const panel: Rect = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
-      for (const pr of devicePortLayout(d, panel)) {
-        out.push({
-          deviceId: d.id,
-          ifaceId: pr.ifaceId,
-          x: pr.x,
-          y: pr.y,
-          w: pr.w,
-          h: pr.h,
-        });
-      }
-    }
-  }
+  for (const { device, panel, face } of rowFaces(cols, devices, showRear))
+    for (const { ifaceId, x, y, w, h } of devicePortLayout(device, panel, face)) out.push({ deviceId: device.id, ifaceId, x, y, w, h });
   return out;
+}
+
+/**
+ * Each face of each unit that can be cabled, where it is drawn: the front in the column of the
+ * side it is mounted on, and the back of a unit with ports there in the other column.
+ */
+function rowFaces(cols: readonly PortCol[], devices: readonly Device[], showRear: boolean): { device: Device; panel: Rect; face: 'front' | 'rear' }[] {
+  const byRack = new Map(cols.map((c) => [c.rack.id, c]));
+  return devices.flatMap((device) => {
+    const col = device.ru == null ? undefined : byRack.get(device.rackId ?? '');
+    const slot = slotOf(device);
+    // 0U rail gear (PDUs, vertical managers) has no faceplate jack grid.
+    if (!col || slot.mount === 'rail') return [];
+    const r = deviceRect(col.rack, device);
+    return (['front', 'rear'] as const).flatMap((face) => {
+      if (face === 'rear' && !hasRearPorts(device)) return [];
+      const seen = (slot.side === 'rear') === (face === 'rear') ? 'front' : 'rear';
+      if (seen === 'rear' && !showRear) return [];
+      const origin = bayOrigin(seen === 'rear' ? col.rearX : col.frontX, col.y);
+      return [{ device, face, panel: { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h } }];
+    });
+  });
 }
 
 /** Group targets by device, so a renderer can draw one device's jacks together. */
@@ -87,16 +87,5 @@ export function rowDeviceBoxes(
   devices: readonly Device[],
   showRear: boolean,
 ): DeviceBox[] {
-  const out: DeviceBox[] = [];
-  for (const col of cols) {
-    for (const d of devices) {
-      if (d.rackId !== col.rack.id || d.ru == null) continue;
-      const slot = slotOf(d);
-      if (slot.mount === 'rail' || (slot.side === 'rear' && !showRear)) continue;
-      const origin = bayOrigin(slot.side === 'rear' ? col.rearX : col.frontX, col.y);
-      const r = deviceRect(col.rack, d);
-      out.push({ id: d.id, box: { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h } });
-    }
-  }
-  return out;
+  return rowFaces(cols, devices, showRear).map(({ device, panel }) => ({ id: device.id, box: panel }));
 }

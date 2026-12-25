@@ -37,7 +37,7 @@ import type {
   Vlan,
 } from './types';
 import { isParked } from './parked';
-import { cableMisfit, linkMisfit } from './portFit';
+import { cableNotes, linkNote } from './cableChecks';
 import { expectsLogicalLinks } from './topologyRole';
 import { depthProblems, slotOf, slotsCollide } from '@/rack/rackModel';
 
@@ -863,8 +863,9 @@ function checkInterfaces(devices: Device[], links: Link[]): ValidationIssue[] {
 }
 
 /**
- * Rule: a link or a cable between ports whose plugs don't fit. The app refuses to make one,
- * so these come from an import, from a project saved before it did, or from a port edited later.
+ * Rule: a link or a cable between ports whose plugs don't fit, or that need something in
+ * between that isn't there. From an import, an older project, a port edited later, or because
+ * somebody joined them as they are.
  */
 function checkPortFit(devices: Device[], links: Link[], rackCables: RackCable[]): ValidationIssue[] {
   const byId = new Map(devices.map((d) => [d.id, d]));
@@ -873,25 +874,25 @@ function checkPortFit(devices: Device[], links: Link[], rackCables: RackCable[])
     const d = byId.get(id);
     return `${d?.name ?? ''} ${d?.interfaces?.find((i) => i.id === ifaceId)?.name ?? text ?? ''}`.trim();
   };
-  const issue = (message: string, objectIds: string[]): ValidationIssue => ({
-    id: issueId(),
-    severity: 'warn',
-    code: 'port-misfit',
-    message,
-    objectIds,
-  });
-  return [
-    ...links.flatMap((l) => {
-      const why = linkMisfit(deviceOf, l);
-      const ends = `${at(l.sourceId, l.sourceIfaceId, l.sourceInterface)} to ${at(l.targetId, l.targetIfaceId, l.targetInterface)}`;
-      return why ? [issue(`The link ${ends} joins ports that don't fit. ${why}`, [l.id])] : [];
-    }),
-    ...rackCables.flatMap((c) => {
-      const why = cableMisfit(deviceOf, c.aEnd, c.bEnd);
-      const ends = `${at(c.aEnd.deviceId, c.aEnd.ifaceId)} to ${at(c.bEnd.deviceId, c.bEnd.ifaceId)}`;
-      return why ? [issue(`The cable ${ends} joins ports that don't fit. ${why}`, [c.aEnd.deviceId, c.bEnd.deviceId])] : [];
-    }),
-  ];
+  const out: ValidationIssue[] = [];
+  for (const l of links) {
+    const note = linkNote(l, deviceOf);
+    if (!note) continue;
+    const ends = `${at(l.sourceId, l.sourceIfaceId, l.sourceInterface)} to ${at(l.targetId, l.targetIfaceId, l.targetInterface)}`;
+    if (note.misfit) out.push({ id: issueId(), severity: 'warn', code: 'port-misfit', message: `The link ${ends} joins ports that don't fit. ${note.text}`, objectIds: [l.id] });
+    else out.push({ id: issueId(), severity: 'info', code: 'port-between', message: `The link ${ends} needs something in between. ${note.text}`, objectIds: [l.id], ...(note.fixable ? { fixes: { linkId: l.id } } : {}) });
+  }
+  for (const c of rackCables) {
+    const ends = `${at(c.aEnd.deviceId, c.aEnd.ifaceId)} to ${at(c.bEnd.deviceId, c.bEnd.ifaceId)}`;
+    const objectIds = [c.aEnd.deviceId, c.bEnd.deviceId];
+    for (const note of cableNotes(c, deviceOf)) {
+      const why = note.text.slice(note.text.indexOf('. ') + 2);
+      if (note.code === 'rack-port-misfit') out.push({ id: issueId(), severity: 'warn', code: 'port-misfit', message: `The cable ${ends} joins ports that don't fit. ${why}`, objectIds });
+      else if (note.code === 'rack-port-between') out.push({ id: issueId(), severity: 'info', code: 'port-between', message: `The cable ${ends} needs something in between. ${why}`, objectIds, fixes: { cableId: c.id } });
+      else if (note.code === 'rack-port-as-is') out.push({ id: issueId(), severity: 'info', code: 'port-as-is', message: `The cable ${ends} is joined as it is. ${why}`, objectIds, ...(note.fixable ? { fixes: { cableId: c.id } } : {}) });
+    }
+  }
+  return out;
 }
 
 /** Run all validations. Deterministic order: errors-worthy checks first. */

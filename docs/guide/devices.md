@@ -77,6 +77,9 @@ Add ports when you want to record which socket a cable uses.
 3. Fill in the speed, VLAN and address if you know them. The small button beside the
    address suggests a free one from the device's subnet.
 
+To compose the whole device, with its front, its back, cards and power supplies, press
+**Ports and parts…** below the ports. See [Ports and parts of a device](ports.md).
+
 The first button in a port's row opens the port on its own, with its **Media / kind**,
 **Notes**, **Face** (front or rear) and [the path of its cable](cabling.md#follow-one-port).
 

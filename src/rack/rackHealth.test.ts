@@ -74,11 +74,11 @@ describe('analyzeCabling — per-cable lint', () => {
     expect(codes(r.issues)).toContain('rack-speed-mismatch');
   });
 
-  it('warns on media mismatch', () => {
+  it('says what is missing between copper and fibre', () => {
     const a = dev('A', { interfaces: [{ id: 'A-p1', name: 'p1', kind: 'copper' }] });
     const b = dev('B', { interfaces: [{ id: 'B-p2', name: 'p2', kind: 'fiber' }] });
     const r = analyzeCabling([a, b], [cable('1', 'A', 'B')]);
-    expect(codes(r.issues)).toContain('rack-media-mismatch');
+    expect(codes(r.issues)).toContain('rack-port-between');
   });
 
   it('warns on VLAN mismatch, and stays quiet when both ends share a VLAN', () => {

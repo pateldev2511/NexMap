@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Device, DeviceType, RackCable } from '@/model/types';
 import type { PortTarget } from './portHit';
 import {
+  betweenCheck,
   fitCheck,
   followingPairs,
   portKey,
@@ -38,6 +39,7 @@ const scene = (cables: RackCable[] = [], devices = [device('a'), device('b')]) =
   used: usedPorts(cables),
   power: powerPortKeys(devices),
   misfit: fitCheck(devices),
+  between: betweenCheck(devices),
   cables,
 });
 const src = portsOf('a', 0)[0]!;

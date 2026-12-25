@@ -28,6 +28,21 @@ feed. You see it on the **Power** tab of a device (*Plugs into*) and of a strip
 (*Outlets*), and the [power cord list](rack-lists.md#what-you-can-export) has them all
 for the installer.
 
+## Supply by supply
+
+A device can have [power supplies of its own](ports.md#power-supplies), from none to eight. Then
+each has a cord, a feed and a line under *If a supply fails* on the **Power** tab:
+
+- how much it carries now, and how much it can give,
+- whether the device stays up without it, or goes dark, and why.
+
+A device with four supplies that needs three goes dark when a feed with two of them fails, even
+though it is on both feeds. NexMap counts that in every place on this page. Devices without
+supplies work as before: **A + B (redundant)** means two cords, and one is enough.
+
+If you change **Power feed** for the whole device, its supplies follow: all on one feed, or A and B
+by turns.
+
 ## If a feed fails
 
 In **Row view**, set **Color** to **If feed A fails** or **If feed B fails**:
@@ -101,6 +116,7 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | **Dense gear without a cable manager** | Put one near it |
 | **Cable length suggestions** | **Auto-length** |
 | **… between rooms without a length** | [Measure the way they take](areas.md#cables-between-rooms). **Type a length** selects the first |
+| **Cables need something in between** | **Put right…** asks once for each kind of pair, such as an SFP port and an RJ45 port, and adds [what goes in between](cabling.md#what-goes-in-between) |
 | **Cabling health needs review** | Read [the finding](findings.md#cabling-in-racks) |
 | **… fight the airflow** | See [Airflow](#airflow) |
 | **Missing asset tag**, **Hardware model not set** | Fill them in for the selected device |

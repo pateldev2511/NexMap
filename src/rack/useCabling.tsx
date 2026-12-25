@@ -18,6 +18,7 @@ import { portCenter, type PortTarget } from './portHit';
 import {
   AIM_SCALE,
   SNAP_REACH_PX,
+  betweenCheck,
   deviceBoxAt,
   fitCheck,
   portKey,
@@ -31,6 +32,7 @@ import {
 } from './portSnap';
 import { PortDots } from './PortDots';
 import { releaseCable, type CablingHost } from './cablingHost';
+import { openLegs } from './joining';
 
 export type { CableGrip, CablingHost };
 
@@ -39,6 +41,11 @@ interface Held {
   at: { x: number; y: number };
   snap: PortSnap | null;
 }
+
+const without = (used: Map<string, string>, open: ReadonlySet<string>) => {
+  for (const k of open) used.delete(k);
+  return used;
+};
 
 export function useCabling({
   ports,
@@ -72,6 +79,9 @@ export function useCabling({
 
   const power = useMemo(() => powerPortKeys(devices), [devices]);
   const misfit = useMemo(() => fitCheck(devices), [devices]);
+  const between = useMemo(() => betweenCheck(devices), [devices]);
+  /** Ports whose breakout cable has a leg left: taken, and still open for a small plug. */
+  const legs = useMemo(() => openLegs(cables, (id) => devices.find((d) => d.id === id)), [cables, devices]);
   const usedAll = useMemo(() => usedPorts(cables), [cables]);
   const heldCableId = held?.grip.replug?.cableId;
   const used = useMemo(
@@ -94,7 +104,7 @@ export function useCabling({
   /** Resolve against the cables as they'd be with the held one out. */
   const snapAt = (grip: CableGrip, x: number, y: number): PortSnap | null =>
     snapPort(
-      { ports, boxes, power, misfit, used: usedPorts(cables, grip.replug?.cableId) },
+      { ports, boxes, power, misfit, between, used: without(usedPorts(cables, grip.replug?.cableId), legs) },
       grip.source,
       x,
       y,
@@ -160,7 +170,7 @@ export function useCabling({
               ? 'Release to unplug'
               : snap
                 ? snap.free
-                  ? nameOf(snap.port)
+                  ? `${nameOf(snap.port)}${between(grip.source, snap.port) ? ' · needs something in between' : ''}`
                   : snap.why
                     ? `Does not fit · ${nameOf(snap.port)}`
                     : `${nameOf(snap.port)} · taken`

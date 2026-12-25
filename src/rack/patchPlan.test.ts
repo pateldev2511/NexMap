@@ -162,7 +162,10 @@ describe('planPatches', () => {
     const first = planPatches([a, b], [link('a', 'b')], [], rackAreas(racks, []));
     expect(first.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId])).toEqual([['a-1', 'b-1']]);
 
+    // Copper to fibre is planned only when nothing else is free: something goes in between.
     b.interfaces.pop();
+    expect(planPatches([a, { ...b, interfaces: [...b.interfaces] }], [link('a', 'b')], [], rackAreas(racks, [])).items.map((i) => i.bEnd.ifaceId)).toEqual(['b-0']);
+    b.interfaces[0]!.kind = 'QSFP28';
     a.interfaces!.length = 2;
     const none = planPatches([a, b], [link('a', 'b')], [], rackAreas(racks, []));
     expect(none.items).toEqual([]);

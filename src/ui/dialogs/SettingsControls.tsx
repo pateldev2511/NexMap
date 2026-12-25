@@ -1,7 +1,10 @@
 import { useId, type ReactNode } from 'react';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { ACCENT_SWATCHES } from '@/lib/accent';
-import { setSetting, useSetting, type SettingKey, type SettingValue } from '@/lib/settings';
+import { cableSwatch } from '@/rack/cableLook';
+import type { COLOUR_SETTINGS } from '@/rack/cableColors';
+import { FAMILIES, familyOf } from '@/model/cableKind';
+import { defaultOf, setSetting, useSetting, type SettingKey, type SettingValue } from '@/lib/settings';
 import styles from './SettingsDialog.module.css';
 
 /** The settings whose value is of type T, so a control can only be given a fitting one. */
@@ -174,5 +177,23 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
       </div>
       <div className={styles.rowControl}>{children}</div>
     </div>
+  );
+}
+
+/** The colour of one kind of new cable, with a piece of it as it is drawn. '' is "by turns". */
+export function CableColour({ setting, label }: { setting: keyof typeof COLOUR_SETTINGS; label: string }) {
+  const value = useSetting(setting);
+  const kind = { cableFibre: 'om4', cableCopper: 'cat6' }[setting as string] ?? setting.slice(5).toLowerCase();
+  const family = familyOf(kind);
+  const color = value || '#2563eb';
+  return (
+    <span className={styles.cableColour}>
+      <svg viewBox="0 0 34 14" width={51} height={21} aria-hidden="true" dangerouslySetInnerHTML={{ __html: cableSwatch({ family, color, sign: family === 'power' ? 'A' : FAMILIES[family].sign }) }} />
+      <input type="color" aria-label={`Colour of ${label}`} value={color} onChange={(e) => setSetting(setting, e.target.value)} />
+      <label>
+        <input type="checkbox" checked={value === ''} onChange={(e) => setSetting(setting, e.target.checked ? '' : defaultOf(setting) || '#2563eb')} />
+        By turns
+      </label>
+    </span>
   );
 }

@@ -11,8 +11,11 @@
  * with real randomness instead of a key), so nothing in the copy leads back.
  */
 import { canonicalIp, parseIpv4, parseIpv6 } from '@/lib/ipcidr';
+import { familyOf } from './cableKind';
+import { findModule } from './modules';
+import { PART_LABEL } from './parts';
 import { createEmptyDocument, defaultDeviceName } from './schema';
-import type { CanvasObject, Device, Interface, Link, NexMapDocument, Rack } from './types';
+import type { CanvasObject, Device, DevicePart, Interface, Link, NexMapDocument, Rack } from './types';
 
 export interface RedactOptions {
   /** Makers and models. They say what the gear is, but also which bugs it has. */
@@ -211,6 +214,7 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
     const label: unknown = defaultDeviceName(d.type); // a type from a file may be anything
     const name = nth(typeof label === 'string' ? label : 'Device');
     names.set(d.id, name);
+    const partIds = new Map((d.parts ?? []).map((p, n) => [p.id, `part-${n + 1}`]));
     return clean({
       id: known(d.id)!,
       kind: 'device' as const,
@@ -247,6 +251,21 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
       status: oneOf(d.status, ['planned', 'active', 'maintenance', 'decommissioned']),
       z: num(d.z),
       groupId: groupOf(d.groupId),
+      redundancy: oneOf(d.redundancy, ['none', 'n+1', 'n+n']),
+      parts: d.parts?.map((p, n): DevicePart =>
+        clean({
+          id: partIds.get(p.id)!,
+          kind: p.kind in PART_LABEL ? p.kind : 'ports',
+          name: `${PART_LABEL[p.kind] ?? 'Part'} ${n + 1}`,
+          side: oneOf(p.side, ['front', 'rear']),
+          x: num(p.x),
+          y: num(p.y),
+          rows: num(p.rows),
+          watts: num(p.watts),
+          feed: oneOf(p.feed, ['A', 'B']),
+          hotSwap: bool(p.hotSwap),
+        }),
+      ),
       interfaces: (d.interfaces ?? []).map((i, n): Interface =>
         clean({
           id: known(i.id)!,
@@ -256,6 +275,8 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
           vlan: num(i.vlan),
           side: oneOf(i.side, ['front', 'rear']),
           throughTo: known(i.throughTo),
+          module: findModule(i.module)?.key,
+          partId: i.partId && partIds.get(i.partId),
           ip: address(i.ip) ?? undefined,
         }),
       ),
@@ -291,6 +312,7 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
         vlan: match(l.vlan, VLANS),
         nativeVlan: match(l.nativeVlan, VLANS),
         lacp: match(l.lacp, CHANNEL),
+        asIs: bool(l.asIs),
       }),
     );
 
@@ -305,7 +327,7 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
       return deviceId && ifaceId ? { deviceId, ifaceId } : null;
     };
     const [aEnd, bEnd] = [end(c.aEnd), end(c.bEnd)];
-    return aEnd && bEnd ? [clean({ id: newId(c.id, 'cable'), aEnd, bEnd, color: match(c.color, COLOR) ?? '#64748b', lengthFt: num(c.lengthFt) })] : [];
+    return aEnd && bEnd ? [clean({ id: newId(c.id, 'cable'), aEnd, bEnd, color: match(c.color, COLOR) ?? '#64748b', lengthFt: num(c.lengthFt), kind: familyOf(c.kind) === 'unknown' ? undefined : c.kind, asIs: bool(c.asIs) })] : [];
   });
   out.views = doc.views.map((v, i) => clean({
     id: newId(v.id, 'view'),

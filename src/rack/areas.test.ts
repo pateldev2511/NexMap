@@ -129,7 +129,7 @@ describe('lists limited to an area', () => {
     const areas = section(doc).subsections!;
     expect(areas.map((a) => a.title)).toEqual(['server', 'reception', NO_AREA]);
     expect(areas[0]!.intro).toContain('In hq, 3 racks, 2 of 36U in use');
-    expect(areas[0]!.table!.rows).toEqual([['', 'sa:Gi1', 'sb:Gi1', 'b, reception', 'not known']]);
+    expect(areas[0]!.table!.rows).toEqual([['', 'Cat 6', 'sa:Gi1', 'sb:Gi1', 'b, reception', 'not known']]);
     expect(areas[1]!.subsections![0]!.intro).toContain('on the wall');
     expect(section({ ...doc, racks: racks.map((r) => ({ ...r, locationId: undefined })) }).subsections!.map((r) => r.title)).toEqual(['e', 'a', 'b', 'c', 'd']);
   });

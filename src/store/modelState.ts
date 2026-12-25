@@ -16,6 +16,7 @@ import type {
   Link,
   Location,
   NexMapDocument,
+  PortLayout,
   ProjectMeta,
   Rack,
   RackCable,
@@ -43,6 +44,8 @@ export interface ModelState {
    */
   locations: Map<string, Location>;
   views: Map<string, View>;
+  /** Saved port layouts, and the remembered answers about what goes in between two ports. */
+  portMemory: { layouts: PortLayout[]; joins: Record<string, string> };
   /** deviceId → set of link IDs touching it. */
   adjacency: Map<string, Set<string>>;
 }
@@ -66,6 +69,7 @@ export function fromDocument(doc: NexMapDocument): ModelState {
     // v5 yet omit the collection, in which case the migration never runs.
     locations: new Map((doc.locations ?? []).map((l) => [l.id, l])),
     views: new Map((doc.views ?? []).map((v) => [v.id, v])),
+    portMemory: { layouts: doc.portLayouts ?? [], joins: doc.joinChoices ?? {} },
     adjacency: new Map(),
   };
   for (const d of doc.devices) addDevice(state, d);
@@ -76,8 +80,13 @@ export function fromDocument(doc: NexMapDocument): ModelState {
 
 export function toDocument(state: ModelState, base: NexMapDocument): NexMapDocument {
   // Preserve the base document's forward-declared/unknown collections (DA-D1).
+  // The two optional fields about ports are only written once there is something in them.
+  const { portLayouts: _layouts, joinChoices: _joins, ...rest } = base;
+  const { layouts, joins } = state.portMemory;
   return {
-    ...base,
+    ...rest,
+    ...(layouts.length > 0 ? { portLayouts: layouts } : {}),
+    ...(Object.keys(joins).length > 0 ? { joinChoices: joins } : {}),
     project: state.project,
     layers: [...state.layers.values()].sort((a, b) => a.order - b.order),
     devices: [...state.devices.values()],

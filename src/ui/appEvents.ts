@@ -7,10 +7,10 @@
  * typed emitter keeps both free of prop-drilling and keeps the request out of the
  * project store, which holds the design and nothing about the chrome.
  *
- * 'subnet-calc', 'compare', 'labels', 'configs', 'history', 'import', 'tidy-sites', 'rack-gear' and 'new' are answered by App;
+ * 'subnet-calc', 'compare', 'labels', 'configs', 'history', 'import', 'tidy-sites', 'rack-gear', 'new', 'join' and 'ports' are answered by App;
  * 'path-check' by the bottom panel.
  */
-export type AppDialog = 'subnet-calc' | 'compare' | 'path-check' | 'labels' | 'configs' | 'history' | 'import' | 'tidy-sites' | 'rack-gear' | 'new';
+export type AppDialog = 'subnet-calc' | 'compare' | 'path-check' | 'labels' | 'configs' | 'history' | 'import' | 'tidy-sites' | 'rack-gear' | 'new' | 'join' | 'ports';
 
 export interface AppDialogRequest {
   dialog: AppDialog;
@@ -20,8 +20,13 @@ export interface AppDialogRequest {
   rackId?: string;
   /** Labels only: the area to open on, by its key ('' for the racks without one). */
   areaId?: string;
-  /** Device configs only: the device to open on. */
+  /** Device configs, and ports and parts: the device to open on. */
   deviceId?: string;
+  /** Ports and parts only: more devices that a layout chosen there is for. */
+  deviceIds?: readonly string[];
+  /** What goes in between only: the cable or the connection that is there. */
+  cableId?: string;
+  linkId?: string;
   /** Import only: command output to review, as if pasted into the dialog. */
   text?: string;
 }

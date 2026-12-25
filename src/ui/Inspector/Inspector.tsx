@@ -3,7 +3,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '@/store/projectStore';
 import type { CanvasObject, Device, DeviceType, Interface, Link } from '@/model/types';
 import { coupledPartner } from '@/model/coupling';
-import { linkMisfit } from '@/model/portFit';
+import { linkMisfit, linkPorts } from '@/model/portFit';
+import { linkNote } from '@/model/cableChecks';
+import { kindBetween, kindName } from '@/model/cableKind';
 import { locationPath } from '@/model/location';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { isConfigurable } from '@/io/deviceConfig/syntax';
@@ -627,6 +629,10 @@ function InterfacesSection({ device }: { device: Device }) {
         <NexIcon name="plus" />
         <span>Add interface</span>
       </button>
+      <button type="button" className={styles.ifaceAdd} onClick={() => requestDialog({ dialog: 'ports', deviceId: device.id })}>
+        <NexIcon name="plug" />
+        <span>Ports and parts…</span>
+      </button>
       <PairPorts device={device} className={styles.ifaceAdd} />
     </div>
   );
@@ -716,7 +722,7 @@ export function RackFields({
               value={device.powerFeed ?? 'A'}
               aria-label="Power feed"
               title="Which power feed this device cords into (A+B = redundant PSUs)"
-              onChange={(e) => { set('powerFeed', e.target.value as Device['powerFeed']); endEdit(); }}
+              onChange={(e) => { useProjectStore.getState().bulkUpdateDevices([device.id], { powerFeed: e.target.value as Device['powerFeed'] }); endEdit(); }}
             >
               <option value="A">Feed A (single)</option>
               <option value="B">Feed B (single)</option>
@@ -778,10 +784,21 @@ function LinkInspector({ link }: { link: Link }) {
         : { targetIfaceId: p.id, targetInterface: p.name }),
     });
 
+  const deviceOf = (id: string) => (id === link.sourceId ? source : id === link.targetId ? target : undefined);
+  const ends = linkPorts(deviceOf, link);
+  const worked = ends ? kindBetween(...ends) : undefined;
+  const note = linkNote(link, deviceOf);
+
   return (
     <>
       <div className={styles.group}>
         <div className={styles.groupTitle}>Link</div>
+        {note && (
+          <div className={styles.joinNote} role="note">
+            <span>{note.text}</span>
+            {note.fixable && <button type="button" className={styles.ifaceAdd} onClick={() => requestDialog({ dialog: 'join', linkId: link.id })}>Put right…</button>}
+          </div>
+        )}
         <Field label="Name">
           <input
             value={link.name ?? ''}
@@ -792,7 +809,7 @@ function LinkInspector({ link }: { link: Link }) {
         <Field label="Type">
           <input
             value={link.linkType ?? ''}
-            placeholder="ethernet, fiber…"
+            placeholder={worked ? kindName(worked) : 'ethernet, fiber…'}
             onChange={(e) => set('linkType', e.target.value)}
             onBlur={endEdit}
           />

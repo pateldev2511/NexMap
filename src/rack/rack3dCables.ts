@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { U_PX } from './rackLayout';
 import { CHANNEL_X } from './rack3dCabinet';
 import type { Spot } from './rack3dRoom';
+import type { CableFamily } from '@/model/cableKind';
 import { Batch, jitter, mergeChunks, noPick, paint } from './rack3dKit';
 
 export interface CableEnd {
@@ -170,9 +171,14 @@ function loft(b: Batch, sections: readonly (readonly [number, number, number, nu
     }
 }
 
+/** The connector on an end: what it looks like in the room. */
+export type PlugShape = 'rj45' | 'mains' | 'shell' | 'duplex';
+export const plugShape = (f: CableFamily): PlugShape =>
+  f === 'power' ? 'mains' : f === 'fibre' ? 'duplex' : ['dac', 'aoc', 'breakout', 'stacking', 'usb', 'coax'].includes(f) ? 'shell' : 'rj45';
+
 export interface PlugKit {
   /** All connectors of a set of cables, as three draw calls. */
-  make: (ends: readonly { at: Pick<CableEnd, 'pos' | 'turn' | 'power' | 'w' | 'h'>; color: string }[], opacity?: number) => THREE.Object3D[];
+  make: (ends: readonly { at: Pick<CableEnd, 'pos' | 'turn' | 'power' | 'w' | 'h'>; color: string; shape?: PlugShape }[], opacity?: number) => THREE.Object3D[];
   dispose: () => void;
 }
 
@@ -197,7 +203,22 @@ export function createPlugKit(): PlugKit {
     [0.8, 0, 0, 0.4], [0.8, 6.2, 5.2, 0.35], [10, 6.2, 5.2, 0.35], [13, 5, 4.6, 0.5], [18, 4.2, 4.2, 0.8],
     [18.8, 3.8, 3.8, 1], [21, 4.1, 4.1, 1], [21.8, 3.6, 3.6, 1], [27, 3.7, 3.7, 1], [27.4, 3.2, 3.2, 1], [27.6, 0, 0, 1],
   ], '#ffffff');
-  const [bodyG, bootG, mainsG] = [body, boot, mains].map((b) => mergeChunks([b.done()])) as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  // DAC, AOC and the like: a steel shell with a coloured tab to pull.
+  const shell = new Batch();
+  shell.box(0, 0, 2, 12.4, 8, 20, '#b9c2cc', 0.5);
+  shell.box(0, 0, 13, 10.4, 6.6, 4, '#8a95a2', 0.5);
+  const tab = new Batch();
+  tab.box(0, 3.4, 15, 7, 1.2, 12, '#ffffff', 0.4);
+  loft(tab, [[14.5, 0, 0, 1], [14.5, 3.4, 2.8, 0.8], [22, 3, 2.6, 0.9], [27, 2.4, 2.4, 1], [27.2, 0, 0, 1]], '#ffffff');
+  // Duplex LC: two small bodies side by side.
+  const duplex = new Batch();
+  for (const x of [-2.6, 2.6]) {
+    duplex.box(x, 0, 4, 4.2, 5, 15, '#ffffff', 0.5);
+    duplex.box(x, 3, 5, 1.6, 1, 9, '#e6edf3', 0.3);
+  }
+  loft(duplex, [[11, 0, 0, 1], [11, 4.4, 2.2, 0.6], [18, 3, 1.9, 0.8], [27, 1.8, 1.8, 1], [27.2, 0, 0, 1]], '#ffffff');
+  const [bodyG, bootG, mainsG, shellG, tabG, duplexG] = [body, boot, mains, shell, tab, duplex].map((b) => mergeChunks([b.done()])) as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.7 });
   const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, transparent: true, opacity: 0.72, envMapIntensity: 1.6 });
   const rubber = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
   const faint = rubber.clone();
@@ -222,17 +243,23 @@ export function createPlugKit(): PlugKit {
       mesh.userData.sharedGeometry = true;
       out.push(mesh);
     };
-    const data = ends.filter((e) => !e.at.power);
+    const shapeOf = (e: (typeof ends)[number]): PlugShape => e.shape ?? (e.at.power ? 'mains' : 'rj45');
+    const data = ends.filter((e) => shapeOf(e) === 'rj45');
     if (opacity === 1) inst(bodyG, clear, data, false);
     inst(bootG, opacity === 1 ? rubber : faint, data, true);
-    inst(mainsG, opacity === 1 ? rubber : faint, ends.filter((e) => e.at.power), true);
+    const solid = opacity === 1 ? rubber : faint;
+    inst(mainsG, solid, ends.filter((e) => shapeOf(e) === 'mains'), true);
+    const shells = ends.filter((e) => shapeOf(e) === 'shell');
+    inst(shellG, opacity === 1 ? steel : faint, shells, false);
+    inst(tabG, solid, shells, true);
+    inst(duplexG, solid, ends.filter((e) => shapeOf(e) === 'duplex'), true);
     return out;
   };
   return {
     make,
     dispose() {
-      for (const g of [bodyG, bootG, mainsG]) g.dispose();
-      for (const x of [clear, rubber, faint]) x.dispose();
+      for (const g of [bodyG, bootG, mainsG, shellG, tabG, duplexG]) g.dispose();
+      for (const x of [clear, rubber, faint, steel]) x.dispose();
     },
   };
 }

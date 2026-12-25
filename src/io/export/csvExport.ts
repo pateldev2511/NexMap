@@ -8,6 +8,7 @@
  */
 import { csvInert } from '@/lib/csv';
 import { defaultDeviceName } from '@/model/schema';
+import { moduleName } from '@/model/modules';
 import type { Device, Link } from '@/model/types';
 import { buildRulesReport, type RulesReportInput } from './rulesReport';
 
@@ -65,6 +66,14 @@ export function exportLinksCsv(links: Link[], devices: Device[]): string {
     'lacp',
     'circuit_id',
   ];
+  // What the two ports are, for a design that says so. At the end, so that older sheets still line up.
+  const ports = new Map(devices.flatMap((d) => (d.interfaces ?? []).map((i) => [`${d.id}:${i.id}`, i] as const)));
+  const socket = (device: string, iface: string | undefined) => {
+    const i = iface ? ports.get(`${device}:${iface}`) : undefined;
+    return i ? [i.kind, moduleName(i)].filter(Boolean).join(' with ') : '';
+  };
+  const said = links.some((l) => socket(l.sourceId, l.sourceIfaceId) || socket(l.targetId, l.targetIfaceId));
+  if (said) headers.push('source_connector', 'target_connector');
   const rows = links.map((l) => [
     l.name ?? '',
     name.get(l.sourceId) ?? '',
@@ -78,6 +87,7 @@ export function exportLinksCsv(links: Link[], devices: Device[]): string {
     l.mode ?? '',
     l.lacp ?? '',
     l.circuitId ?? '',
+    ...(said ? [socket(l.sourceId, l.sourceIfaceId), socket(l.targetId, l.targetIfaceId)] : []),
   ]);
   return toCsv(headers, rows);
 }

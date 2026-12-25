@@ -122,6 +122,8 @@ const SafeCopyDialog = lazy(() =>
 const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
 const SitesOverview = lazy(() => import('./ui/sites/SitesOverview').then((m) => ({ default: m.SitesOverview })));
 const TidySitesDialog = lazy(() => import('./ui/sites/TidySitesDialog').then((m) => ({ default: m.TidySitesDialog })));
+const JoinRequest = lazy(() => import('./ui/JoinRequest').then((m) => ({ default: m.JoinRequest })));
+const PortEditor = lazy(() => import('./ui/ports/PortEditor').then((m) => ({ default: m.PortEditor })));
 const RackGearDialog = lazy(() => import('./ui/sites/RackGearDialog').then((m) => ({ default: m.RackGearDialog })));
 const DeviceConfigsDialog = lazy(() =>
   import('./ui/dialogs/DeviceConfigsDialog').then((m) => ({ default: m.DeviceConfigsDialog })),
@@ -242,6 +244,9 @@ export function App() {
   const [labels, setLabels] = useState<{ rackId?: string; areaId?: string } | null>(null);
   const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
   const [siteDialog, setSiteDialog] = useState<'tidy-sites' | 'rack-gear' | null>(null);
+  /** The cable or connection to put something in between of, and the device whose ports are open. */
+  const [join, setJoin] = useState<{ cableId?: string; linkId?: string } | null>(null);
+  const [portsOf, setPortsOf] = useState<{ deviceId: string; others?: readonly string[] } | null>(null);
   const [safeCopy, setSafeCopy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
@@ -256,6 +261,8 @@ export function App() {
         else if (r.dialog === 'history') setShowHistory(true);
         else if (r.dialog === 'new') setNewAsk('network');
         else if (r.dialog === 'tidy-sites' || r.dialog === 'rack-gear') setSiteDialog(r.dialog);
+        else if (r.dialog === 'join') setJoin({ cableId: r.cableId, linkId: r.linkId });
+        else if (r.dialog === 'ports' && r.deviceId) setPortsOf({ deviceId: r.deviceId, others: r.deviceIds });
         else if (r.dialog === 'import') setImporting({ text: r.text });
       }),
     [],
@@ -1019,6 +1026,8 @@ export function App() {
           <PasswordPrompt />
           <Suspense fallback={null}>
             {siteDialog === 'tidy-sites' && <TidySitesDialog onClose={() => setSiteDialog(null)} />}
+            {join && <JoinRequest {...join} onClose={() => setJoin(null)} />}
+            {portsOf && <PortEditor {...portsOf} onClose={() => setPortsOf(null)} />}
             {siteDialog === 'rack-gear' && <RackGearDialog onClose={() => setSiteDialog(null)} />}
             {safeCopy && <SafeCopyDialog onClose={() => setSafeCopy(false)} />}
             {nexText && <NexTextDialog onClose={() => setNexText(false)} />}

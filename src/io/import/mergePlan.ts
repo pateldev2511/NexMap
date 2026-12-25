@@ -23,6 +23,8 @@ import {
   createVlan,
   defaultDeviceName,
 } from '@/model/schema';
+import { moduleName } from '@/model/modules';
+import { bareConnector, ruleFor } from '@/model/portFit';
 import type { CanvasObject, Device, Interface, Link, Vlan } from '@/model/types';
 import { parseDeviceFacts, sameHost, type DeviceFacts, type FactKind } from './deviceFacts';
 import type { ImportResult } from './graphImport';
@@ -301,12 +303,14 @@ function portValues(f: DeviceFacts | undefined, managementIp: string | undefined
     const patch: Partial<Interface> = {};
     if (p.vlan) patch.vlan = p.vlan.value;
     if (p.speed) patch.speed = p.speed.value;
+    if (p.kind) patch.kind = p.kind.value;
+    if (p.module) patch.module = p.module.value;
     // The management address is already on the device; twice would read as a duplicate IP.
     if (p.ip && hostOf(p.ip.value) !== mgmt) patch.ip = p.ip.value;
     if (p.description) patch.notes = p.description.value;
     // A VLAN interface or loopback is worth a port only for its address.
     if (isVirtualInterface(p.name) && !patch.ip) continue;
-    const source = [...new Set([p.vlan, p.speed, p.ip, p.description].flatMap((x) => (x ? [x.source] : [])))];
+    const source = [...new Set([p.vlan, p.speed, p.kind, p.ip, p.description].flatMap((x) => (x ? [x.source] : [])))];
     out.push({ key: p.key, name: p.name, patch, source: source.join(', ') || undefined });
   }
   return out;
@@ -320,13 +324,15 @@ function managementIpOf(p: PastedDevice): { value: string; source: string } | un
   return best?.ip;
 }
 
-const PORT_LABEL = { vlan: 'VLAN', speed: 'Speed', ip: 'IP', notes: 'Notes' } as const;
+const PORT_LABEL = { vlan: 'VLAN', speed: 'Speed', kind: 'Connector', module: 'Module', ip: 'IP', notes: 'Notes' } as const;
 type PortField = keyof typeof PORT_LABEL;
 
 function describePort(patch: Partial<Interface>): string {
   const parts = [
     patch.vlan !== undefined ? `VLAN ${patch.vlan}` : '',
     patch.speed ?? '',
+    patch.kind ?? '',
+    patch.module ? moduleName(patch) : '',
     patch.ip ?? '',
     patch.notes ? `“${patch.notes}”` : '',
   ].filter(Boolean);
@@ -538,6 +544,8 @@ function comparePort(k: PortField, old: string | number | undefined, next: strin
   const a = String(old);
   const b = String(next);
   if (k === 'ip') return compareIp(a, b);
+  // What somebody wrote about a socket is often more exact than what the device says.
+  if (k === 'kind') return ruleFor(bareConnector({ device: { type: 'switch' }, iface: { name: '', kind: a } }), bareConnector({ device: { type: 'switch' }, iface: { name: '', kind: b } })) === 'fits' || a.toLowerCase().startsWith(b.toLowerCase().slice(0, 3)) ? 'same' : 'conflict';
   if (k === 'speed') return (normalizeSpeed(a) ?? a.trim().toLowerCase()) === (normalizeSpeed(b) ?? b) ? 'same' : 'conflict';
   // A cut-off or shorter description says less than the one already there.
   return a.toLowerCase().startsWith(b.toLowerCase()) ? 'same' : compareText(a, b, (v) => b.toLowerCase().startsWith(v.trim().toLowerCase()));

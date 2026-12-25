@@ -6,6 +6,48 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
+### Compose the front and back of a device
+
+- **Ports and parts**: any device, drawn as it is, with everything on it to add, move, change, copy, number again or take
+  out. By mouse, touch or keyboard, each change one step to undo. Ports in use are never removed without asking.
+- **Parts that bring their ports**: power supplies, network cards, Fibre Channel adapters, management (iDRAC, iLO, XCC,
+  IPMI), console, USB, stacking and uplink modules, line cards and fan trays. Empty bays show as blanks.
+- **Ready-made layouts** for servers with 1, 2 or 4 supplies, switches with and without stacking, spines, firewalls, routers,
+  storage, UPS units and more, and for ten models by their data sheets. Keep your own, and give one to many
+  devices at once. New gear comes with them from the library too.
+- **The back of a rack is a place to cable**: supplies with their inlets, cards in slots, the management port apart. In the row,
+  the single rack, 3D and every export.
+- **Power follows the supplies**: a cord and a feed for each, what each one carries, and what goes dark when one of them,
+  or a feed, fails. N, N+1 and N+N.
+
+### What goes in between
+
+- Join an SFP port and an RJ45 port, and NexMap says why that needs something and offers what is really used: a copper module, a
+  media converter, or another free port. The same for fibre, QSFP to SFP (breakout cable or adapter), single-mode to
+  multimode and more, each with its limits.
+- What you choose becomes part of the design: the module in its port, the converter as a small device in the rack, all in
+  the bill of materials, the cable schedule and the exports. One question for many cables, and an answer can be kept for the design.
+- **Connect as it is** stays possible. It is marked and listed.
+- Designs you have don't change. The checks list what is missing, with **Put right…** for one or for all.
+- NexMap now knows coax, console, USB, stacking, telephone, Fibre Channel and DC connectors, and more power plugs. It never
+  offers a cord from a C13 outlet to a C20 inlet.
+
+### Tell cables apart
+
+- Copper, fibre, DAC, AOC, breakout, stacking, power, console, coax, USB and telephone cables each have their own width,
+  plug, texture and sign, so they tell apart in black and white too. The kind is worked out from the two ends, and you can set it.
+- A list of the kinds in view: dim or hide each, or colour all cables by kind. Tooltips say kind, length, ends and modules.
+- New cables get the colour of their kind, such as aqua or yellow for fibre. **Settings → Cables** has them all.
+- Notes for runs that are too long for their kind and speed, such as Cat 6 past 55 m at 10G.
+- **Color by → Kind of cable** on the diagram.
+
+### Also
+
+- `show interfaces status`, NetBox and JSON imports fill in connectors and modules. The cable schedule, the links CSV, the
+  documentation and the bill of materials carry them.
+
 ## [0.12.0] - 2026-12-25
 
 ### Networks with several sites

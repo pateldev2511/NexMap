@@ -332,6 +332,8 @@ export interface GearSpec {
   h: number;
   len: number;
   ports: readonly PortTarget[];
+  /** Ports on its back, in the pixels of that face. */
+  rearPorts?: readonly PortTarget[];
   front: Face;
   rear: Face | null;
   /** Device-local (face centre plane at +len/2) → rack-room px. */
@@ -454,7 +456,7 @@ export function buildGear(s: GearSpec): GearParts {
   dressFace(s.front, s.ports, false);
   if (s.rear) {
     skin.box(0, 0, -zf + 1, w - 2, h - 1.5, 2, s.rear.plate, 0.6, '-z+z');
-    dressFace(s.rear, [], true);
+    dressFace(s.rear, s.rearPorts ?? [], true);
   } else if (full || boxed) skin.box(0, 0, -zf + 1, w - 14, h - 3, 2, '#25272a', 0.6);
 
   const surfaces: GearParts['surfaces'] = {};

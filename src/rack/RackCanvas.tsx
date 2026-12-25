@@ -29,7 +29,8 @@ export interface RejectInfo {
 import { slotOf } from './rackModel';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { cablePath } from './cablePath';
-import { plugPart } from './faceParts';
+import { cablePlug, cableRun, cableSign, cableViews, SIGNS_UP_TO, type CableView } from './cableLook';
+import { hasRearPorts } from './portLayouts';
 import { normalizeRect, devicesInMarquee, type Box } from './marquee';
 import type { PortTarget } from './portHit';
 import { useCabling, type CableGrip, type CablingHost } from './useCabling';
@@ -53,6 +54,8 @@ import { markGestureComplete } from '@/input/quiet';
 import { SelectionToolbar, ToolbarSep, toolbarStyles } from '@/ui/SelectionToolbar';
 import { placeToolbar } from '@/ui/toolbarPlace';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { CABLE_KINDS, familyOf, kindName } from '@/model/cableKind';
+import type { CableNote } from '@/model/cableChecks';
 import { cableColorName } from './cableColors';
 
 /** Deterministic per-cable phase (ms) so signal packets on parallel runs travel
@@ -88,12 +91,25 @@ export interface RackCableActions {
   setLength: (lengthFt: number | null) => void;
   remove: () => void;
   colors: string[];
+  /** What the cable is by its ends, for the choice that leaves it to them. */
+  byEnds: string;
+  setKind: (kind: string) => void;
+  notes: readonly CableNote[];
+  /** Opens the ways to put something in between. */
+  putRight: () => void;
+  hasWays: boolean;
 }
 import styles from './RackDesigner.module.css';
 
 const NOWHERE_AWAY: ReadonlyMap<string, string> = new Map();
 
-type ScenePanel = { d: Device; panel: Rect; jacks: ReturnType<typeof devicePortLayout> };
+type ScenePanel = {
+  d: Device;
+  panel: Rect;
+  jacks: ReturnType<typeof devicePortLayout>;
+  /** Its back is what is seen here. */
+  back?: true;
+};
 interface RackLayout {
   mounted: Device[];
   portCenters: Map<string, { x: number; y: number }>;
@@ -115,6 +131,7 @@ interface RackLayout {
 const RackFocusScene = memo(function RackFocusScene({
   rack,
   cables,
+  views,
   side,
   selectedId,
   selectedIds,
@@ -134,6 +151,7 @@ const RackFocusScene = memo(function RackFocusScene({
   hiddenCableId: string | null;
   rack: Rack;
   cables: RackCable[];
+  views: ReadonlyMap<string, CableView>;
   side: 'front' | 'rear';
   selectedId: string | null;
   selectedIds?: Set<string>;
@@ -189,7 +207,7 @@ const RackFocusScene = memo(function RackFocusScene({
           <g dangerouslySetInnerHTML={{ __html: deviceOppositeFaceParts(d, panel, side).join('') }} />
         </g>
       ))}
-      {layout.panels.map(({ d, panel, jacks }) => {
+      {layout.panels.map(({ d, panel, jacks, back }) => {
         const isSel = d.id === selectedId || (selectedIds?.has(d.id) ?? false);
         const anySel = selectedId != null || (selectedIds?.size ?? 0) > 0;
         return (
@@ -199,14 +217,14 @@ const RackFocusScene = memo(function RackFocusScene({
             onPointerDown={(e) => onDevDown(e, d)}
             role="button"
             tabIndex={0}
-            aria-label={`${d.name}, U${d.ru}${(d.ruSpan ?? 1) > 1 ? `–U${(d.ru ?? 0) + (d.ruSpan ?? 1) - 1}` : ''}`}
+            aria-label={`${d.name}${back ? ', back' : ''}, U${d.ru}${(d.ruSpan ?? 1) > 1 ? `–U${(d.ru ?? 0) + (d.ruSpan ?? 1) - 1}` : ''}`}
           >
             {/* realistic device art (shared, hex SVG strings) */}
             <g
               dangerouslySetInnerHTML={{
                 // Gear mounted on the face you're viewing shows you its FRONT; the
                 // back of a chassis only appears via deviceOppositeFaceParts.
-                __html: deviceFaceParts(d, panel, 'front', rack.hideFaceplateText).join(''),
+                __html: (back ? deviceOppositeFaceParts(d, panel, side) : deviceFaceParts(d, panel, 'front', rack.hideFaceplateText)).join(''),
               }}
             />
             {/* transparent hit area so the whole panel drags/selects */}
@@ -245,40 +263,39 @@ const RackFocusScene = memo(function RackFocusScene({
         const sel = c.id === selectedCableId;
         const anySel = selectedCableId != null;
         const { d: dPath, control } = a && b ? cablePath(a, b, i, false) : { d: pastSide(near, { offsetX: 0, size: { width, height } }), control: near };
-        const op = anySel ? (sel ? 1 : 0.16) : 0.94;
-        const w = sel ? 4.4 : 3.1;
+        const v = views.get(c.id);
+        if (!v || (v.hide && !sel)) return null;
+        const op = anySel ? (sel ? 1 : 0.16) : v.dim ? 0.2 : 0.94;
+        const plugs = a && b ? [a, b] : [near];
         return (
           <g
             key={c.id}
             data-cable-id={c.id}
+            data-cable-family={v.family}
             style={{ cursor: 'pointer' }}
             onPointerDown={(e) => onCableDown(e, c.id)}
           >
-            {to !== undefined && <title>{`Goes to ${to}`}</title>}
+            <title>{`${v.title}${to !== undefined ? `\nGoes to ${to}` : ''}`}</title>
             <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
-            {/* layered cable: soft shadow, pale jacket highlight, colored core, plug ends */}
-            <path d={dPath} fill="none" stroke="#020617" strokeWidth={w + 5} strokeLinecap="round" opacity={op * 0.28} transform="translate(0.6 2.2)" />
-            <path d={dPath} fill="none" stroke="#f8fafc" strokeWidth={w + 2.4} strokeLinecap="round" opacity={op * 0.86} />
-            <path d={dPath} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" opacity={op} />
-            <path d={dPath} fill="none" stroke="#ffffff" strokeWidth={0.9} strokeLinecap="round" opacity={op * 0.5} />
+            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: cableRun(dPath, v, { wider: sel ? 1.3 : 0 }) }} />
             {/* light packet travelling A→B — the cable "carries signal"; only while there are few
-                enough that animating them costs nothing */}
-            {cables.length <= 24 && (
+                enough that animating them costs nothing, and never along a power cord */}
+            {cables.length <= 24 && v.family !== 'power' && (
               <path
                 className={styles.cableFlow}
                 d={dPath}
                 fill="none"
                 stroke="#ffffff"
-                strokeWidth={Math.min(w, 2.8)}
+                strokeWidth={2.2}
                 strokeLinecap="round"
                 opacity={op * 0.95}
                 style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
               />
             )}
-            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: (a && b ? [a, b] : [near]).map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
+            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') + (cables.length <= SIGNS_UP_TO || sel ? cableSign(control.x, control.y, v) : '') }} />
             {sel && c.label && (
               <text
-                x={control.x} y={control.y - 5} textAnchor="middle"
+                x={control.x} y={control.y - 9} textAnchor="middle"
                 fontFamily="var(--font-mono)" fontSize={10}
                 stroke="var(--chrome-bg)" strokeWidth={3} paintOrder="stroke"
                 style={{ fill: 'var(--chrome-fg)' }}
@@ -301,6 +318,7 @@ export function RackCanvas({
   rack,
   devices,
   cables,
+  cableViews: givenViews,
   callouts = [],
   away = NOWHERE_AWAY,
   selectedId,
@@ -326,6 +344,8 @@ export function RackCanvas({
   rack: Rack;
   devices: Device[];
   cables: RackCable[];
+  /** How each cable is drawn. Absent: by its kind, all of them shown. */
+  cableViews?: ReadonlyMap<string, CableView>;
   /** Rack-scoped callouts (objects with rackScope === rack.id). */
   callouts?: TextObject[];
   /** Cables to other areas, and where each goes: "Wall cabinet, Reception". */
@@ -365,6 +385,7 @@ export function RackCanvas({
   cableActions?: RackCableActions;
 }) {
   const cabinet = cabinetSize(rack);
+  const views = useMemo(() => givenViews ?? cableViews(cables, devices), [givenViews, cables, devices]);
   // Grow the viewBox to include the callout column (else the SVG's overflow:hidden
   // clips it — the export already unions these bounds; the live canvas must too).
   const width = callouts.reduce((w, o) => Math.max(w, o.x + o.width + 8), cabinet.width);
@@ -601,7 +622,16 @@ export function RackCanvas({
         panels.push({ d, panel, jacks });
       } else if (slotOf(d).mount !== 'rail') {
         // Ghosts (opposite face, rack-mounted) render BEHIND the live panels.
-        ghosts.push({ d, panel });
+        if (hasRearPorts(d)) {
+          // Its back has ports: it can be pressed and cabled like anything on this face.
+          deviceRects.push({ id: d.id, box: { x: panel.x, y: panel.y, w: panel.w, h: panel.h } });
+          const jacks = devicePortLayout(d, panel, 'rear');
+          for (const j of jacks) {
+            portCenters.set(`${d.id}:${j.ifaceId}`, { x: j.x + j.w / 2, y: j.y + j.h / 2 });
+            ports.push({ deviceId: d.id, ifaceId: j.ifaceId, x: j.x, y: j.y, w: j.w, h: j.h });
+          }
+          panels.push({ d, panel, jacks, back: true });
+        } else ghosts.push({ d, panel });
       }
     }
     return { mounted, portCenters, deviceRects, ports, panels, ghosts };
@@ -963,6 +993,7 @@ export function RackCanvas({
       <RackFocusScene
         rack={rack}
         cables={cables}
+        views={views}
         side={side}
         selectedId={selectedId}
         selectedIds={selectedIds}
@@ -1287,6 +1318,16 @@ export function RackCableControls({
         }}
         onBlur={(e) => commitLength(e.currentTarget.value, e.currentTarget)}
       />
+      <select aria-label="Kind of cable" title="What the cable is. By its ends, unless you say so." value={cable.kind ?? ''} onChange={(e) => actions.setKind(e.target.value)} style={{ maxWidth: 128 }}>
+        <option value="">{`By its ends: ${actions.byEnds}`}</option>
+        {cable.kind && familyOf(cable.kind) === 'unknown' && <option value={cable.kind}>{cable.kind}</option>}
+        {CABLE_KINDS.map((k) => <option key={k} value={k}>{kindName(k)}</option>)}
+      </select>
+      {actions.hasWays && (
+        <button onClick={actions.putRight} title={actions.notes[0]?.text ?? 'What can go in between these two ports'} style={{ width: 'auto', padding: '0 8px', fontSize: 11 }}>
+          {actions.notes.some((n) => n.fixable) ? 'Put right…' : 'Other ways…'}
+        </button>
+      )}
       <ToolbarSep />
       <button title="Delete cable" aria-label="Delete cable" onClick={actions.remove}>
         <NexIcon name="trash" />

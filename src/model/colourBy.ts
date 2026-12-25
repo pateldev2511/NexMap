@@ -11,17 +11,20 @@
  *    free-text label. Site is the top of the tree; location is the exact place.
  *  - Status: absent means active, as everywhere else in the app.
  *  - Vendor: the vendor field, ignoring case.
+ *  - Kind of cable: the medium of a link, else what its two ports take.
  *
  * A link is in a group when both its ends are. VLANs are the exception, because a link
  * records its own: that evidence wins, and is only inferred for a plain link to a device
  * that sits in exactly one VLAN.
  */
 import { ipInCidr, parseCidr, parseIpv4, stripPrefix } from '@/lib/ipcidr';
+import { CABLE_KINDS, kindBetween, kindName, parseCableKind } from './cableKind';
+import { linkPorts } from './portFit';
 import { indexLocations, locationChain, locationPath } from './location';
 import { portVlans } from './portVlan';
 import type { Device, Link, Location, Rack, RackCable, Subnet, Vlan } from './types';
 
-export type ColourBy = 'vlan' | 'subnet' | 'site' | 'location' | 'status' | 'vendor';
+export type ColourBy = 'vlan' | 'subnet' | 'site' | 'location' | 'status' | 'vendor' | 'cable';
 
 export const COLOUR_BY: readonly { key: ColourBy; label: string; none: string; empty: string }[] = [
   { key: 'vlan', label: 'VLAN', none: 'No VLAN recorded', empty: 'Set VLANs on ports, links or subnets to see them here.' },
@@ -30,6 +33,7 @@ export const COLOUR_BY: readonly { key: ColourBy; label: string; none: string; e
   { key: 'location', label: 'Location', none: 'No location', empty: 'Place devices or their racks in Locations to see them here.' },
   { key: 'status', label: 'Status', none: 'No status', empty: 'Add a device to see its status here.' },
   { key: 'vendor', label: 'Vendor', none: 'No vendor', empty: 'Fill in Vendor on your devices to see them here.' },
+  { key: 'cable', label: 'Kind of cable', none: 'Not known', empty: 'Say which ports your connections use, and what those ports are, to see them here.' },
 ];
 
 export const colourByInfo = (by: ColourBy) => COLOUR_BY.find((c) => c.key === by)!;
@@ -317,8 +321,27 @@ export function placeFinder(input: Pick<ColourInput, 'locations' | 'racks'>, pic
   };
 }
 
+/** What each connection is made of, going by the ports it names. Devices are in no group. */
+function byCable(input: ColourInput): Membership {
+  const deviceById = new Map(input.devices.map((d) => [d.id, d]));
+  const found = new Map<string, Found>();
+  const links = new Map<string, string[]>();
+  for (const l of input.links) {
+    const ends = linkPorts((id) => deviceById.get(id), l);
+    const kind = parseCableKind(l.linkType ?? '') ?? (ends ? kindBetween(...ends) : undefined);
+    if (!kind) continue;
+    const key = `cable:${kind}`;
+    const label = kindName(kind);
+    if (!found.has(key)) found.set(key, { key, label, text: label, order: CABLE_KINDS.indexOf(kind) });
+    links.set(l.id, [key]);
+  }
+  return { found, devices: new Map(), links };
+}
+
 function membership(input: ColourInput, by: ColourBy): Membership {
   switch (by) {
+    case 'cable':
+      return byCable(input);
     case 'vlan':
       return byVlan(input);
     case 'subnet': {

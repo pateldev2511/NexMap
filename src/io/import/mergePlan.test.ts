@@ -131,9 +131,9 @@ end
       ['changed', 'sw1', 'Model', 'C9300', 'C9300-48P'],
       ['new', 'sw1', 'Serial', undefined, 'FCW1111AAAA'],
       ['changed', 'sw1', 'Management IP', '10.0.0.9', '10.0.0.9/24'],
-      ['new', 'sw1', 'GigabitEthernet1/0/1', undefined, '“Reception”'],
+      ['new', 'sw1', 'GigabitEthernet1/0/1', undefined, 'RJ45 · “Reception”'],
       ['conflict', 'sw1', 'Gi1/0/2 VLAN', '30', '20'],
-      ['new', 'sw1', 'Gi1/0/2', undefined, '100M'],
+      ['new', 'sw1', 'Gi1/0/2', undefined, '100M · RJ45'],
       ['new', 'sw1', 'mgmt0', undefined, 'New port'],
     ]);
   });

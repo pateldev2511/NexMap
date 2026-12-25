@@ -12,7 +12,7 @@ from computers.
 | To fill in | Run |
 | --- | --- |
 | Neighbours, and the links to them | `show cdp neighbors detail` or `show lldp neighbors detail` |
-| Ports with VLAN, speed and description | `show interfaces status` |
+| Ports with VLAN, speed, connector, module and description | `show interfaces status` |
 | Names of VLANs | `show vlan brief` |
 | Addresses of ports and VLANs | `show ip interface brief` |
 | Model and serial number | `show inventory`, `show version` |

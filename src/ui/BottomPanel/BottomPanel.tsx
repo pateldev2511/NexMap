@@ -1039,6 +1039,11 @@ function ValidationList({
                 Put on the diagram
               </button>
             )}
+            {i.fixes && (
+              <button type="button" className={styles.fixBtn} title="Choose what goes in between" onClick={() => requestDialog({ dialog: 'join', ...i.fixes })}>
+                Put right…
+              </button>
+            )}
             {CONDUCTOR_FIX[i.code] && (
               <button
                 type="button"

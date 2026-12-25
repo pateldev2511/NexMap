@@ -11,7 +11,7 @@ import { useSyncExternalStore } from 'react';
 import { readPref, removePref, writePref } from './prefs';
 import { ACCENT_TOKENS, DEFAULT_ACCENT, accentTokens, parseAccent, type ResolvedTheme } from './accent';
 
-export type SectionId = 'appearance' | 'canvas' | 'input' | 'motion';
+export type SectionId = 'appearance' | 'canvas' | 'cables' | 'input' | 'motion';
 
 interface Def<T> {
   section: SectionId;
@@ -54,6 +54,12 @@ function range(
   return { section, key, fallback, parse, text: String };
 }
 
+/** A cable colour, `#rrggbb`. '' means that new ones take the next colour of the palette in turn. */
+function cable(key: string, fallback: string): Def<string> {
+  const parse = (raw: unknown) => (typeof raw === 'string' && /^(?:#[0-9a-f]{6})?$/i.test(raw) ? raw.toLowerCase() : null);
+  return { section: 'cables', key: `nexmap.cable.${key}`, fallback, parse, text: (v) => v };
+}
+
 const DEFS = {
   // Appearance
   theme: choice('appearance', 'nexmap.theme', ['light', 'dark', 'system'], 'light'),
@@ -77,6 +83,20 @@ const DEFS = {
   showInterfaces: flag('canvas', 'nexmap.showInterfaces', true),
   linkStyle: choice('canvas', 'nexmap.linkStyle', ['straight', 'orthogonal', 'curved'], 'straight'),
   linkArrow: choice('canvas', 'nexmap.linkArrow', ['none', 'end', 'both'], 'end'),
+  // Colours of new cables. Fibre by TIA-598: aqua for OM3 and OM4, lime for OM5, yellow for single-mode.
+  cableCopper: cable('copper', ''),
+  cableFibre: cable('fibre', '#12a5b3'),
+  cableOm5: cable('om5', '#84b51a'),
+  cableOs2: cable('os2', '#eab308'),
+  cableDac: cable('dac', '#475569'),
+  cableAoc: cable('aoc', '#f97316'),
+  cableBreakout: cable('breakout', '#64748b'),
+  cableStacking: cable('stacking', '#7c3aed'),
+  cablePower: cable('power', '#111827'),
+  cableConsole: cable('console', '#7dd3fc'),
+  cableCoax: cable('coax', '#78350f'),
+  cableUsb: cable('usb', '#94a3b8'),
+  cablePhone: cable('phone', '#d6d3d1'),
   // Mouse & touchpad
   connectMode: choice('input', 'nexmap.connectMode', ['both', 'drag', 'click'], 'both'),
   wheelAction: choice('input', 'nexmap.wheelAction', ['pan', 'zoom'], 'pan'),

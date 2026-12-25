@@ -7,6 +7,7 @@
  */
 import { csvQuoted } from '@/lib/csv';
 import type { Device, Rack } from '@/model/types';
+import { supplyFeeds, suppliesNeeded } from '@/model/parts';
 import { cordsIntoPdu, isPdu, isRackUps } from './rackPower';
 
 export interface PowerCord {
@@ -15,6 +16,8 @@ export interface PowerCord {
   /** The PDU and outlet it plugs into; null when the feed has no free outlet. */
   pduId: string | null;
   outlet: string | null;
+  /** The supply it goes into, on a device with parts: its id and what is written on it. */
+  supply?: { id: string; name: string };
 }
 
 interface Outlet {
@@ -50,11 +53,16 @@ export function planPowerCords(rack: Pick<Rack, 'id'>, devices: readonly Device[
   const gear = inRack
     .filter(cordsIntoPdu)
     .sort((a, b) => centerU(b) - centerU(a) || a.id.localeCompare(b.id));
+  // One cord for each supply of a device that has them, else one for each feed.
+  const ends = gear.flatMap((d): { d: Device; supply?: ReturnType<typeof supplyFeeds>[number] }[] => {
+    const own = supplyFeeds(d);
+    return own.length > 0 ? own.map((supply) => ({ d, supply })) : [{ d }];
+  });
   const cords: PowerCord[] = [];
   for (const feed of ['A', 'B'] as const) {
     const free = outletsOn(feed, pdus);
-    for (const d of gear) {
-      const f = d.powerFeed ?? 'A';
+    for (const { d, supply } of ends) {
+      const f = supply?.feed ?? d.powerFeed ?? 'A';
       if (f !== feed && f !== 'AB') continue;
       const c = centerU(d);
       // Nearest free outlet; `free` is in rank order, so a tie keeps the earlier one.
@@ -63,7 +71,7 @@ export function planPowerCords(rack: Pick<Rack, 'id'>, devices: readonly Device[
         if (best < 0 || Math.abs(free[i]!.u - c) < Math.abs(free[best]!.u - c) - 1e-9) best = i;
       }
       const o = best < 0 ? null : free.splice(best, 1)[0]!;
-      cords.push({ deviceId: d.id, feed, pduId: o?.pduId ?? null, outlet: o?.name ?? null });
+      cords.push({ deviceId: d.id, feed, pduId: o?.pduId ?? null, outlet: o?.name ?? null, ...(supply ? { supply: { id: supply.part.id, name: supply.part.name?.trim() || 'Supply' } } : {}) });
     }
   }
   return cords;
@@ -178,7 +186,8 @@ export function analyzeRackPower(rack: Pick<Rack, 'id'>, devices: readonly Devic
       for (const l of [c.pduId ? strips.get(c.pduId) : undefined, ups.get(c.feed)]) {
         if (!l) continue;
         l.normalW += w / live.length;
-        l.failoverW += w;
+        // What it carries when the other feed is gone: the whole draw, over the cords that are left on this one.
+        l.failoverW += w / live.filter((o) => o.feed === c.feed).length;
       }
     }
   }
@@ -208,7 +217,7 @@ export function upsLoads(rack: Pick<Rack, 'id'>, devices: readonly Device[]): Up
  * Why a unit is dark when a feed fails. 'unpowered' units have no live cord even with
  * both feeds up (no outlet or no PDU), so a failure changes nothing for them.
  */
-export type DarkReason = 'unpowered' | 'single-corded' | 'no-pdu' | 'no-outlet' | 'ups-overload' | 'strip-trips';
+export type DarkReason = 'unpowered' | 'single-corded' | 'too-few' | 'no-pdu' | 'no-outlet' | 'ups-overload' | 'strip-trips';
 
 export interface FeedFailure {
   failed: 'A' | 'B';
@@ -250,7 +259,9 @@ function rackFailure(power: RackPower, failed: 'A' | 'B', out: FeedFailure): voi
     else if (!offFailed) reason = 'single-corded';
     else if (!surviving) reason = feedHasPdu(offFailed.feed) ? 'no-outlet' : 'no-pdu';
     else if (upsDown) reason = 'ups-overload';
-    else if (surviving.pduId && out.trippedPdus.has(surviving.pduId)) reason = 'strip-trips';
+    else if (mine.every((c) => c.feed === failed || !live(c) || (c.pduId && out.trippedPdus.has(c.pduId)))) reason = 'strip-trips';
+    // Enough supplies have to be left for what the device draws.
+    else if (surviving.supply && mine.filter((c) => c.feed !== failed && live(c) && !(c.pduId && out.trippedPdus.has(c.pduId))).length < suppliesNeeded(power.byId.get(id)!)) reason = 'too-few';
     if (reason) out.dark.set(id, reason);
     else out.up.add(id);
   }
@@ -321,6 +332,7 @@ export function unitFate(power: RackPower, deviceId: string, failed: 'A' | 'B', 
   const why: Record<DarkReason, string> = {
     unpowered: 'no power even now: none of its cords reaches an outlet',
     'single-corded': `loses power: single-corded on feed ${failed}`,
+    'too-few': `loses power: it needs ${suppliesNeeded(d)} supplies, and too few are left on feed ${other}`,
     'no-pdu': `loses power: no PDU on feed ${other}`,
     'no-outlet': `loses power: no free outlet on feed ${other}`,
     'ups-overload': `loses power: ${upsVerdict}`,
@@ -329,11 +341,57 @@ export function unitFate(power: RackPower, deviceId: string, failed: 'A' | 'B', 
   return { text: why[reason], bad: true };
 }
 
+/** One supply of a device: what it carries now, and what happens without it. */
+export interface SupplyFate {
+  id: string;
+  name: string;
+  feed: 'A' | 'B';
+  /** Its share of what the device draws, in watts; 0 for one without a live cord. */
+  watts: number;
+  /** What it can give, when that is known. */
+  most?: number;
+  /** Where its cord goes, or why it goes nowhere. */
+  cord: string;
+  /** What happens to the device when this supply fails. */
+  without: string;
+  bad: boolean;
+}
+
+/** The supplies of a device with parts, for its Power tab. Empty for any other. Pure. */
+export function supplyFates(power: RackPower, deviceId: string): SupplyFate[] {
+  const d = power.byId.get(deviceId);
+  const cords = (power.cordsByDevice.get(deviceId) ?? []).filter((c) => c.supply);
+  if (!d || cords.length === 0) return [];
+  const isLive = (c: PowerCord) => power.pdus.length === 0 || c.pduId != null;
+  const live = cords.filter(isLive);
+  const draw = Math.max(0, d.watts ?? 0);
+  const need = suppliesNeeded(d);
+  const order = new Map((d.parts ?? []).map((p, i) => [p.id, i]));
+  return [...cords].sort((a, b) => order.get(a.supply!.id)! - order.get(b.supply!.id)!).map((c) => {
+    const most = d.parts?.find((p) => p.id === c.supply!.id)?.watts;
+    const left = live.filter((o) => o !== c);
+    const given = left.map((o) => d.parts?.find((p) => p.id === o.supply!.id)?.watts);
+    const short = draw > 0 && left.length > 0 && given.every((w) => w !== undefined) && given.reduce<number>((n, w) => n + w!, 0) < draw;
+    const bad = left.length < need || short;
+    return {
+      id: c.supply!.id,
+      name: c.supply!.name,
+      feed: c.feed,
+      watts: isLive(c) && live.length ? draw / live.length : 0,
+      ...(most ? { most } : {}),
+      cord: c.pduId ? `${power.byId.get(c.pduId)?.name ?? 'PDU'} ${c.outlet ?? ''}`.trim() : power.pdus.length ? 'no free outlet' : 'no PDU in this rack',
+      without: !bad ? 'stays up' : short && left.length >= need ? `goes dark: the others give too little for ${kw(draw)}` : left.length === 0 ? 'goes dark: it is the only one with power' : `goes dark: it needs ${need}, and ${left.length} would be left`,
+      bad,
+    };
+  });
+}
+
 /** "If feed A fails: 3 units lose power (2 single-corded, 1 on a tripped strip) · PDU 2 trips · 6 stay up". */
 export function feedFailureSummary(f: FeedFailure, devices: readonly Device[]): string {
   const other = f.failed === 'A' ? 'B' : 'A';
   const why: Record<Exclude<DarkReason, 'unpowered'>, string> = {
     'single-corded': 'single-corded',
+    'too-few': 'with too few supplies left',
     'no-pdu': `no PDU on feed ${other}`,
     'no-outlet': 'no free outlet',
     'ups-overload': 'on an overloaded UPS',
@@ -435,12 +493,15 @@ export function powerStripCsv(racks: readonly Rack[], devices: readonly Device[]
 /** One CSV row per cord across every rack: where each unit plugs in. */
 export function powerCordCsv(racks: readonly Rack[], devices: readonly Device[], areaOf?: AreaOf): string {
   const byId = new Map(devices.map((d) => [d.id, d]));
-  const rows = [`${areaOf ? 'Room,' : ''}Rack,Device,U,Feed,PDU,Outlet`];
-  for (const rack of racks) {
-    for (const c of planPowerCords(rack, devices)) {
+  const plans = racks.map((rack) => ({ rack, cords: planPowerCords(rack, devices) }));
+  // Only a design with supplies has something to say in that column.
+  const supplies = plans.some((p) => p.cords.some((c) => c.supply));
+  const rows = [`${areaOf ? 'Room,' : ''}Rack,Device,U,${supplies ? 'Supply,' : ''}Feed,PDU,Outlet`];
+  for (const { rack, cords } of plans) {
+    for (const c of cords) {
       const d = byId.get(c.deviceId)!;
       const pdu = c.pduId ? byId.get(c.pduId)?.name ?? c.pduId : 'no free outlet';
-      rows.push([...(areaOf ? [areaOf(rack.id)] : []), rack.name, d.name, `U${d.ru}`, c.feed, pdu, c.outlet ?? ''].map(csvQuoted).join(','));
+      rows.push([...(areaOf ? [areaOf(rack.id)] : []), rack.name, d.name, `U${d.ru}`, ...(supplies ? [c.supply?.name ?? ''] : []), c.feed, pdu, c.outlet ?? ''].map(csvQuoted).join(','));
     }
   }
   return rows.join('\n');

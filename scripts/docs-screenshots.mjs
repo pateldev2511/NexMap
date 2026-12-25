@@ -807,6 +807,87 @@ picture('labels', async (page) => {
   return around(page, [page.getByRole('dialog', { name: 'Print labels' })], 12);
 }, { scale: 1.45, height: 860 });
 
+// ── Ports, parts and kinds of cable ─────────────────────────────────────────
+
+/** A small rack of gear with ports on both sides, two power strips, and most kinds of cable. */
+async function composed(page) {
+  await page.getByRole('button', { name: /^Rack Designer/ }).first().click();
+  await page.evaluate(async () => {
+    const s = () => window.__nexmap.getState();
+    const [L, M, P, K] = await Promise.all(['/src/rack/deviceLayouts.ts', '/src/model/schema.ts', '/src/model/parts.ts', '/src/model/between.ts'].map((m) => import(m)));
+    const F = await import('/src/model/portFit.ts');
+    s().newProject('2026-01-01T00:00:00.000Z');
+    s().renameProject('Untitled NexMap Project', 'Harbour office racks');
+    const rack = s().addRack('Rack A');
+    s().updateRack(rack, {}, { ruHeight: 12 });
+    const put = (key, name, ru) => {
+      const l = L.deviceLayout(key);
+      const f = L.freshLayout(l);
+      s().mountNewDevice(l.type, { name, interfaces: f.interfaces, parts: f.parts, redundancy: f.redundancy, watts: l.watts, weightKg: l.weightKg, powerFeed: P.feedOfSupplies({ parts: f.parts }) }, rack, { ru, ruSpan: l.span, mount: 'rack', side: 'front', bay: 'full', depth: 'full' });
+    };
+    for (const g of [['panel-24-rear', 'patch-01', 12], ['switch-48-stack', 'sw-01', 11], ['switch-48-stack', 'sw-02', 10], ['firewall-2psu', 'fw-01', 9], ['server-2u-2', 'web-01', 6], ['server-1u-2', 'db-01', 5], ['san-shelf', 'san-01', 2]]) put(...g);
+    for (const [feed, bay] of [['A', 'left'], ['B', 'right']])
+      s().mountNewDevice('ups', { name: `PDU ${feed}`, powerFeed: feed, ratedAmps: 16, ratedVolts: 230, interfaces: Array.from({ length: 10 }, (_, i) => M.createInterface(`C13-${i + 1}`)) }, rack, { ru: 1, ruSpan: 12, mount: 'rail', side: 'rear', bay, depth: 'shallow' });
+    const end = (name, port) => {
+      const d = s().devicesAll().find((x) => x.name === name);
+      return { deviceId: d.id, ifaceId: d.interfaces.find((i) => i.name === port).id };
+    };
+    const c = (a, pa, b, pb, key) => {
+      const [x, y] = [end(a, pa), end(b, pb)];
+      const at = (e) => F.endAt((id) => s().getDevice(id), e);
+      const way = key && K.answer(at(x), at(y)).ways.find((w) => w.key === key);
+      if (!s().connectRackCable(x, y, null, undefined, 5, way && { way })) throw new Error(`${a} ${pa} to ${b} ${pb}: ${s().joinRefusal()}`);
+    };
+    for (let i = 1; i <= 8; i++) c('patch-01', String(i), 'sw-01', `Gi1/0/${i}`);
+    c('sw-01', 'Te1/1/1', 'fw-01', 'x1', 'dac');
+    c('sw-02', 'Te1/1/1', 'fw-01', 'x2', 'optics-multi');
+    c('sw-01', 'Stack 1', 'sw-02', 'Stack 2'); c('sw-01', 'Stack 2', 'sw-02', 'Stack 1');
+    ['sw-01', 'sw-02', 'fw-01', 'web-01', 'db-01', 'san-01'].forEach((n, i) => { c('PDU A', `C13-${i + 1}`, n, 'PSU 1'); c('PDU B', `C13-${i + 1}`, n, 'PSU 2'); });
+    c('sw-01', 'MGMT', 'web-01', 'MGMT'); c('sw-02', 'MGMT', 'db-01', 'MGMT');
+    c('web-01', 'slot1-p1', 'db-01', 'nic0', 'copper-1g');
+    s().select([]);
+  });
+  await button(page, 'Single rack').click();
+  await wait(page, 600);
+}
+
+picture('cable-kinds', async (page) => {
+  await composed(page);
+  await page.getByRole('button', { name: /^Rear/ }).click();
+  await page.mouse.move(2, 890);
+  await wait(page, 700);
+  return { x: 250, y: 130, width: 878, height: 735 };
+}, { width: 1440, height: 900, scale: 1.7 });
+
+picture('join-window', async (page) => {
+  await composed(page);
+  const at = async (name, port) => {
+    const id = await store(page, 'const d = s.devicesAll().find((x) => x.name === a[0]); return `${d.id}:${d.interfaces.find((i) => i.name === a[1]).id}`;', [name, port]);
+    const b = await page.locator(`[data-port="${id}"]`).boundingBox();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  };
+  const [from, to] = [await at('sw-02', 'Te1/1/3'), await at('fw-01', 'port4')];
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 6 });
+  await page.mouse.up();
+  await page.getByTestId('join-window').waitFor();
+  await wait(page, 700);
+  return { x: 250, y: 130, width: 1100, height: 765 };
+}, { width: 1440, height: 900, scale: 1.4 });
+
+picture('ports-editor', async (page) => {
+  await composed(page);
+  await store(page, "s.select([s.devicesAll().find((d) => d.name === 'web-01').id])");
+  await page.getByRole('button', { name: /^hardware$/i }).click();
+  await button(page, 'Ports and parts…').click();
+  const editor = page.getByTestId('port-editor');
+  await editor.getByRole('button', { name: /^Back/ }).click();
+  await editor.getByRole('button', { name: /^Slot 1/ }).click();
+  await wait(page, 700);
+  return around(page, [editor]);
+}, { width: 1240, height: 780, scale: 1.4 });
+
 // ── Take them ───────────────────────────────────────────────────────────────
 
 const wanted = args.length ? pictures.filter((p) => args.includes(p.name)) : pictures;

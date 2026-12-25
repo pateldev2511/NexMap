@@ -90,7 +90,7 @@ test('cable mini-controls: connect → edit label inline → delete on canvas', 
   // Inline label edit commits on Enter and shows up in the schedule.
   await controls.getByLabel('Cable label').fill('trunk-1');
   await controls.getByLabel('Cable label').press('Enter');
-  await expect(page.getByText('trunk-1').first()).toBeVisible();
+  await expect(page.getByText('trunk-1', { exact: true }).first()).toBeVisible();
 
   // Escape inside the length field reverts the FIELD, not the selection.
   await controls.getByLabel('Cable length in feet').fill('999');

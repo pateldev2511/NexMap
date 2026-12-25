@@ -127,6 +127,8 @@ test('the menu works from the keyboard and the command palette, and colours step
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitemradio', { name: 'Off' })).toBeFocused();
   await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('menuitemradio', { name: 'Kind of cable' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitemradio', { name: 'Vendor' })).toBeFocused();
   await page.keyboard.press('Enter');
   // "Cisco" and "cisco" are one vendor.

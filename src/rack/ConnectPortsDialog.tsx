@@ -2,16 +2,13 @@ import { useMemo, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import type { Device } from '@/model/types';
 import { cableMisfit } from '@/model/portFit';
+import { answerFor, otherPorts, type How } from './joining';
+import { CABLE_KINDS, cableFacts, cableWords, kindName } from '@/model/cableKind';
+import { CABLE_COLORS, colourOfKind } from './cableColors';
 import { isPortCabled } from './rackCables';
 import { rackAreas } from './areas';
 import { estimateCableLengthFt } from './cableLength';
 import styles from './RackDesigner.module.css';
-
-/** Contrast-safe 8-swatch cable palette (the locked manual-color decision). */
-export const CABLE_COLORS = [
-  '#2563eb', '#16a34a', '#dc2626', '#f59e0b',
-  '#7c3aed', '#06b6d4', '#6b7280', '#111827',
-] as const;
 
 export type CableSeedEnd = { deviceId: string; ifaceId?: string };
 
@@ -59,7 +56,10 @@ export function ConnectPortsDialog({
       ?? '',
   );
   const [bPort, setBPort] = useState('');
-  const [color, setColor] = useState<string>(CABLE_COLORS[0]);
+  /** Null: by the kind of cable. */
+  const [color, setColor] = useState<string | null>(null);
+  const [kind, setKind] = useState('');
+  const [wayKey, setWayKey] = useState('');
   const [label, setLabel] = useState('');
   const [lengthFt, setLengthFt] = useState('');
   const [err, setErr] = useState('');
@@ -68,6 +68,7 @@ export function ConnectPortsDialog({
     aDev && from ? cableMisfit((id) => devices.find((d) => d.id === id), { deviceId: aDev, ifaceId: from }, { deviceId: devId, ifaceId }) : null;
   /** The first port decides: a second one it doesn't fit is let go of. */
   const pickA = (v: string) => {
+    setWayKey('');
     setAPort(v);
     if (bPort && misfit(v, bDev, bPort)) setBPort('');
   };
@@ -94,6 +95,19 @@ export function ConnectPortsDialog({
     if (suggestedLength != null && !lengthFt.trim()) setLengthFt(String(suggestedLength));
   };
 
+  // What the two picked ports need, and the cable that belongs there.
+  const ends = aPort && bPort ? ({ aEnd: { deviceId: aDev, ifaceId: aPort }, bEnd: { deviceId: bDev, ifaceId: bPort } }) : null;
+  const deviceOf = (id: string) => devices.find((d) => d.id === id);
+  const typedLength = Number(lengthFt) > 0 ? Number(lengthFt) : undefined;
+  const found = ends ? answerFor(deviceOf, ends.aEnd, ends.bEnd, typedLength ?? suggestedLength ?? undefined) : null;
+  const ways = found?.is === 'between' ? [...found.ways, ...(found.needed && ends ? otherPorts({ deviceOf, devices: s().devicesAll, racks: () => racks, cables }, ends.aEnd, ends.bEnd) : [])] : [];
+  const kept = found?.is === 'between' ? s().joinChoices()[found.case] : undefined;
+  const chosen = wayKey || kept || (found?.is === 'between' && found.needed ? ways[0]?.key ?? '' : '');
+  const way = ways.find((w) => w.key === chosen);
+  const how: How | undefined = chosen === 'as-is' ? { asIs: true } : way && { way };
+  const facts = ends ? cableFacts({ ...ends, lengthFt: typedLength, ...(kind || way?.kind ? { kind: kind || way?.kind } : {}) }, deviceOf) : null;
+  const shownColor = color ?? (colourOfKind(facts?.kind) || CABLE_COLORS[0]);
+
   const submit = () => {
     setErr('');
     if (!aDev || !aPort || !bDev || !bPort) {
@@ -103,12 +117,14 @@ export function ConnectPortsDialog({
     const id = s().connectRackCable(
       { deviceId: aDev, ifaceId: aPort },
       { deviceId: bDev, ifaceId: bPort },
-      color,
+      color ?? (colourOfKind(facts?.kind) ? null : CABLE_COLORS[0]),
       label.trim() || undefined,
       lengthFt.trim() && Number.isFinite(Number(lengthFt)) && Number(lengthFt) > 0 ? Number(lengthFt) : undefined,
+      how,
+      kind || undefined,
     );
     if (id == null) {
-      setErr(misfit(aPort, bDev, bPort) ?? 'That connection is invalid (same port, or a port is already cabled).');
+      setErr(misfit(aPort, bDev, bPort) ?? (s().joinRefusal() || 'That connection is invalid (same port, or a port is already cabled).'));
       return;
     }
     onClose();
@@ -161,17 +177,42 @@ export function ConnectPortsDialog({
           ) : (
             <>
               <PortSelect dev={aDev} setDev={setADev} port={aPort} setPort={pickA} title="From" />
-              <PortSelect dev={bDev} setDev={setBDev} port={bPort} setPort={setBPort} title="To" fits={(id) => !misfit(aPort, bDev, id)} />
+              <PortSelect dev={bDev} setDev={setBDev} port={bPort} setPort={(v) => { setBPort(v); setWayKey(''); }} title="To" fits={(id) => !misfit(aPort, bDev, id)} />
+              {found?.is === 'between' && (
+                <fieldset className={styles.joinWays}>
+                  <legend>{found.needed ? 'Something has to go in between' : 'Cable'}</legend>
+                  <p className={styles.fieldHint}>{found.why}</p>
+                  {ways.map((w, i) => (
+                    <label key={`${w.key}${i}`}>
+                      <input type="radio" name="join-way" checked={chosen === w.key} onChange={() => setWayKey(w.key)} />
+                      <span><b>{w.title}</b> {w.says}</span>
+                    </label>
+                  ))}
+                  {found.needed ? (
+                    <label><input type="radio" name="join-way" checked={chosen === 'as-is'} onChange={() => setWayKey('as-is')} /><span><b>Connect as it is</b> It is marked and listed as a finding.</span></label>
+                  ) : (
+                    <label><input type="radio" name="join-way" checked={!chosen} onChange={() => setWayKey('')} /><span><b>Not decided</b> NexMap draws a {facts ? cableWords(facts) : 'cable'}.</span></label>
+                  )}
+                </fieldset>
+              )}
+              {found?.is === 'fits' && found.caution && <p className={styles.fieldHint} role="note">{found.caution}</p>}
+              <div className={styles.field}>
+                <label htmlFor="connect-kind">Kind of cable</label>
+                <select id="connect-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+                  <option value="">{facts?.kind ? `By its ends: ${cableWords(facts)}` : 'By its ends'}</option>
+                  {CABLE_KINDS.map((k) => <option key={k} value={k}>{kindName(k)}</option>)}
+                </select>
+              </div>
               <div className={styles.field}>
                 <label>Cable color</label>
                 <div className={styles.swatches}>
                   {CABLE_COLORS.map((c) => (
                     <button
                       key={c}
-                      className={`${styles.swatch} ${color === c ? styles.on : ''}`}
+                      className={`${styles.swatch} ${shownColor === c ? styles.on : ''}`}
                       style={{ background: c }}
                       aria-label={`color ${c}`}
-                      aria-pressed={color === c}
+                      aria-pressed={shownColor === c}
                       onClick={() => setColor(c)}
                     />
                   ))}

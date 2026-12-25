@@ -20,7 +20,7 @@ Open **Print labels** in one of these ways:
 
 | Labels for | What they can show |
 | --- | --- |
-| **Cables** | Cable label, This end, Far end, Color, Length, Rack and U |
+| **Cables** | Cable label, This end, Far end, Color, Length, Kind of cable, Rack and U |
 | **Devices** | Rack and U, Model, Asset tag |
 | **Patch panels** | Goes to, Panel name, Rack and U. **Include ports with no cable** adds the empty ones |
 

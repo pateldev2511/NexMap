@@ -79,7 +79,8 @@ import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellPa
 import { deviceColorBy, type ColorByMode } from './rackColorBy';
 import type { FeedFailure } from './powerCords';
 import { cablePath } from './cablePath';
-import { plugPart } from './faceParts';
+import { cablePlug, cableRun, cableSign, cableViews, SIGNS_UP_TO, type CableView } from './cableLook';
+import { hasRearPorts } from './portLayouts';
 import { rowPortTargets, rowDeviceBoxes, groupPortsByDevice } from './rowPorts';
 import { portCenter, type PortTarget } from './portHit';
 import { portKey } from './portSnap';
@@ -113,6 +114,8 @@ export interface RackRowProps extends RoomSignActions {
   revealRoom?: { key: string; tick: number } | null;
   devices: Device[];
   cables: RackCable[];
+  /** How each cable is drawn. Absent: by its kind, all of them shown. */
+  cableViews?: ReadonlyMap<string, CableView>;
   /**
    * Port cabling (W6b). Absent → disabled entirely and a press on a jack falls
    * through to device-move, which is what keeps the row view usable in contexts
@@ -187,7 +190,7 @@ function FarBlock({ p, type, id }: { p: { x: number; y: number; w: number; h: nu
  * only the transform wrapper — not N racks × M devices of innerHTML art.
  */
 const RowScene = memo(function RowScene({
-  layout, index, span, cols, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
+  layout, index, span, cols, devices, cables, views, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   dragRackId, dimmedId, tier, portsByDevice, onDevDown, onReorder,
   selectedCableId, hiddenCableId, onCableDown,
 }: {
@@ -201,6 +204,7 @@ const RowScene = memo(function RowScene({
   cols: Col[];
   devices: Device[];
   cables: RackCable[];
+  views: ReadonlyMap<string, CableView>;
   activeRackId?: string;
   selectedId: string | null;
   selectedIds?: Set<string>;
@@ -238,19 +242,19 @@ const RowScene = memo(function RowScene({
   const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
   const shown = new Map(cols.map((c) => [c.rack.id, c]));
   const zoneOf = new Map(layout.zones.map((z) => [z.area.id, z]));
+  for (const ports of portsByDevice.values()) for (const p of ports) portCenter.set(`${p.deviceId}:${p.ifaceId}`, { x: p.x + p.w / 2, y: p.y + p.h / 2 });
   for (const c of cols) {
     for (const d of devices) {
       if (d.rackId !== c.rack.id || d.ru == null) continue;
-      const isRear = slotOf(d).side === 'rear';
+      const slot = slotOf(d);
+      const isRear = slot.side === 'rear';
       if (isRear && !showRear) continue;
-      const colX = isRear ? c.rearX : c.frontX;
-      const origin = bayOrigin(colX, c.y);
+      const origin = bayOrigin(isRear ? c.rearX : c.frontX, c.y);
       const r = deviceRect(c.rack, d);
       const panel = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
       deviceCenter.set(d.id, { x: panel.x + panel.w / 2, y: panel.y + panel.h / 2 });
-      for (const j of devicePortLayout(d, panel)) {
-        portCenter.set(`${d.id}:${j.ifaceId}`, { x: j.x + j.w / 2, y: j.y + j.h / 2 });
-      }
+      // A strip in the side channel can't be cabled here, and its cords still end at its outlets.
+      if (slot.mount === 'rail') for (const j of devicePortLayout(d, panel)) portCenter.set(`${d.id}:${j.ifaceId}`, { x: j.x + j.w / 2, y: j.y + j.h / 2 });
     }
   }
 
@@ -263,7 +267,7 @@ const RowScene = memo(function RowScene({
     if (!at || !col || !zone || !home || !away) return null;
     const side = index.areas.indexOf(away) < index.areas.indexOf(home) ? 'left' : 'right';
     const wallX = side === 'left' ? zone.x : zone.x + zone.w;
-    const rear = slotOf(devices.find((d) => d.id === end.deviceId)!).side === 'rear';
+    const rear = col.rearX !== col.frontX && at.x >= col.rearX;
     return { d: exitPath(at, { offsetX: rear ? col.rearX : col.frontX, size: col.size }, side, wallX, lane), at, side, wallX };
   };
   const sleeves = new Map<string, string>();
@@ -342,12 +346,20 @@ const RowScene = memo(function RowScene({
           .filter((d) => {
             if (d.rackId !== rack.id || d.ru == null || slotOf(d).side === face || slotOf(d).mount === 'rail') return false;
             if (!showRear) return face === 'front';
-            return isFullDepth(d.type);
+            return isFullDepth(d.type) || hasRearPorts(d);
           })
           .map((d) => {
             const r = deviceRect(rack, d);
             const panel = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
             if (!showsFaceplates(tier)) return <FarBlock key={`opposite-${d.id}`} p={panel} type={d.type} />;
+            if (hasRearPorts(d) && showRear) {
+              return (
+                <g key={`opposite-${d.id}`} data-dev-back={d.id} onPointerDown={(e) => onDevDown(e, d, rack)} style={{ cursor: 'grab' }}>
+                  <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: deviceOppositeFaceParts(d, panel, face).join('') }} />
+                  <rect x={panel.x} y={panel.y} width={panel.w} height={panel.h} fill="transparent" />
+                </g>
+              );
+            }
             return <g key={`opposite-${d.id}`} pointerEvents="none" dangerouslySetInnerHTML={{ __html: deviceOppositeFaceParts(d, panel, face).join('') }} />;
           })}
         {/* devices on this face — realistic shared art + select/search overlay */}
@@ -378,7 +390,7 @@ const RowScene = memo(function RowScene({
               {/* Near tier only: individual jacks. Below this a jack is ~2px, so
                   drawing it would imply an aim you cannot actually achieve (E20). */}
               {showsPorts(tier) &&
-                (portsByDevice.get(d.id) ?? []).map((pr) => (
+                (portsByDevice.get(d.id) ?? []).filter((pr) => pr.x >= panel.x - 1 && pr.x <= panel.x + panel.w).map((pr) => (
                   <rect
                     key={`jack-${d.id}-${pr.ifaceId}`}
                     data-port={`${d.id}:${pr.ifaceId}`}
@@ -476,31 +488,40 @@ const RowScene = memo(function RowScene({
         const pb = portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
         if (!pa || !pb) return null;
         const crossRack = rackOf.get(c.aEnd.deviceId) !== rackOf.get(c.bEnd.deviceId);
-        return renderCable(c, cablePath(pa, pb, idx, crossRack).d, [pa, pb]);
+        const path = cablePath(pa, pb, idx, crossRack);
+        return renderCable(c, path.d, [pa, pb], path.control);
       })}
       <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: [...sleeves.values()].join('') }} />
     </>
   );
 
-  function renderCable(c: RackCable, d: string, plugs: { x: number; y: number }[]) {
-        const sel = c.id === selectedCableId;
-        const w = sel ? 4.4 : 3;
-        return (
-          <g
-            key={c.id}
-            data-cable-id={c.id}
-            style={{ cursor: 'pointer' }}
-            opacity={selectedCableId && !sel ? 0.3 : 1}
-            onPointerDown={(e) => onCableDown(e, c.id)}
-          >
-            <path d={d} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
-            <path d={d} fill="none" stroke="#020617" strokeWidth={w + 4} strokeLinecap="round" opacity={0.26} transform="translate(0.6 2.2)" pointerEvents="none" />
-            <path d={d} fill="none" stroke="#f8fafc" strokeWidth={w + 2.2} strokeLinecap="round" opacity={0.82} pointerEvents="none" />
-            <path d={d} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" pointerEvents="none" />
-            <path d={d} fill="none" stroke="#ffffff" strokeWidth={0.8} strokeLinecap="round" opacity={0.45} pointerEvents="none" />
-            <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
-          </g>
-        );
+  function renderCable(c: RackCable, d: string, plugs: { x: number; y: number }[], sign?: { x: number; y: number }) {
+    const sel = c.id === selectedCableId;
+    const v = views.get(c.id);
+    if (!v || (v.hide && !sel)) return null;
+    const near = showsFaceplates(tier);
+    return (
+      <g
+        key={c.id}
+        data-cable-id={c.id}
+        data-cable-family={v.family}
+        style={{ cursor: 'pointer' }}
+        opacity={selectedCableId && !sel ? 0.3 : v.dim && !sel ? 0.2 : 1}
+        onPointerDown={(e) => onCableDown(e, c.id)}
+      >
+        <title>{v.title}</title>
+        <path d={d} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
+        <g
+          pointerEvents="none"
+          dangerouslySetInnerHTML={{
+            __html:
+              cableRun(d, v, { wider: sel ? 1.4 : 0, plain: !near }) +
+              (near ? plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') : '') +
+              (sign && near && (cables.length <= SIGNS_UP_TO || sel) ? cableSign(sign.x, sign.y, v) : ''),
+          }}
+        />
+      </g>
+    );
   }
 });
 
@@ -513,11 +534,12 @@ const ROOM_ENOUGH = 60;
 const FIT_MIN = 0.06;
 
 export function RackRow({
-  racks, index: given, areas = NO_AREAS, onShowArea, alone = false, onPlaceRacks, onMoveArea, onNewArea, onPickBox, onPlaceInRoom, onRowMenu, revealRoom, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
+  racks, index: given, areas = NO_AREAS, onShowArea, alone = false, onPlaceRacks, onMoveArea, onNewArea, onPickBox, onPlaceInRoom, onRowMenu, revealRoom, devices, cables, cableViews: givenViews, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   onRoom, onAddRack, onMenu, renaming, onRenaming, onRename, picked, onPick, roomKey,
   onFocusRack, onSelect, onReorder, onMoveDeviceToRack, cabling: host, gestureApi,
   selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace, reveal,
 }: RackRowProps) {
+  const views = useMemo(() => givenViews ?? cableViews(cables, devices), [givenViews, cables, devices]);
   const [dragRackId, setDragRackId] = useState<string | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -1282,6 +1304,7 @@ export function RackRow({
           cols={cols}
           devices={devices}
           cables={cables}
+          views={views}
           activeRackId={activeRackId}
           selectedId={selectedId}
           selectedIds={selectedIds}

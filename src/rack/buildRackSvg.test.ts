@@ -143,6 +143,9 @@ describe('cable schedule (E3)', () => {
     const rows = cableScheduleRows([sw, srv], [cable]);
     expect(rows).toEqual([
       {
+        family: 'copper',
+        kind: 'Cat 6',
+        modules: '',
         color: '#22d3ee',
         label: 'uplink',
         from: 'core-sw:Gi1/0/1',
@@ -187,19 +190,19 @@ describe('cable schedule (E3)', () => {
     const placed = (d: Device): Device => ({ ...d, rackId: 'rk1', ru: 1, ruSpan: 1 });
     const csv = cableScheduleCsv([placed(sw), placed(srv)], [cable], { locations, racks });
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,From path,To path,Cross-rack,VLAN,Length (ft),Route');
+    expect(lines[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,From path,To path,Cross-rack,VLAN,Length (ft),Route,Kind,Modules');
     expect(lines[1]).toContain('"HQ/RK001/core-sw/Gi1/0/1"');
     // …and stays at the original columns without locations.
     expect(cableScheduleCsv([sw, srv], [cable]).split('\n')[0]).toBe(
-      'Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route',
+      'Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route,Kind,Modules',
     );
   });
 
   it('falls back to ids when a name is missing, and CSV-quotes fields', () => {
     const csv = cableScheduleCsv([sw, srv], [cable]);
     const lines = csv.split('\n');
-    expect(lines[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route');
-    expect(lines[1]).toBe('"#22d3ee","cyan","uplink","r1","U40","core-sw:Gi1/0/1","r1","U36-U37","esxi-01:vmnic0","","","",""');
+    expect(lines[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route,Kind,Modules');
+    expect(lines[1]).toBe('"#22d3ee","cyan","uplink","r1","U40","core-sw:Gi1/0/1","r1","U36-U37","esxi-01:vmnic0","","","","","Cat 6",""');
   });
 
   it('two racks with the same hostnames still give rows an installer can tell apart', () => {

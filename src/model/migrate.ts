@@ -457,7 +457,7 @@ const STRING_FIELDS: Record<string, readonly string[]> = {
   vlans: ['zone', 'notes'],
   subnets: ['name', 'gateway', 'zone', 'notes'],
   racks: ['site', 'locationId', 'notes', 'postType', 'presetId', 'portsFace'],
-  rackCables: ['label'],
+  rackCables: ['label', 'kind'],
   locations: ['kind', 'parentId', 'code', 'notes'],
 };
 
@@ -470,7 +470,7 @@ const REQUIRED_STRING_FIELDS: Record<string, readonly string[]> = {
   views: ['name'],
 };
 
-const INTERFACE_STRINGS = ['kind', 'speed', 'side', 'throughTo', 'ip', 'notes'] as const;
+const INTERFACE_STRINGS = ['kind', 'speed', 'side', 'throughTo', 'ip', 'module', 'partId', 'notes'] as const;
 
 /**
  * A device type is a short key. Types this build doesn't know are kept (they draw as
@@ -678,6 +678,12 @@ function sanitizeDocumentCounted(doc: Record<string, unknown>): {
       for (const f of ['deviceId', 'ifaceId']) if (fixString(end, f, true)) values++;
     }
   }
+  for (const name of ['rackCables', 'links'])
+    for (const c of list(name)) {
+      if (c.asIs === undefined || typeof c.asIs === 'boolean') continue;
+      delete c.asIs;
+      values++;
+    }
   for (const v of list('views')) {
     if (v.hiddenLayers !== undefined) {
       if (!Array.isArray(v.hiddenLayers)) values++;
@@ -712,16 +718,12 @@ function sanitizeDocumentCounted(doc: Record<string, unknown>): {
     });
   }
 
-  for (const d of list('devices')) {
-    if (!isTypeKey(d.type as string)) {
-      d.type = 'generic';
-      values++;
-    }
-    if (d.interfaces === undefined) continue;
+  const cleanPorts = (d: Record<string, unknown>) => {
+    if (d.interfaces === undefined) return;
     if (!Array.isArray(d.interfaces)) {
       delete d.interfaces;
       values++;
-      continue;
+      return;
     }
     const ports = keepOnly(d.interfaces, isPlainObject, lose).filter((i) => {
       if (typeof i.id === 'string') return true;
@@ -734,6 +736,59 @@ function sanitizeDocumentCounted(doc: Record<string, unknown>): {
       if (fixString(iface, 'name', true)) values++;
       for (const f of INTERFACE_STRINGS) if (fixString(iface, f)) values++;
     }
+  };
+  const cleanParts = (d: Record<string, unknown>) => {
+    if (fixString(d, 'redundancy')) values++;
+    if (d.parts === undefined) return;
+    if (!Array.isArray(d.parts)) {
+      delete d.parts;
+      values++;
+      return;
+    }
+    const parts = keepOnly(d.parts, isPlainObject, lose).filter((p) => {
+      if (typeof p.id === 'string') return true;
+      values++;
+      return false;
+    });
+    if (parts.length !== d.parts.length) d.parts = parts;
+    for (const p of parts) {
+      if (fixString(p, 'kind', true)) values++;
+      for (const f of ['name', 'side', 'pattern', 'feed']) if (fixString(p, f)) values++;
+      for (const [f, range] of [['x', [0, 10_000]], ['y', [0, 100_000]], ['rows', [1, 64]], ['watts', ANY]] as const) if (fixNumber(p, f, range as never)) values++;
+      if (p.hotSwap !== undefined && typeof p.hotSwap !== 'boolean') {
+        delete p.hotSwap;
+        values++;
+      }
+    }
+  };
+  for (const d of list('devices')) {
+    if (!isTypeKey(d.type as string)) {
+      d.type = 'generic';
+      values++;
+    }
+    cleanPorts(d);
+    cleanParts(d);
+  }
+  if (doc.portLayouts !== undefined) {
+    if (!Array.isArray(doc.portLayouts)) values++;
+    doc.portLayouts = keepOnly(Array.isArray(doc.portLayouts) ? doc.portLayouts : [], isPlainObject, lose).filter((l) => typeof l.id === 'string');
+    for (const l of list('portLayouts')) {
+      if (fixString(l, 'name', true)) values++;
+      if (typeof l.type !== 'string' || !isTypeKey(l.type)) {
+        l.type = 'generic';
+        values++;
+      }
+      cleanPorts(l);
+      cleanParts(l);
+      l.interfaces ??= [];
+      l.parts ??= [];
+    }
+  }
+  if (doc.joinChoices !== undefined) {
+    const choices = isPlainObject(doc.joinChoices) ? Object.entries(doc.joinChoices) : [];
+    const kept = choices.filter(([, v]) => typeof v === 'string');
+    if (!isPlainObject(doc.joinChoices) || kept.length !== choices.length) values++;
+    doc.joinChoices = Object.fromEntries(kept);
   }
 
   for (const l of list('links')) {

@@ -3,6 +3,7 @@
  * patch-panel port. Pure. Everything printed is something the model holds; a cable with no
  * label simply has no heading rather than an invented number.
  */
+import { cableFacts, cableWords } from '@/model/cableKind';
 import { locationPath } from '@/model/location';
 import { safeColor } from '@/model/schema';
 import type { Device, Interface, Location, Rack, RackCable, RackCableEnd } from '@/model/types';
@@ -42,6 +43,8 @@ export interface LabelFields {
   far: boolean;
   color: boolean;
   length: boolean;
+  /** What the cable is: "OM4 fibre, LC to SC". */
+  kind: boolean;
   // Devices
   model: boolean;
   assetTag: boolean;
@@ -54,7 +57,7 @@ export interface LabelFields {
   qr: boolean;
 }
 export const DEFAULT_FIELDS: LabelFields = {
-  cableLabel: true, near: true, far: true, color: true, length: true,
+  cableLabel: true, near: true, far: true, color: true, length: true, kind: false,
   model: true, assetTag: true,
   panel: true, goesTo: true, unused: true,
   rackU: true, qr: false,
@@ -68,6 +71,7 @@ export const FIELD_CHOICES: Record<LabelKind, { key: keyof LabelFields; label: s
     { key: 'far', label: 'Far end' },
     { key: 'color', label: 'Color' },
     { key: 'length', label: 'Length' },
+    { key: 'kind', label: 'Kind of cable' },
     { key: 'rackU', label: 'Rack and U' },
   ],
   devices: [
@@ -186,12 +190,17 @@ function cableItems(ix: LabelIndex, scope: LabelScope, f: LabelFields, ends: 'bo
   }
   runs.sort((x, y) => x.key[0] - y.key[0] || x.key[1] - y.key[1]);
 
+  const kindOf = (c: RackCable) => {
+    const facts = cableFacts(c, (id) => ix.device.get(id));
+    return facts.kind ? cableWords(facts) : '';
+  };
   const items: LabelItem[] = [];
   for (const { c, near, far } of runs) {
     const color = safeColor(c.color, '#6b7280');
     const facts = [
       f.color ? cableColorName(color).replace(/^./, (ch) => ch.toUpperCase()) : '',
       f.length && c.lengthFt != null && Number.isFinite(c.lengthFt) ? trimLength(c.lengthFt) : '',
+      f.kind ? clean(kindOf(c)) : '',
     ].filter(Boolean);
     const label = clean(c.label);
     const end = (from: RackCableEnd, to: RackCableEnd, id: string) => {

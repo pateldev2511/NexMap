@@ -24,13 +24,15 @@ export interface RackDevicePreset {
   watts: number;
   /** Nominal weight in kilograms. */
   weightKg: number;
-  group: 'Switches' | 'Network' | 'Compute' | 'Power & cable' | 'Other';
+  group: 'Switches' | 'Network' | 'Compute' | 'Power & cable' | 'Other' | 'With ports on both sides';
   /** Base device name when the type's own label would mislead (a PDU is type 'ups'). */
   name?: string;
   /** Marks a passive accessory the type can't express (see Device.rackAccessory). */
   accessory?: 'cable-manager';
   /** Runs the rack's full height wherever it's placed (a vertical manager); `span` is nominal. */
   fullHeight?: boolean;
+  /** Comes with the ports and parts of this ready-made layout (deviceLayouts.ts). */
+  layout?: string;
 }
 
 /** How many U a preset takes in a rack of `rackHeight` U. */

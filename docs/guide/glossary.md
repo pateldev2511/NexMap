@@ -12,10 +12,29 @@ shortened to **AP**.
 A port or connection that carries one [VLAN](#vlan), to an ordinary device such as a PC. The
 opposite of a [trunk](#trunk).
 
+### AOC
+
+Active optical cable: thin fibre with a plug fixed at each end, for SFP or QSFP ports.
+Longer than a [DAC](#dac), and changed as one piece.
+
 ### Bandwidth
 
 How much data a connection can carry, such as 1 Gbps (one gigabit per second). NexMap
 writes `1G`.
+
+### Breakout cable
+
+A cable with one [QSFP](#sfp-and-qsfp) plug and four SFP plugs, so that one fast port serves
+four slower ones.
+
+### C13, C14, C19 and C20
+
+Power connectors. C13 is the socket on a power strip and C14 the inlet of most devices, for
+up to 10 amps. C19 and C20 are the larger pair, for up to 16.
+
+### Cat 5e, Cat 6, Cat 6A
+
+Kinds of copper network cable. The higher the number, the faster and further it goes.
 
 ### CIDR
 
@@ -26,10 +45,25 @@ large the range is. The higher the number, the smaller the range.
 
 NexMap's name for its helper that fixes findings and keeps your [rules](rules.md).
 
+### Console port
+
+A socket for setting up a device with a cable. No network goes through it, even when it
+looks like an RJ45 port.
+
+### DAC
+
+Direct-attach cable: a short copper cable with a plug fixed at each end, for SFP or QSFP
+ports.
+
 ### Feed A and feed B
 
 The two separate power supplies of a good rack. Devices with two power cords use both. See
 [Power, space and health](power.md).
+
+### Fibre Channel
+
+A network for storage, with its own switches. Its ports look like SFP ports and don't speak
+Ethernet.
 
 ### Firewall
 
@@ -65,6 +99,11 @@ the way out.
 
 Several cables between two devices that work as one, for more speed and as a backup.
 
+### LC, SC and MPO
+
+Plugs of fibre cables. LC is the small one, SC the square one, and MPO holds many fibres in
+one plug.
+
 ### Link
 
 A connection between two devices: a cable, fibre or wireless. In NexMap, a line.
@@ -78,13 +117,35 @@ use it to find devices.
 
 The address you use to reach and set up a device.
 
+### Management port
+
+A port only for looking after a device, such as iDRAC, iLO or XCC on a server.
+
+### Media converter
+
+A small box that turns copper into fibre. It has two ports and needs power.
+
 ### Modem
 
 The box that connects your home or office to your ISP's line.
 
+### Module
+
+What goes into an SFP or QSFP port to give it a socket: RJ45 for copper, or LC for fibre.
+Also called a transceiver.
+
+### N+1 and N+N
+
+How many [power supplies](#power-supply) a device can lose. N+1: one. N+N: half of them.
+
 ### NAS
 
 Network-attached storage: a box of disks that shares files on the network.
+
+### OM3, OM4 and OS2
+
+Kinds of fibre. OM3 and OM4 are [multimode](#single-mode-and-multimode) and OS2 is single-
+mode.
 
 ### Patch panel
 
@@ -99,6 +160,11 @@ Power distribution unit: a power strip made for racks.
 
 Power over Ethernet: a switch supplies power through the network cable, for access points,
 phones and cameras.
+
+### Power supply
+
+The part of a device that takes in mains power. Good servers have two, on [feed A and feed
+B](#feed-a-and-feed-b). Often shortened to **PSU**.
 
 ### Rack
 
@@ -125,15 +191,30 @@ floor can be one too. See [Rooms and wall racks](areas.md).
 A device that joins different networks and passes traffic between them, for example between
 your home and the internet.
 
+### SFP and QSFP
+
+Ports that are empty until a [module](#module) or a cable with its own ends goes in. SFP
+goes up to 1G, SFP+ to 10G, SFP28 to 25G. QSFP is wider and four times as fast.
+
 ### Single point of failure
 
 One device or link whose failure cuts part of the network off. The **Health** tab lists them.
 Sometimes shortened to **SPOF**.
 
+### Single-mode and multimode
+
+The two kinds of fibre. Multimode is for up to a few hundred metres, and single-mode for
+kilometres. They don't join without a converter.
+
 ### Spanning tree (STP)
 
 What switches use to stop traffic from going round and round when they are connected in a
 ring.
+
+### Stacking
+
+Joining several switches so that they work as one, often over ports and cables made only for
+that.
 
 ### Subnet
 

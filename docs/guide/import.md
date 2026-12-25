@@ -109,8 +109,9 @@ there are no links.
 ## NetBox
 
 Use the JSON that NetBox's API gives for a list of devices (`/api/dcim/devices/`). NexMap
-reads the name, role, model, manufacturer, site and primary address of each. Cables, racks
-and interfaces are not read.
+reads the name, role, model, manufacturer, site and primary address of each. If a device lists its
+`interfaces`, `power_ports` or `console_ports`, those become its ports, with the connector from their `type`,
+such as `10gbase-x-sfpp` or `iec-60320-c14`. Cables and racks are not read.
 
 ```json
 {
@@ -129,7 +130,8 @@ and interfaces are not read.
 ## Your own JSON
 
 The simplest way to bring in data from a script. `type` is any
-[word for a device](devices.md#every-device). Links use the names.
+[word for a device](devices.md#every-device). Links use the names. A device can list its ports:
+`"interfaces": [{ "name": "Te1/1", "kind": "SFP+", "speed": "10G" }]`.
 
 ```json
 {

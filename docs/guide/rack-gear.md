@@ -83,6 +83,9 @@ strip and a UPS supply power, so they have no consumption of their own.
 | **Brush panel** | Other | 1U | – | – | 0.4 kg |
 | **Shelf (2U)** | Other | 2U | – | – | 3 kg |
 
+The last group, **With ports on both sides**, has gear that comes with its front and its back:
+[Every ready-made layout](ports.md#every-ready-made-layout) lists it. Click the group to open it.
+
 ## Known hardware models
 
 Pick one under **Hardware model** (**Apply known model…** in the Rack Designer) to fill in

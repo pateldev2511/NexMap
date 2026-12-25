@@ -23,7 +23,9 @@ import {
   upsFaceZones,
 } from './faceZones';
 import { panelSockets } from '@/model/coupling';
+import { hasParts } from '@/model/parts';
 import type { Device } from '@/model/types';
+import { partRects } from './partLayout';
 
 /** A cage or coupler is wider than it is tall; a copper jack is square. */
 const squash = (r: PortRect, aspect: number): PortRect => {
@@ -35,11 +37,19 @@ const COUPLER = 1.4;
 /** `portLayout` keeps 4px clear above and below; a zone that already did would lose it twice. */
 const bare = (z: Rect): Rect => ({ ...z, y: z.y - 4, h: z.h + 8 });
 
+/** Whether the faces of a device come from its parts. A strip in a side channel keeps its column. */
+export const isComposed = (device: Device): boolean => hasParts(device) && slotOf(device).mount !== 'rail';
+
+/** Whether there is anything to cable on the back of a device, as seen from its own front. */
+export const hasRearPorts = (device: Device): boolean => isComposed(device) && (device.interfaces ?? []).some((i) => i.side === 'rear');
+
 /**
- * Where each port is. The rear half of a joined pair is the back of its front one's socket, so
+ * Where each port is on one face of the device. The rear half of a joined pair is the back of its front one's socket, so
  * it is in the same place: a cable behind the panel ends there, and nothing is drawn twice over.
  */
-export function devicePortLayout(device: Device, panel: Rect): PortRect[] {
+export function devicePortLayout(device: Device, panel: Rect, face: 'front' | 'rear' = 'front'): PortRect[] {
+  if (isComposed(device)) return partRects(device, panel, face).flatMap((p) => p.ports);
+  if (face === 'rear') return [];
   const sockets = panelSockets(device);
   const all = device.interfaces ?? [];
   if (sockets.length === all.length) return socketLayout(device, panel);

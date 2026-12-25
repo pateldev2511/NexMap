@@ -456,3 +456,28 @@
     display: none;
   }
 }
+
+.cableColour {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.cableColour svg {
+  border-radius: 5px;
+  background: #1b2430;
+}
+.cableColour input[type='color'] {
+  width: 40px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 7px;
+  background: var(--canvas-bg);
+  cursor: pointer;
+}
+.cableColour label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

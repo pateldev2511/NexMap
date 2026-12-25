@@ -25,6 +25,7 @@ export type RackInsightAction =
   | 'fill-depths'
   | 'go-to-u'
   | 'measure-cable'
+  | 'put-cables-right'
   | 'review-cabling'
   | 'review-health'
   | 'review-pdu'
@@ -395,8 +396,22 @@ export function rackInsights({
     });
   }
 
-  if (issues.length > 0) {
-    const first = issues[0]!;
+  // What is missing between two ports has a remedy of its own, and isn't said twice.
+  const missing = issues.filter((i) => i.code === 'rack-port-between');
+  if (missing.length > 0) {
+    insights.push({
+      id: 'cables-between',
+      title: 'Cables need something in between',
+      detail: missing.length === 1 ? missing[0]!.message : `${missing.length} cables join ports that need a module, a converter or another cord. NexMap asks once for each kind.`,
+      severity: 'warn',
+      action: 'put-cables-right',
+      actionLabel: 'Put right…',
+      objectIds: missing.flatMap((i) => i.objectIds),
+    });
+  }
+  const other = issues.filter((i) => i.code !== 'rack-port-between' && i.code !== 'rack-port-as-is');
+  if (other.length > 0) {
+    const first = other[0]!;
     insights.push({
       id: `health-${first.id}`,
       title: 'Cabling health needs review',

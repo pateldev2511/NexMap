@@ -49,13 +49,21 @@ function rich(): Json {
   const full = { vendor: 'Cisco', model: 'Catalyst', role: 'core', location: 'HQ', locationId: 'loc1', managementIp: '10.0.0.1/24', notes: 'n', descriptionHtml: '<b>x</b>', iconScale: 1, labelHeight: 10, fill: '#fff', rackId: 'r1', ru: 3, ruSpan: 1, mount: 'rack', side: 'front', bay: 'full', watts: 100, weightKg: 5, depthMm: 300, priceUsd: 10, airflow: 'side', powerFeed: 'A', ratedAmps: 16, ratedVolts: 230, ratedPhases: 1, ratedWatts: 2000, status: 'planned', serial: 's', assetTag: 'a', owner: 'o', warrantyExpiry: '2027-01-01', locked: false, z: 1, groupId: 'g', topologyRole: 'logical', extra: { rackPhotoDataUri: PNG } };
   const noPhoto = { ...full, extra: {} };
   doc.devices = [dev('a', 'switch', 0, noPhoto), dev('b', 'ups', 200, { ...full, extra: {}, mount: 'rail', ru: 1, ruSpan: 10, vendor: 'APC' }), dev('c', 'patch-panel', 300, { rackId: 'r1', ru: 5, ruSpan: 1, vendor: 'Panduit', side: 'front' }), dev('d', 'server', 400, { ...full, ru: 7, ruSpan: 2, side: 'rear' }), dev('m', 'patch-panel', 500, { rackId: 'r1', ru: 1, ruSpan: 10, mount: 'rail', bay: 'left', rackAccessory: 'cable-manager' }), dev('u', 'ups', 600, { ...noPhoto, ru: 10, ruSpan: 2, vendor: 'APC', model: 'smart ups' })];
-  doc.links = [{ id: 'l', kind: 'link', name: 'n', sourceId: 'a', targetId: 'c', sourceIfaceId: 'p1', targetIfaceId: 'p1', sourceInterface: 'e0', targetInterface: 'e1', linkType: 'eth', bandwidth: '10G', mode: 'trunk', inferred: false, layerId: L, waypoints: [{ x: 1, y: 2 }], arrow: 'both', style: 'dashed', color: '#fff', width: 2, routing: 'straight', splitVlans: true, labelAt: 0.4, vlan: '10,20', nativeVlan: '1', lacp: 'x', circuitId: 'c' }];
+  const composed = (id: string, ru: number) => dev(id, 'server', 700, {
+    ...noPhoto, ru, side: 'front', redundancy: 'n+1',
+    parts: [{ id: 'g', kind: 'ports', name: 'LAN', side: 'front', x: 100, y: 5, rows: 1, pattern: 'e{n}' }, { id: 's1', kind: 'supply', name: 'PSU 1', side: 'rear', watts: 800, feed: 'A', hotSwap: true }, { id: 'b', kind: 'bay', name: 'Slot 1', side: 'rear' }, { id: 'n', kind: 'network-card', name: 'Slot 2', side: 'rear' }],
+    interfaces: [{ id: 'q1', name: 'e1', kind: 'SFP+', module: '10gbase-t', partId: 'g' }, { id: 'q2', name: 'PSU 1', kind: 'C14', side: 'rear', partId: 's1' }, { id: 'q3', name: 'f1', kind: 'QSFP28', side: 'rear', partId: 'n', speed: '100G' }],
+  });
+  (doc.devices as object[]).push(composed('x', 6), composed('y', 9));
+  doc.portLayouts = [{ id: 'pl', name: 'Mine', type: 'server', ruSpan: 1, redundancy: 'none', parts: [{ id: 'g', kind: 'ports', name: 'LAN' }], interfaces: [{ id: 'q', name: 'e1', kind: 'RJ45', partId: 'g' }] }];
+  doc.joinChoices = { 'cage-jack': 'copper-1g' };
+  doc.links = [{ id: 'l', kind: 'link', name: 'n', sourceId: 'a', targetId: 'c', sourceIfaceId: 'p1', targetIfaceId: 'p1', sourceInterface: 'e0', targetInterface: 'e1', linkType: 'eth', bandwidth: '10G', mode: 'trunk', inferred: false, layerId: L, waypoints: [{ x: 1, y: 2 }], arrow: 'both', style: 'dashed', color: '#fff', width: 2, routing: 'straight', splitVlans: true, labelAt: 0.4, vlan: '10,20', nativeVlan: '1', lacp: 'x', circuitId: 'c', asIs: true }];
   const t = (id: string, more: object) => ({ id, kind: 'text', x: 1, y: 1, width: 100, height: 30, layerId: L, z: 1, fontSize: 14, color: '#000', blocks: [{ kind: 'heading', spans: [{ text: 'T', marks: ['bold'] }], align: 'center' }, { kind: 'bullets', items: [[{ text: 'i' }]], align: 'left' }, { kind: 'code', text: 'c' }], leader: { color: '#000', dash: 'dashed', width: 1 }, anchor: { type: 'device', id: 'a' }, ...more });
   doc.objects = [t('t1', {}), t('t2', { rackScope: 'r1', anchor: { type: 'point', x: 1, y: 2 } }), { id: 's', kind: 'shape', shape: 'rect', x: 0, y: 0, width: 10, height: 10, layerId: L, label: 'z', fill: '#fff', stroke: '#000' }, { id: 'i', kind: 'image', x: 0, y: 0, width: 10, height: 10, layerId: L, href: PNG, opacity: 1 }];
   doc.vlans = [{ id: 'v', vlanId: 10, name: 'V', color: '#fff', zone: 'z', notes: 'n' }];
   doc.subnets = [{ id: 'sn', cidr: '10.0.0.0/24', name: 'S', gateway: '10.0.0.1', vlanId: 10, zone: 'z', notes: 'n' }];
   doc.racks = [{ id: 'r1', name: 'R', ruHeight: 12, site: 'HQ', locationId: 'loc1', notes: 'n', postType: 'four-post', widthIn: 19, presetId: 'p', maxWatts: 100, maxWeightKg: 10, depthMm: 800, order: 0, hideFaceplateText: false }];
-  doc.rackCables = [{ id: 'k', aEnd: { deviceId: 'a', ifaceId: 'p1' }, bEnd: { deviceId: 'c', ifaceId: 'p1' }, color: '#fff', label: 'x', lengthFt: 3 }];
+  doc.rackCables = [{ id: 'k', aEnd: { deviceId: 'a', ifaceId: 'p1' }, bEnd: { deviceId: 'c', ifaceId: 'p1' }, color: '#fff', label: 'x', lengthFt: 3 }, { id: 'k2', aEnd: { deviceId: 'x', ifaceId: 'q1' }, bEnd: { deviceId: 'y', ifaceId: 'q1' }, color: '#fff', label: 'y', lengthFt: 90, kind: 'cat6', asIs: true }];
   doc.locations = [{ id: 'loc1', name: 'HQ', kind: 'site', code: 'H', notes: 'n' }, { id: 'loc2', name: 'B', kind: 'building', parentId: 'loc1' }];
   doc.views = [{ id: 'w', name: 'V', hiddenLayers: ['x'], camera: { tx: 0, ty: 0, scale: 1 }, projection: 'flat' }];
   doc.invariants = ['no-spof']; doc.enforcedRules = ['no-spof'];
@@ -97,7 +105,7 @@ function exportAll(d: NexMapDocument): Record<string, string> {
       (['cables', 'devices', 'ports'] as const).map((kind) => {
         const items = buildLabels(
           labelIndex({ racks: d.racks, devices: d.devices, cables: d.rackCables, locations: d.locations }),
-          kind, { kind: 'all' }, { ...DEFAULT_FIELDS, qr: true },
+          kind, { kind: 'all' }, { ...DEFAULT_FIELDS, qr: true, kind: true },
         );
         const job = planJob(items, {
           stock: SHEETS[0]!, style: 'flat', cableDia: 6, copies: 1, start: 1, tapeLength: 'auto', nudgeX: 0, nudgeY: 0,
@@ -111,7 +119,7 @@ function exportAll(d: NexMapDocument): Record<string, string> {
     'cables.csv': cableScheduleCsv(d.devices, d.rackCables, schedule),
     'cords.csv': powerCordCsv(d.racks, d.devices),
     'strips.csv': powerStripCsv(d.racks, d.devices),
-    'bom.csv': bomCsv(d.devices),
+    'bom.csv': bomCsv(d.devices, d.rackCables),
     'rules.csv': exportRulesCsv(documentRules(d)),
     'viewer.html': buildStandaloneHtml(flat, {
       projectName: d.project.name,

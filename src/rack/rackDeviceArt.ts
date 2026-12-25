@@ -31,7 +31,8 @@ import { hasRackPhoto, rackPhotoSkinParts } from './rackPhotoSkins';
 import { GEAR_PART_DEFS, supplyPart } from './gearParts';
 import { gearFaceParts, pduStripParts, verticalManagerParts } from './gearFaces';
 import { portParts, uplinkParts } from './portArt';
-import { devicePortLayout, deviceSockets } from './portLayouts';
+import { devicePortLayout, deviceSockets, hasRearPorts, isComposed } from './portLayouts';
+import { partFaceParts } from './partArt';
 import {
   FACE_PART_DEFS,
   REAR_LABEL_INSET,
@@ -242,7 +243,7 @@ export function deviceGhostParts(device: Device, panel: Rect, viewingFace: 'fron
  * occupancy ghost because it does not physically span the cabinet depth.
  */
 export function deviceOppositeFaceParts(device: Device, panel: Rect, viewingFace: 'front' | 'rear'): string[] {
-  if (!isFullDepth(device.type)) return deviceGhostParts(device, panel, viewingFace);
+  if (!isFullDepth(device.type) && !hasRearPorts(device)) return deviceGhostParts(device, panel, viewingFace);
   return deviceFaceParts(device, panel, 'rear');
 }
 
@@ -263,6 +264,12 @@ export function deviceFaceParts(
   if (slotOf(device).mount === 'rail') {
     const strip = isCableManager(device) ? verticalManagerParts(device, panel) : pduStripParts(device, panel);
     return [...strip, ...statusOverlay(device, panel)];
+  }
+
+  if (isComposed(device) && !hasRackPhoto(device, face)) {
+    // A front with nothing to plug in keeps the look of its kind: a UPS its display, a chassis its blades.
+    if (face === 'front' && !device.parts!.some((p) => p.side !== 'rear')) return deviceFaceParts({ ...device, parts: undefined, interfaces: [] }, panel, face, hideLabel);
+    return [...partFaceParts(device, panel, face, hideLabel), ...statusOverlay(device, panel)];
   }
 
   // A user's own photo wins; then the units with a face of their own; then vendor looks.

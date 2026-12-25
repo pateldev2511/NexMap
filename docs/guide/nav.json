@@ -1,6 +1,6 @@
 {
   "title": "NexMap for the web",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "sections": [
     {
       "title": "Start here",
@@ -43,7 +43,9 @@
         { "file": "racks.md", "title": "The Rack Designer", "summary": "Set up racks, mount gear and look at them in a row or in 3D." },
         { "file": "areas.md", "title": "Rooms and wall racks", "summary": "Racks in several rooms, racks on a wall, and the cables between them." },
         { "file": "rack-gear.md", "title": "Rack types, gear and models", "summary": "Everything in the rack library, with sizes, ports and power." },
+        { "file": "ports.md", "title": "Ports and parts of a device", "summary": "Compose the front and back of a device: ports, cards and power supplies." },
         { "file": "cabling.md", "title": "Cable a rack", "summary": "Plan every patch cable and compare the cabling with the diagram." },
+        { "file": "cable-kinds.md", "title": "Kinds of cable", "summary": "Tell copper, fibre, DAC, stacking and power cords apart, and how far each goes." },
         { "file": "power.md", "title": "Power, space and health", "summary": "Two power feeds, what happens when one fails, and the health score." },
         { "file": "rack-lists.md", "title": "Hand over a rack", "summary": "Drawings, cable schedules, power lists and a bill of materials." },
         { "file": "labels.md", "title": "Print labels", "summary": "Labels for cables, devices and patch panels, on sheets or tape." }

@@ -6,6 +6,7 @@
  * other dies, and how many devices are single-corded (a power single-point-of-failure). Pure.
  */
 import type { Device, Rack } from '@/model/types';
+import { supplyFeeds } from '@/model/parts';
 import { panelKindForDevice } from './panelKind';
 
 export interface PowerFeedAnalysis {
@@ -61,9 +62,11 @@ export function proposePowerBalance(devices: Device[]): PowerBalanceProposal {
     const w = d.watts ?? 0;
     if (w <= 0) continue;
     const feed = d.powerFeed ?? 'A';
-    if (feed === 'AB') {
-      a += w / 2;
-      b += w / 2;
+    if (feed === 'AB' || supplyFeeds(d).length > 1) {
+      // A device with several supplies is balanced where they are changed, not flipped as a whole.
+      const share = shareOf(d);
+      a += w * share.A;
+      b += w * share.B;
     } else if (feed === 'B') {
       b += w;
       movable.push({ id: d.id, w, orig: 'B', feed: 'B' });
@@ -113,28 +116,31 @@ export function proposePowerBalance(devices: Device[]): PowerBalanceProposal {
   };
 }
 
+/** The share of a device's draw on each feed: by its supplies when it has them, else by its feed. */
+function shareOf(d: Device): { A: number; B: number } {
+  const supplies = supplyFeeds(d);
+  if (supplies.length === 0) {
+    const feed = d.powerFeed ?? 'A';
+    return feed === 'AB' ? { A: 0.5, B: 0.5 } : feed === 'B' ? { A: 0, B: 1 } : { A: 1, B: 0 };
+  }
+  const a = supplies.filter((x) => x.feed === 'A').length / supplies.length;
+  return { A: a, B: 1 - a };
+}
+
 /** Analyze power feeds across the given devices (only those that actually draw power). */
 export function powerFeedAnalysis(devices: Device[]): PowerFeedAnalysis {
   let normalA = 0, normalB = 0, failoverA = 0, failoverB = 0, dualCorded = 0, singleCorded = 0;
   for (const d of devices) {
     const w = d.watts ?? 0;
     if (w <= 0) continue;
-    const feed = d.powerFeed ?? 'A';
-    if (feed === 'AB') {
-      dualCorded++;
-      normalA += w / 2;
-      normalB += w / 2;
-      failoverA += w; // if B dies, A carries the whole device
-      failoverB += w;
-    } else if (feed === 'B') {
-      singleCorded++;
-      normalB += w;
-      failoverB += w; // A dying doesn't affect a B-only device; B dying takes it down (0 to A)
-    } else {
-      singleCorded++;
-      normalA += w;
-      failoverA += w;
-    }
+    const share = shareOf(d);
+    if (share.A > 0 && share.B > 0) dualCorded++;
+    else singleCorded++;
+    normalA += w * share.A;
+    normalB += w * share.B;
+    // What a feed carries when the other is gone: all of what is on both, nothing of what was only there.
+    if (share.A > 0) failoverA += w;
+    if (share.B > 0) failoverB += w;
   }
   return { normalA, normalB, failoverA, failoverB, dualCorded, singleCorded };
 }
@@ -210,9 +216,10 @@ export function pduFeedCoverage(rack: Pick<Rack, 'id'>, devices: readonly Device
       continue;
     }
     if (!cordsIntoPdu(d)) continue;
-    for (const f of feed === 'AB' ? (['A', 'B'] as const) : ([feed] as const)) {
+    const supplies = supplyFeeds(d);
+    for (const f of supplies.length > 0 ? supplies.map((x) => x.feed) : feed === 'AB' ? (['A', 'B'] as const) : ([feed] as const)) {
       out[f].cords++;
-      out[f].deviceIds.push(d.id);
+      if (!out[f].deviceIds.includes(d.id)) out[f].deviceIds.push(d.id);
     }
   }
   return [out.A, out.B];

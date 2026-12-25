@@ -22,6 +22,9 @@
  */
 import { csvCell } from '@/io/export/csvExport';
 import { calloutPlainText } from './callout';
+import { kindName } from './cableKind';
+import { moduleName } from './modules';
+import { partsWords } from './parts';
 import { customRuleLabel, getInvariant } from './invariants';
 import { BELONGS_LABEL, chosen } from './topologyRole';
 import type {
@@ -306,6 +309,8 @@ const DEVICE_DEFS: readonly Def<Device>[] = [
   simple('ratedVolts', 'Rated volts', (d) => d.ratedVolts, true),
   simple('ratedPhases', 'Rated phases', (d) => d.ratedPhases, true),
   simple('ratedWatts', 'Rated watts', (d) => d.ratedWatts, true),
+  simple('parts', 'Parts', (d) => (d.parts?.length ? partsWords(d) : undefined)),
+  simple('redundancy', 'Supplies backed up', (d) => d.redundancy),
 ];
 
 const PORT_DEFS: readonly Def<Interface>[] = [
@@ -315,6 +320,7 @@ const PORT_DEFS: readonly Def<Interface>[] = [
   simple('speed', 'Speed', (i) => i.speed),
   simple('vlan', 'VLAN', (i) => i.vlan, true),
   simple('ip', 'IP', (i) => i.ip),
+  simple('module', 'Module', (i) => moduleName(i) || undefined),
 ];
 
 /** Ports: added / removed as one change each; per-port ip / vlan / speed / type as sub-changes. */
@@ -497,6 +503,8 @@ const CABLE_DEFS: readonly Def<RackCable>[] = [
   simple('label', 'Label', (k) => k.label),
   simple('lengthFt', 'Length (ft)', (k) => k.lengthFt, true),
   { field: 'color', label: 'Color', show: (k) => lower(k.color) },
+  simple('kind', 'Kind', (k) => (k.kind ? kindName(k.kind) : undefined)),
+  simple('asIs', 'Joined as it is', (k) => (k.asIs ? 'yes' : undefined)),
 ];
 
 // ---------- notes ----------

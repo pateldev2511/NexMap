@@ -33,7 +33,20 @@ const RUN_STRIP_MS = 9000;
 const REJECT_FLASH_MS = 2400;
 /** One-time wheel-migration toast auto-dismiss. */
 const WHEEL_HINT_MS = 8000;
-import { ConnectPortsDialog, CABLE_COLORS, type CableSeedEnd } from './ConnectPortsDialog';
+import { ConnectPortsDialog, type CableSeedEnd } from './ConnectPortsDialog';
+import { CABLE_COLORS, colourOfKind, nextInTurn } from './cableColors';
+import { cableViews, cableSwatch, type FamilyView } from './cableLook';
+import { CableLegend } from './CableLegend';
+import { question, type How } from './joining';
+import type { Between } from '@/model/between';
+import { cableNotes } from '@/model/cableChecks';
+import { cableFacts, cableWords, FAMILIES, type CableFamily } from '@/model/cableKind';
+import { feedOfSupplies, feedPatch, hasParts, partsWords, suppliesOf } from '@/model/parts';
+import { supplyFates } from './powerCords';
+import { deviceLayout, freshLayout } from './deviceLayouts';
+import { LAYOUT_GROUP, LAYOUT_PRESETS } from './layoutPresets';
+import { JoinWindow } from '@/ui/JoinWindow';
+import { useSetting } from '@/lib/settings';
 import { cableScheduleCsv, type ExportMode } from './buildRackSvg';
 import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope, type ExportScopeKind, type HandoffSvgOptions } from './rackExport';
 import { analyzeCabling } from './rackHealth';
@@ -50,7 +63,7 @@ import { isBracket } from './wall';
 import { FLOOR_PRESETS, RACK_PRESETS, WALL_PRESETS, rackFieldsFromPreset, DEFAULT_RACK_PRESET } from './rackTypes';
 import { rackName } from './rackProject';
 import { RackTemplatePicker } from './RackTemplatePicker';
-import { catalogById, catalogForType, catalogPatch, catalogSpecLabel } from './rackCatalog';
+import { catalogById, catalogFields, catalogForType, catalogPatch, catalogSpecLabel } from './rackCatalog';
 import type { RackTemplate } from './rackTemplates';
 import { PartsListPanel } from './PartsListPanel';
 import { COLOR_BY_MODES, colorByLegend, failedFeed, type ColorByMode } from './rackColorBy';
@@ -296,6 +309,27 @@ export function RackDesigner() {
   const [selCable, setSelCable] = useState<string | null>(null);
   /** The schedule row under the pointer: highlighted on the rack, not selected. */
   const [hoverCable, setHoverCable] = useState<string | null>(null);
+  /** Kinds of cable that are dimmed or hidden here, and whether all take the colour of their kind. */
+  const [families, setFamilies] = useState<FamilyView>({});
+  const [byKind, setByKind] = useState(false);
+  const [showLayouts, setShowLayouts] = useState(false);
+  /** The kind the cable schedule lists alone. */
+  const [listKind, setListKind] = useState<CableFamily | ''>('');
+  /** Two ports that need something in between, waiting for an answer. */
+  const [joining, setJoining] = useState<{ found: Between; count?: number; at: { x: number; y: number } | null; run: (how: How) => string | null } | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  /** Where the pointer last let go, for the window that opens there. */
+  const lastPoint = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const up = (e: PointerEvent) => { lastPoint.current = { x: e.clientX, y: e.clientY }; };
+    const key = () => { lastPoint.current = null; };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, []);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showParts, setShowParts] = useState(false);
   const [colorBy, setColorBy] = useState<ColorByMode>('gear');
@@ -394,6 +428,20 @@ export function RackDesigner() {
   // Snapshotted on `rev` like devices/cables above, for the same reason.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const links = useMemo(() => s().linksAll(), [rev]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const joins = useMemo(() => s().joinChoices(), [rev]);
+  const views = useMemo(() => cableViews(cables, devices, { families, byKind }), [cables, devices, families, byKind]);
+  /** The cables that are drawn now: of the racks in view, or of the one rack. */
+  const legendViews = useMemo(() => {
+    const seen = new Set((view === 'focus' ? [rack] : shownRacks).map((r) => r?.id));
+    const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
+    return new Map(cables.flatMap((c) => (seen.has(rackOf.get(c.aEnd.deviceId)) || seen.has(rackOf.get(c.bEnd.deviceId)) ? [[c.id, views.get(c.id)!] as const] : [])));
+  }, [view, rack, shownRacks, devices, cables, views]);
+  const listFamilies = useMemo(() => (Object.keys(FAMILIES) as CableFamily[]).filter((f) => [...views.values()].some((v) => v.family === f)), [views]);
+  const noteOf = useMemo(() => {
+    const byId = new Map(devices.map((d) => [d.id, d]));
+    return new Map(cables.map((c) => [c.id, cableNotes(c, (id) => byId.get(id))[0]]));
+  }, [devices, cables]);
   const selectedId = [...selection][0] ?? null;
   const multi = selection.size >= 2;
   const selected = selectedId ? devices.find((d) => d.id === selectedId) : undefined;
@@ -679,8 +727,8 @@ export function RackDesigner() {
     [racks, devices],
   );
 
-  const colorOfNext =
-    CABLE_COLORS[(CABLE_COLORS.findIndex((c) => c === lastColor) + 1) % CABLE_COLORS.length]!;
+  useSetting('cableCopper'); // the cable in hand follows the setting
+  const colorOfNext = colourOfKind('cat6') || nextInTurn(lastColor);
   const cablingHost = useMemo<CablingHost>(
     () => ({
       tool: cableTool,
@@ -1249,6 +1297,9 @@ export function RackDesigner() {
       case 'copy-racks': return copyRacks(picked.size > 0 ? [...picked] : [rack.id]);
       case 'connect': return openConnectFromSelected();
       case 'cable-tool': return toggleCableTool();
+      case 'ports': return selectedId ? requestDialog({ dialog: 'ports', deviceId: selectedId, deviceIds: [...selection].slice(1) }) : s().setFlash('Select a device first.');
+      case 'put-cables-right': return putCablesRight();
+      case 'by-kind': return setByKind((on) => !on);
       case 'export': return openExport();
       case 'view-row': return setView('row');
       case 'view-single': return setView('focus');
@@ -1365,7 +1416,10 @@ export function RackDesigner() {
     let n = devices.filter((d) => d.name === base || d.name.startsWith(`${base} `)).length + 1;
     while (used.has(`${base} ${n}`)) n++;
     const name = `${base} ${n}`;
-    const ifaces = preset.ports > 0
+    const layout = preset.layout ? deviceLayout(preset.layout) : undefined;
+    const model = layout?.catalog ? catalogById(layout.catalog) : undefined;
+    const built = layout && freshLayout(layout);
+    const ifaces = built ? built.interfaces : preset.ports > 0
       ? Array.from({ length: preset.ports }, (_, i) =>
           createInterface(preset.portName(i), isPowerDevice(preset.type) ? { kind: DEFAULT_OUTLET_MEDIA } : {}),
         )
@@ -1377,9 +1431,11 @@ export function RackDesigner() {
         interfaces: ifaces,
         watts: preset.watts || undefined,
         weightKg: preset.weightKg || undefined,
+        ...(model ? catalogFields(model) : {}),
+        ...(built ? { parts: built.parts, redundancy: built.redundancy, powerFeed: feedOfSupplies({ parts: built.parts }) } : {}),
         rackAccessory: preset.accessory,
         // A new PDU takes the feed the rack still lacks: the first is A, the second B.
-        powerFeed: isPdu({ type: preset.type, mount: slot.mount }) ? nextPduFeed(rackId, devices) : undefined,
+        ...(isPdu({ type: preset.type, mount: slot.mount }) ? { powerFeed: nextPduFeed(rackId, devices) } : {}),
       },
       rackId,
       slot,
@@ -1431,7 +1487,7 @@ export function RackDesigner() {
 
   /** Drag-and-drop: drop a specific preset (by key) at U. Arming is irrelevant. */
   function dropPreset(key: string, u: number) {
-    const preset = dragPreset?.key === key ? dragPreset : RACK_DEVICE_PRESETS.find((p) => p.key === key);
+    const preset = dragPreset?.key === key ? dragPreset : [...RACK_DEVICE_PRESETS, ...LAYOUT_PRESETS].find((p) => p.key === key);
     if (preset) placePreset(preset, u);
   }
 
@@ -1672,6 +1728,7 @@ export function RackDesigner() {
       window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Cable length in feet"]')?.focus(), 60);
       return;
     }
+    if (insight.action === 'put-cables-right') return putCablesRight();
     if (insight.action === 'review-cabling') {
       const deviceId = insight.deviceId ?? insight.objectIds?.find((id) => devices.some((d) => d.id === id));
       if (deviceId) focusDevice(deviceId);
@@ -1736,33 +1793,70 @@ export function RackDesigner() {
    * (single rack, row, 3D) — duplicating it would let the views drift on colour cycling,
    * length estimation, or what gets selected afterwards.
    */
-  function connectPorts(a: RackCableEnd, b: RackCableEnd): boolean {
-    const color = colorOfNext;
+  function connectPorts(a: RackCableEnd, b: RackCableEnd, how?: How): boolean {
     const lengthFt = lengthBetween(a, b);
-    const id = s().connectRackCable(a, b, color, undefined, lengthFt);
+    const needs = how ? null : askFor([{ a, b, lengthFt }]);
+    if (needs) {
+      openJoin(needs, (answer) => (connectPorts(a, b, answer) ? null : s().joinRefusal() || 'That didn’t work.'));
+      return true;
+    }
+    const before = new Set(cables.map((c) => c.id));
+    const id = s().connectRackCable(a, b, null, undefined, lengthFt, how);
     if (!id) {
-      rejectCable(misfitOf(a, b) ?? 'Those two ports can’t be connected');
+      rejectCable(misfitOf(a, b) ?? (s().joinRefusal() || 'Those two ports can’t be connected'));
       return false;
     }
+    const made = s().rackCablesAll().filter((c) => !before.has(c.id));
+    const first = made.find((c) => c.id === id)!;
+    const what = cableWords(cableFacts(first, (x) => s().getDevice(x)));
+    const color = first.color;
     // Leave nothing selected: the edit bar would open right over the next ports to be
     // cabled. The strip offers Edit instead.
     setSelCable(null);
     s().select([]);
     landed(
-      [id],
+      made.map((c) => c.id),
       { a, b },
       color,
-      `${portLabel(a)} → ${portLabel(b)}${lengthFt ? ` · ${lengthFt} ft` : endsApart(a, b) ? ' · length not known' : ''}`,
+      `${portLabel(a)} → ${portLabel(b)} · ${what}${made.length > 1 ? ', with a converter' : ''}${lengthFt ? ` · ${lengthFt} ft` : endsApart(a, b) ? ' · length not known' : ''}`,
     );
     return true;
   }
 
-  function movePlug(id: string, end: 'a' | 'b', to: RackCableEnd): boolean {
+  /** The one question for these pairs that the design has no answer to yet: the first kind there is. */
+  function askFor(pairs: { a: RackCableEnd; b: RackCableEnd; lengthFt?: number }[]): { found: Between; count: number } | null {
+    const byId = new Map(devices.map((d) => [d.id, d]));
+    const scene = { deviceOf: (x: string) => byId.get(x), devices: () => devices, racks: () => racks, cables };
+    let first: Between | null = null;
+    let count = 0;
+    for (const p of pairs) {
+      const found = question(scene, p.a, p.b, p.lengthFt);
+      if (!found?.needed || joins[found.case]) continue;
+      first ??= found;
+      if (found.case === first.case) count++;
+    }
+    return first && { found: pairs.length > 1 ? { ...first, ways: first.ways.filter((w) => !w.port) } : first, count };
+  }
+
+  /** `run` gives back why it didn't work, and then the window stays. */
+  function openJoin(needs: { found: Between; count: number }, run: (how: How) => string | null) {
+    setJoinError(null);
+    setJoining({ ...needs, at: narrow ? null : lastPoint.current, run });
+    announce(`${needs.found.why} Choose what goes in between.`);
+  }
+
+  function movePlug(id: string, end: 'a' | 'b', to: RackCableEnd, how?: How): boolean {
     const c = cables.find((x) => x.id === id);
     if (!c) return false;
     const fixed = end === 'a' ? c.bEnd : c.aEnd;
-    if (!s().moveRackCableEnd(id, end, to, lengthBetween(fixed, to))) {
-      rejectCable(misfitOf(fixed, to) ?? 'That port can’t take this cable');
+    const lengthFt = lengthBetween(fixed, to);
+    const needs = how ? null : askFor([end === 'a' ? { a: to, b: fixed, lengthFt } : { a: fixed, b: to, lengthFt }]);
+    if (needs) {
+      openJoin(needs, (answer) => (movePlug(id, end, to, answer) ? null : s().joinRefusal() || 'That didn’t work.'));
+      return true;
+    }
+    if (!s().moveRackCableEnd(id, end, to, lengthFt, how)) {
+      rejectCable(misfitOf(fixed, to) ?? (s().joinRefusal() || 'That port can’t take this cable'));
       return false;
     }
     setSelCable(null);
@@ -1789,9 +1883,14 @@ export function RackDesigner() {
   }
 
   /** Repeat the last run on the next `count` port pairs, as one undo. */
-  function continueRun(count: number) {
+  function continueRun(count: number, how?: How) {
     if (!lastRun) return;
     const pairs = nextPairs.slice(0, count);
+    const needs = how ? null : askFor(pairs.map((p) => ({ ...p, lengthFt: lengthBetween(p.a, p.b) })));
+    if (needs) {
+      openJoin(needs, (answer) => (continueRun(count, answer), null));
+      return;
+    }
     const before = new Set(cables.map((c) => c.id));
     const made = s().connectRackCables(
       pairs.map((p) => ({
@@ -1800,8 +1899,9 @@ export function RackDesigner() {
         color: lastRun.color, // one bundle, one colour
         lengthFt: lengthBetween(p.a, p.b),
       })),
+      how && sameWay(how),
     );
-    if (!made) return;
+    if (!made) return rejectCable(s().joinRefusal() || 'None of those ports can be joined.');
     const ids = s().rackCablesAll().map((c) => c.id).filter((id) => !before.has(id));
     const last = pairs[pairs.length - 1]!;
     selectCable(null);
@@ -1811,6 +1911,51 @@ export function RackDesigner() {
       lastRun.color,
       made === 1 ? `${portLabel(last.a)} → ${portLabel(last.b)}` : `${made} cables run`,
     );
+  }
+
+  /** One answer for many cables: the same way for each pair, found by its key as the modules differ by port. */
+  const sameWay = (how: How) => (found: Between): How | undefined => {
+    if ('asIs' in how) return how;
+    const way = found.ways.find((w) => w.key === how.way.key);
+    return way && { way };
+  };
+
+  /** Patch what the diagram has. Each kind of question is asked once, for all its cables. */
+  function patchAll(answers: Partial<Record<Between['case'], How>> = {}) {
+    const items = planPatches(devices, s().linksAll(), cables, index).items;
+    const open = askFor(items.filter((it) => {
+      const byId = new Map(devices.map((d) => [d.id, d]));
+      const found = question({ deviceOf: (x) => byId.get(x), devices: () => devices, racks: () => racks, cables }, it.aEnd, it.bEnd, it.lengthFt ?? undefined);
+      return found && !answers[found.case];
+    }).map((it) => ({ a: it.aEnd, b: it.bEnd, lengthFt: it.lengthFt ?? undefined })));
+    if (open) {
+      openJoin({ ...open, found: { ...open.found, ways: open.found.ways.filter((w) => !w.port) } }, (how) => {
+        patchAll({ ...answers, [open.found.case]: how });
+        return null;
+      });
+      return;
+    }
+    s().patchFromTopology((found) => (answers[found.case] ? sameWay(answers[found.case]!)(found) : undefined));
+  }
+
+  /** Every cable that lacks something, one question for each kind of pair. */
+  function putCablesRight(answers: Partial<Record<Between['case'], How>> = {}) {
+    const open = cables.filter((c) => noteOf.get(c.id)?.code === 'rack-port-between');
+    if (open.length === 0) return s().setFlash('No cable here lacks anything in between.');
+    const byId = new Map(devices.map((d) => [d.id, d]));
+    const scene = { deviceOf: (x: string) => byId.get(x), devices: () => devices, racks: () => racks, cables: [] };
+    const found = open.map((c) => ({ c, q: question(scene, c.aEnd, c.bEnd, c.lengthFt) })).filter((x) => x.q?.needed);
+    const ask = found.find((x) => !answers[x.q!.case]);
+    if (ask) {
+      const same = found.filter((x) => x.q!.case === ask.q!.case).length;
+      openJoin({ found: { ...ask.q!, ways: ask.q!.ways.filter((w) => !w.port) }, count: same }, (how) => {
+        putCablesRight({ ...answers, [ask.q!.case]: how });
+        return null;
+      });
+      return;
+    }
+    const n = s().settleRackCables(found.map((x) => x.c.id), (f) => (answers[f.case] ? sameWay(answers[f.case]!)(f) : undefined));
+    s().setFlash(n ? `${count(n, 'cable')} put right.${n < found.length ? ` ${s().joinRefusal()}` : ''} ${keys('⌘Z')} undoes it.` : s().joinRefusal() || 'Nothing changed.');
   }
 
   /** Move a rack one place left or right in its room, into the next row where its own ends. */
@@ -1958,7 +2103,7 @@ export function RackDesigner() {
   }
   function exportBom() {
     if (!handoff) return;
-    void runExport(`the ${handoff.bom.label} BOM`, handoffFileName(handoff, 'bom', 'csv'), () => csvBlob(bomCsv(handoff.bom.devices)));
+    void runExport(`the ${handoff.bom.label} BOM`, handoffFileName(handoff, 'bom', 'csv'), () => csvBlob(bomCsv(handoff.bom.devices, handoff.cables)));
   }
 
   /** Every rack as a choice, under the area it is in. */
@@ -1987,6 +2132,17 @@ export function RackDesigner() {
       unplugCable(c.id);
     },
     colors: [...CABLE_COLORS],
+    ...(() => {
+      const f = cableFacts({ ...c, kind: undefined }, (id) => devices.find((d) => d.id === id));
+      return { byEnds: f.kind ? cableWords(f) : 'not known' };
+    })(),
+    setKind: (kind: string) => {
+      s().updateRackCable(c.id, { kind: c.kind }, { kind: kind || undefined });
+      s().endEdit();
+    },
+    notes: cableNotes(c, (id) => devices.find((d) => d.id === id)),
+    putRight: () => requestDialog({ dialog: 'join', cableId: c.id }),
+    hasWays: question({ deviceOf: (id) => devices.find((d) => d.id === id), devices: () => devices, racks: () => racks, cables: [] }, c.aEnd, c.bEnd) !== null,
   };
 })();
 
@@ -2226,15 +2382,22 @@ export function RackDesigner() {
         )}
         {/* (Dead decorative filter pills deleted — M3: chrome earns its
             pixels or goes. Search + groups already do the filtering.) */}
-        {RACK_PRESET_GROUPS.map((group) => {
-          const items = RACK_DEVICE_PRESETS.filter(
+        {[...RACK_PRESET_GROUPS, LAYOUT_GROUP].map((group) => {
+          const items = [...RACK_DEVICE_PRESETS, ...LAYOUT_PRESETS].filter(
             (p) => p.group === group && p.label.toLowerCase().includes(search.trim().toLowerCase()),
           );
           if (items.length === 0) return null;
           return (
           <div key={group}>
-            <h4>{group}</h4>
-            {items.map((p) => (
+            {group === LAYOUT_GROUP ? (
+              // Closed until asked for: thirty drawings with every port cost more than the rest of the library.
+              <h4>
+                <button className={styles.groupToggle} aria-expanded={showLayouts || !!search.trim()} onClick={() => setShowLayouts(!showLayouts)}>
+                  {showLayouts || search.trim() ? '▾' : '▸'} {group} · {items.length}
+                </button>
+              </h4>
+            ) : <h4>{group}</h4>}
+            {(group !== LAYOUT_GROUP || showLayouts || search.trim() ? items : []).map((p) => (
               <button
                 key={p.key}
                 className={`${styles.chip} ${armed?.key === p.key ? styles.armed : ''}`}
@@ -2370,6 +2533,7 @@ export function RackDesigner() {
             </div>
           )}
         </div>
+        <CableLegend views={legendViews} families={families} onFamilies={setFamilies} byKind={byKind} onByKind={setByKind} joins={joins} onForget={(c) => s().rememberJoin(c, null)} />
         {view === 'row' ? (
           <>
             {(() => {
@@ -2412,6 +2576,7 @@ export function RackDesigner() {
               racks={shownRacks}
               devices={devices}
               cables={cables}
+              cableViews={views}
               activeRackId={rack.id}
               selectedId={shownId}
               selectedIds={shown}
@@ -2444,6 +2609,7 @@ export function RackDesigner() {
               areas={shownAreas}
               devices={devices}
               cables={cables}
+              cableViews={views}
               selectedId={shownId}
               selectedCableId={selCable}
               host={cablingHost}
@@ -2495,6 +2661,7 @@ export function RackDesigner() {
                 rack={rack}
                 devices={devices}
                 cables={cables}
+                cableViews={views}
                 selectedId={shownId}
                 selectedIds={shown}
                 reveal={reveal}
@@ -2542,6 +2709,11 @@ export function RackDesigner() {
               <>
                 <i className={styles.stripDot} style={{ background: run.color }} />
                 <span className={styles.stripText}>{run.note}</span>
+                {run.id && !asking && (() => {
+                  const c = cables.find((x) => x.id === run.id);
+                  const has = c && question({ deviceOf: (id) => devices.find((d) => d.id === id), devices: () => devices, racks: () => racks, cables: [] }, c.aEnd, c.bEnd);
+                  return has ? <button className={styles.stripBtn} title="Another kind of cable, or modules and fibre" onClick={() => requestDialog({ dialog: 'join', cableId: run.id })}>Other ways…</button> : null;
+                })()}
                 {nextPairs.length > 0 && (
                   <button className={styles.stripBtn} onClick={() => continueRun(1)} title={`${portLabel(nextPairs[0]!.a)} → ${portLabel(nextPairs[0]!.b)}`}>
                     Next pair
@@ -2607,6 +2779,7 @@ export function RackDesigner() {
                 <button className={styles.btn} onClick={() => setBulkPatch((p) => ({ ...p, status: 'maintenance' }))}>Maintenance</button>
                 <button className={styles.btn} onClick={() => setBulkPatch((p) => ({ ...p, powerFeed: 'AB' }))}>A+B feed</button>
               </div>
+              <button className={styles.connectBtn} style={{ marginTop: 0 }} title="A layout chosen there goes to all of them" onClick={() => { const [first, ...rest] = [...selection]; requestDialog({ dialog: 'ports', deviceId: first, deviceIds: rest }); }}>Ports and parts for all…</button>
               <div className={styles.field}>
                 <label>Status</label>
                 <select
@@ -2769,6 +2942,8 @@ export function RackDesigner() {
                       </select>
                     </div>
                   )}
+                  <button className={styles.connectBtn} style={{ marginTop: 0 }} onClick={() => requestDialog({ dialog: 'ports', deviceId: selected.id })}>Ports and parts…</button>
+                  <div className={styles.emptyMicro}>{hasParts(selected) ? partsWords(selected) : `${selected.interfaces?.length ?? 0} ports. Compose its front and back, or take a ready-made layout.`}</div>
                   <div className={styles.field}><label>Vendor</label><input value={selected.vendor ?? ''} onChange={(e) => updateSelected('vendor', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Model</label><input value={selected.model ?? ''} onChange={(e) => updateSelected('model', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Role</label><input value={selected.role ?? ''} onChange={(e) => updateSelected('role', e.target.value)} onBlur={commitSelectedEdit} /></div>
@@ -2846,7 +3021,7 @@ export function RackDesigner() {
                   <div className={styles.field}><label>Depth (mm)</label><input type="number" min={0} value={selected.depthMm ?? ''} onChange={(e) => updateSelected('depthMm', (e.target.value === '' || Number(e.target.value) <= 0 ? undefined : Number(e.target.value)) as Device['depthMm'])} onBlur={commitSelectedEdit} aria-label="Depth (mm)" /></div>
                   <div className={styles.field}>
                     <label>{isPdu(selected) ? 'On feed' : isRackUps(selected) ? 'Backs feed' : 'Power feed'}</label>
-                    <select value={selected.powerFeed ?? 'A'} onChange={(e) => { updateSelected('powerFeed', e.target.value as Device['powerFeed']); commitSelectedEdit(); }}>
+                    <select value={selected.powerFeed ?? 'A'} onChange={(e) => { const patch = feedPatch(selected, e.target.value as Device['powerFeed']); s().updateDevice(selected.id, { powerFeed: selected.powerFeed, ...('parts' in patch ? { parts: selected.parts } : {}) }, patch); commitSelectedEdit(); }}>
                       <option value="A">{isPdu(selected) || isRackUps(selected) ? 'Feed A' : 'Feed A (single)'}</option>
                       <option value="B">{isPdu(selected) || isRackUps(selected) ? 'Feed B' : 'Feed B (single)'}</option>
                       {!isPdu(selected) && <option value="AB">{isRackUps(selected) ? 'Both (dual input, not checked)' : 'A + B (redundant)'}</option>}
@@ -2926,7 +3101,19 @@ export function RackDesigner() {
                       <div className={styles.cordList} aria-label="Power cords">
                         <small>Plugs into</small>
                         {mine.map((c) => (
-                          <span key={c.feed}><b>Feed {c.feed}</b> {c.pduId ? `${nameOf(c.pduId)} · ${c.outlet}` : <i>no free outlet</i>}</span>
+                          <span key={`${c.feed}${c.supply?.id ?? ''}`}><b>{c.supply ? `${c.supply.name}, feed ${c.feed}` : `Feed ${c.feed}`}</b> {c.pduId ? `${nameOf(c.pduId)} · ${c.outlet}` : <i>no free outlet</i>}</span>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  {rackPower && selected.rackId === rackPower.rackId && suppliesOf(selected).length > 0 && (() => {
+                    const fates = supplyFates(rackPower, selected.id);
+                    if (fates.length === 0) return null;
+                    return (
+                      <div className={styles.cordList} aria-label="If a supply fails">
+                        <small>If a supply fails</small>
+                        {fates.map((f) => (
+                          <span key={f.id} className={f.bad ? styles.fateBad : undefined}><b>{f.name}</b> carries {kw(f.watts)}{f.most ? ` of ${kw(f.most)}` : ''}; without it, {selected.name} {f.without}</span>
                         ))}
                       </div>
                     );
@@ -3053,7 +3240,7 @@ export function RackDesigner() {
                 className={styles.btn}
                 style={{ fontSize: 11 }}
                 title="Cable every link between rack-mounted gear: free ports, P-### labels, estimated lengths. One undo."
-                onClick={() => s().patchFromTopology()}
+                onClick={() => patchAll()}
               >
                 Patch {patchable} from topology
               </button>
@@ -3084,7 +3271,18 @@ export function RackDesigner() {
           {cables.length === 0 && (
             <div className={styles.emptyMicro}>No cables yet.</div>
           )}
-          {cables.map((c) => {
+          {listFamilies.length > 1 && (
+            <label className={styles.cableFilter}>
+              Kind
+              <select value={listKind} onChange={(e) => setListKind(e.target.value as CableFamily | '')} aria-label="Kind of cable to list">
+                <option value="">All</option>
+                {listFamilies.map((f) => <option key={f} value={f}>{FAMILIES[f].label}</option>)}
+              </select>
+            </label>
+          )}
+          {cables.filter((c) => !listKind || views.get(c.id)?.family === listKind).map((c) => {
+            const v = views.get(c.id)!;
+            const note = noteOf.get(c.id);
             const a = devices.find((d) => d.id === c.aEnd.deviceId);
             const b = devices.find((d) => d.id === c.bEnd.deviceId);
             const pn = (dev: typeof a, ifId: string) => dev?.interfaces?.find((i) => i.id === ifId)?.name ?? ifId;
@@ -3096,7 +3294,7 @@ export function RackDesigner() {
                 onMouseLeave={() => setHoverCable(null)}
                 onClick={() => setSelCable(selCable === c.id ? null : c.id)}
               >
-                <span className={styles.sw} style={{ background: c.color }} />
+                <svg className={styles.piece} viewBox="0 0 34 14" width={27} height={11} role="img" aria-label={FAMILIES[v.family].label} dangerouslySetInnerHTML={{ __html: `<title>${FAMILIES[v.family].label}</title>${cableSwatch({ ...v, color: v.color })}` }} />
                 <span className={styles.ep}>{a?.name}:{pn(a, c.aEnd.ifaceId)} → {b?.name}:{pn(b, c.bEnd.ifaceId)}</span>
                 {c.label && <span className={styles.lbl}>{c.label}</span>}
                 {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two rooms. Measure the way it takes.">length not known</span>}
@@ -3107,6 +3305,12 @@ export function RackDesigner() {
                 >
                   ×
                 </button>
+                {note && (
+                  <span className={styles.fixNote}>
+                    {note.text}
+                    {note.fixable && <button className={styles.btn} style={{ fontSize: 11 }} onClick={(e) => { e.stopPropagation(); requestDialog({ dialog: 'join', cableId: c.id }); }}>Put right…</button>}
+                  </span>
+                )}
                 {!!lanes.routes.get(c.id)?.length && (
                   <span className={styles.route}>via {routeLabel(lanes.routes.get(c.id)!)}</span>
                 )}
@@ -3118,6 +3322,27 @@ export function RackDesigner() {
       </div>
 
       {roomOverlays()}
+      {joining && (
+        <JoinWindow
+          found={joining.found}
+          count={joining.count}
+          at={joining.at}
+          error={joinError}
+          onClose={() => setJoining(null)}
+          onChoose={(how, remember) => {
+            const now = joining;
+            setJoining(null);
+            // Remembered first, so that the strip's Undo takes back the cable and not the answer.
+            if (remember) s().rememberJoin(now.found.case, 'asIs' in how ? 'as-is' : how.way.key);
+            const why = now.run(how);
+            if (why) {
+              if (remember) s().undo();
+              setJoinError(why);
+              setJoining(now);
+            }
+          }}
+        />
+      )}
       {exportOpen && handoff && (
         <div className={styles.exportBackdrop} onClick={() => setExportOpen(false)} onKeyDown={overlayEscape}>
           <div className={styles.exportDrawer} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Export handoff">

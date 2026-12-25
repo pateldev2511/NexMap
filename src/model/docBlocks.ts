@@ -49,16 +49,22 @@ export interface LegendEntry {
  * Collapse cables to distinct colors, joining the labels seen for each. Unlabeled
  * cables contribute "(unlabeled)". Sorted by color for a stable legend.
  */
-export function legendEntries(cables: { color: string; label?: string }[]): LegendEntry[] {
+export function legendEntries(cables: { color: string; label?: string; /** What the cable is, when that is known. */ kindName?: string }[]): LegendEntry[] {
   const byColor = new Map<string, Set<string>>();
+  const kinds = new Map<string, Set<string>>();
   for (const c of cables) {
+    if (c.kindName) kinds.set(c.color, (kinds.get(c.color) ?? new Set()).add(c.kindName));
     const set = byColor.get(c.color) ?? new Set<string>();
     set.add(c.label?.trim() || '(unlabeled)');
     byColor.set(c.color, set);
   }
   return [...byColor.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([color, labels]) => ({ color, label: [...labels].join(', ') }));
+    .map(([color, labels]) => {
+      const kind = [...(kinds.get(color) ?? [])].join(', ');
+      const names = [...labels].join(', ');
+      return { color, label: !kind ? names : names === '(unlabeled)' ? kind : `${kind}: ${names}` };
+    });
 }
 
 /**

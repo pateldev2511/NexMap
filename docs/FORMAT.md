@@ -33,6 +33,8 @@ locally.
   "invariants":  [ "rule-id", ... ],  // built-in rules the design declares (v6)
   "customRules": [ CustomRuleSpec, ... ], // authored role-based rules (v7)
   "enforcedRules": [ "rule-id", ... ], // optional: declared rules that are enforced
+  "portLayouts":  [ PortLayout, ... ], // optional: saved fronts and backs of devices
+  "joinChoices":  { "case": "way" },   // optional: remembered answers about what goes in between
   "interfaces":   [],            // reserved, preserved verbatim
   "assets":       [],            // reserved, preserved verbatim
   "customFields": []             // reserved, preserved verbatim
@@ -72,6 +74,26 @@ The authoritative TypeScript types live in
   location itself. The place's `extra` may hold `roomColor` (`#rrggbb`), `rackRoom` (`true`: it stays
   among the racks when it is empty) and `rackRoomAt` (which room of the row it is while it is empty,
   from 0). Builds that don't know them keep them. The height above the floor is not stored.
+- **What a device is built of** is optional. `Device.parts` lists its parts: `id`, `kind` (`ports`, `supply`,
+  `network-card`, `storage-adapter`, `management`, `console`, `usb`, `stacking`, `uplinks`, `line-card`, `fans` or `bay`,
+  an empty place), and optionally `name`, `side` (`front` or `rear`; absent is front), `x` and `y` (millimetres from the top
+  left corner of that side; a full-width face is 450 wide and a U 44.45 high; absent is wherever there is room), `rows`,
+  `pattern` (`Gi1/0/{n}`), and for supplies `watts`, `feed` (`A` or `B`) and `hotSwap`. `Interface.partId` names the part a
+  port is on. `Device.redundancy` is `none`, `n+1` or `n+n`. Where a device has supplies, NexMap keeps `powerFeed` in
+  step with their feeds, so builds that don't know parts count the power as well as they can. A device without parts is
+  drawn as before, and nothing of this is written for it.
+- **What goes in between two ports.** `Interface.kind` is the connector, in words such as `SFP+`, `LC single-mode` or
+  `C14`. `Interface.module` is what is in a cage: a key such as `10gbase-t` (all of them are in
+  [`src/model/modules.ts`](../src/model/modules.ts)) or somebody's own words. `RackCable.kind` is what the cable is, only
+  when somebody or an answer said so: `cat5e`, `cat6`, `cat6a`, `cat8`, `om3`, `om4`, `om5`, `os2`, `dac`, `aoc`, `breakout`,
+  `stacking`, `power`, `console`, `coax`, `usb` or `phone`. Without it, it is worked out from the ends and never written.
+  Up to four cables of the kind `breakout` may share a QSFP or MPO port. `asIs: true` on a rack cable or a link marks one
+  that lacks something on purpose. A media converter is an ordinary device of type `generic` with two ports and a supply.
+- **`joinChoices`** (optional, top level) keeps answers for the design, by case: `{ "cage-jack": "copper-1g" }`; `as-is`
+  leaves them as they are. **`portLayouts`** (optional, top level) are fronts and backs somebody saved: `id`, `name`,
+  `type`, `ruSpan`, `redundancy`, `parts` and `interfaces`. Both are absent while they are empty. Builds that don't know
+  any of these fields keep them; one that deletes a part-aware device's port leaves `partId` pointing at nothing,
+  which counts as no part.
 - **Text objects carry ordered `blocks`** (v4), not flat `text`/`heading` fields.
 
 ## A complete v8 file

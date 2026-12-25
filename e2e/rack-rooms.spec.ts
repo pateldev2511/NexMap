@@ -139,7 +139,7 @@ for (const slow of [1, 8]) {
       await sign(page, 'Servers').click({ modifiers: ['ControlOrMeta'] });
       await expect(picked(page, '2 racks picked')).toBeVisible();
       await hold(page, 'Storage', await under(page, 'Workshop', 0.95));
-      await expect(page.getByText('to Workshop')).toBeVisible();
+      await expect(page.getByText('to Workshop').locator('visible=true').first()).toBeVisible();
       await expect(page.getByTestId('rack-slot')).toBeVisible();
       await page.mouse.up();
       await shows(page, ['Server room: Servers', 'Workshop: Workshop Network Storage']);

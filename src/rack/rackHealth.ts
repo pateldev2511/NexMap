@@ -13,7 +13,7 @@
  */
 import type { Device, RackCable, ValidationIssue } from '@/model/types';
 import { cutVerticesAndBridges } from '@/lib/health';
-import { differentMedia, misfit } from '@/model/portFit';
+import { cableNotes } from '@/model/cableChecks';
 
 export interface CablingReport {
   issues: ValidationIssue[];
@@ -135,14 +135,8 @@ export function analyzeCabling(devices: Device[], cables: RackCable[]): CablingR
     if (ia?.speed && ib?.speed && ia.speed !== ib.speed) {
       push('rack-speed-mismatch', `Speed mismatch: ${nameOf(c.aEnd.deviceId)}:${ia.name} is ${ia.speed} but ${nameOf(c.bEnd.deviceId)}:${ib.name} is ${ib.speed} — the link negotiates down.`, [c.id]);
     }
-    // The designer refuses these, so they come from an import, an older project, or a port edited later.
-    const why = a && b && ia && ib && misfit({ device: a, iface: ia }, { device: b, iface: ib });
-    if (why) {
-      push('rack-port-misfit', `Ports don't fit: ${nameOf(c.aEnd.deviceId)}:${ia.name} and ${nameOf(c.bEnd.deviceId)}:${ib.name}. ${why}`, [c.id]);
-    }
-    if (a && b && ia && ib && differentMedia({ device: a, iface: ia }, { device: b, iface: ib })) {
-      push('rack-media-mismatch', `Media mismatch: ${nameOf(c.aEnd.deviceId)}:${ia.name} is ${ia.kind} but ${nameOf(c.bEnd.deviceId)}:${ib.name} is ${ib.kind}.`, [c.id]);
-    }
+    // What the plugs, the modules and the length say: imports, older projects, ports edited later.
+    for (const note of cableNotes(c, (id) => devById.get(id))) push(note.code, note.text, [c.id]);
     if (ia?.vlan != null && ib?.vlan != null && ia.vlan !== ib.vlan) {
       push('rack-vlan-mismatch', `VLAN mismatch: ${nameOf(c.aEnd.deviceId)}:${ia.name} is VLAN ${ia.vlan} but ${nameOf(c.bEnd.deviceId)}:${ib.name} is VLAN ${ib.vlan} — the link won't pass that VLAN untagged.`, [c.id]);
     }

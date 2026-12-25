@@ -112,7 +112,8 @@ export function rackHealthScore(
   // cable with an end here makes its finding this rack's too — a cross-rack run counts
   // against both racks. Each finding counts once per rack however many ids it names.
   const touching = new Set([...inRackIds, ...rackCables.map((c) => c.id)]);
-  const rackIssues = issues.filter((i) => i.objectIds.some((id) => touching.has(id)));
+  // Joined as it is on purpose: somebody has reviewed that one.
+  const rackIssues = issues.filter((i) => i.code !== 'rack-port-as-is' && i.objectIds.some((id) => touching.has(id)));
   const missingLen = rackCables.filter((c) => c.lengthFt == null).length;
   let cabling = 1;
   let cablingRisk = 'Cabling is clean.';

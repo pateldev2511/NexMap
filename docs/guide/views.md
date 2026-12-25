@@ -35,6 +35,7 @@ groups.
 | **Location** | The exact place, from the same sources |
 | **Status** | Planned, active, maintenance or decommissioned |
 | **Vendor** | The **Vendor** field |
+| **Kind of cable** | The **Type** of a connection, else what its two ports take: copper, fibre, DAC and so on. Only connections are coloured |
 
 In the legend:
 

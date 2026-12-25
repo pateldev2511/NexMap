@@ -20,6 +20,7 @@ import {
   normalizeSpeed,
 } from '@/lib/ifaceName';
 import { parseCidr } from '@/lib/ipcidr';
+import { readMedia } from '@/model/modules';
 import {
   CONFIG_IFACE,
   INVENTORY_LINE,
@@ -76,6 +77,9 @@ export interface PortFacts {
   name: string;
   vlan?: Fact<number>;
   speed?: Fact<string>;
+  /** What the port takes, and the module that is in it. */
+  kind?: Fact<string>;
+  module?: Fact<string>;
   ip?: Fact<string>;
   description?: Fact<string>;
   /** Carries several VLANs, so it has no access VLAN. */
@@ -352,6 +356,9 @@ export function parseDeviceFacts(text: string): FactsResult {
       if (id !== undefined) setVlan(p, id, 'status', 3);
     }
     setSpeed(p, normalizeSpeed(tok[d + 1]), 'status', 3);
+    const media = readMedia(tok.slice(d + 2).join(' '), Number(/^(\d+(?:\.\d+)?)G/.exec(normalizeSpeed(tok[d + 1]) ?? '')?.[1] ?? 0));
+    if (media?.kind) p.kind = pick(p.kind, media.kind, 'status', 3, at(p, 'connector'));
+    if (media?.module) p.module = pick(p.module, media.module, 'status', 3, at(p, 'module'));
   };
 
   const vlanPortsFrom = (id: number, list: string): void => {

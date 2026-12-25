@@ -87,7 +87,7 @@ NexMap offers to declare it. See
 | **Tidy up by site…** | [Keeps each site together](sites.md#tidy-up-by-site) |
 | **Hide gear that is only in the rack**, **Show gear that is only in the rack** | [On the diagram only](places.md#gear-that-is-only-in-the-rack) |
 | **Toggle 2D / isometric view**, **Blueprint view** | [Change the view](views.md) |
-| **Color by VLAN**, **Color by Subnet**, **Color by Site**, **Color by Location**, **Color by Status**, **Color by Vendor** | [Colour the diagram](views.md#colour-the-diagram). **Turn colors off** ends it |
+| **Color by VLAN**, **Color by Subnet**, **Color by Site**, **Color by Location**, **Color by Status**, **Color by Vendor**, **Color by Kind of cable** | [Colour the diagram](views.md#colour-the-diagram). **Turn colors off** ends it |
 | **Route selected link(s) around obstacles** | Bends the selected links around devices |
 | **Presentation mode**, **Topology outline (accessible list)** | [Present](present.md#present-your-design), or read the design as a list |
 | **Open in Rack designer**, **Open in Network designer**, **Add racks**, **Add a network diagram** | Change designer, or add the other kind to the project |
@@ -112,6 +112,9 @@ NexMap offers to declare it. See
 | **Paste a parts list into the rack…** | [Mounts gear from a list](racks.md#mount-a-parts-list) |
 | **Connect ports…**, **Cable tool** | [Cable it](cabling.md) |
 | **Find a device in the racks** | Goes to the search box |
+| **Ports and parts of the selected device…** | [Compose its front and back](ports.md) |
+| **Put cables right that need something in between…** | Asks once for each kind of pair. [What goes in between](cabling.md#what-goes-in-between) |
+| **Colour cables by their kind, or by their own colour** | [Tell cables apart](cable-kinds.md#tell-cables-apart) |
 | **Rack row view**, **Single rack view**, **3D rack view**, **Show the other face of the rack (front / rear)** | Change the view |
 | **Show or hide device names on the rack**, **Annotate all devices in the rack**, **Add a title block to the rack**, **Add a cable legend to the rack** | [Finish the drawing](rack-lists.md#finish-the-drawing) |
 | **Export handoff (install packet, cable schedule, BOM, rack elevation)…** | [Hand it over](rack-lists.md) |

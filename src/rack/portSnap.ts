@@ -7,7 +7,7 @@
  *
  * Precedence:
  *   1. directly on a jack             → that jack, free or not
- *   2. over another device            → its FIRST free jack, in port order. Not the nearest:
+ *   2. over another device            → its FIRST free jack that fits, in port order. Not the nearest:
  *                                       "plug it into that" means port 1, then port 2, …
  *   3. in open space, near a jack     → that jack, if free
  *
@@ -19,7 +19,7 @@
  */
 import type { Device, RackCable } from '@/model/types';
 import { isPowerPort } from '@/model/powerPorts';
-import { cableMisfit, misfit } from '@/model/portFit';
+import { cableMisfit, connector, endAt, misfit, ruleFor, isNeeded } from '@/model/portFit';
 import { portAt, portCenter, type PortTarget } from './portHit';
 
 /** How far the magnet reaches, in SCREEN px — it should feel the same at every zoom. */
@@ -75,6 +75,16 @@ export function fitCheck(devices: readonly Device[]): FitCheck {
   return (a, b) => cableMisfit((id) => byId.get(id), a, b);
 }
 
+/** Whether a cable from `a` to `b` takes a module, a converter or another cord. */
+export function betweenCheck(devices: readonly Device[]): (a: PortTarget, b: PortTarget) => boolean {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  return (a, b) => {
+    const [p, q] = [endAt((id) => byId.get(id), a), endAt((id) => byId.get(id), b)];
+    const rule = p && q ? ruleFor(connector(p), connector(q)) : 'fits';
+    return rule !== 'fits' && rule !== 'never' && isNeeded(rule);
+  };
+}
+
 export function deviceBoxAt(
   boxes: readonly DeviceBox[],
   x: number,
@@ -86,6 +96,8 @@ export function deviceBoxAt(
     ) ?? null
   );
 }
+
+const inBox = (b: DeviceBox['box'], p: { x: number; y: number }) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1;
 
 function nearest(ports: readonly PortTarget[], x: number, y: number): PortTarget | null {
   let best: PortTarget | null = null;
@@ -107,6 +119,8 @@ export interface SnapScene {
   used: ReadonlyMap<string, string>;
   power: ReadonlySet<string>;
   misfit: FitCheck;
+  /** Pairs that need something in between: taken only when nothing fits by itself. */
+  between?: (a: PortTarget, b: PortTarget) => boolean;
 }
 
 export function snapPort(
@@ -142,9 +156,11 @@ export function snapPort(
   const over = deviceBoxAt(boxes, x, y);
   if (over) {
     if (over.id === source?.deviceId) return null;
-    const own = ports.filter((p) => p.deviceId === over.id);
+    // A unit has two faces, and only the one under the pointer is meant.
+    const own = ports.filter((p) => p.deviceId === over.id && inBox(over.box, portCenter(p)));
     const fitting = own.filter((p) => sameKind(p) && !whyNot(p));
-    const free = fitting.find(isFree);
+    const extra = (p: PortTarget) => !!source && !!scene.between?.(source, p);
+    const free = fitting.find((p) => isFree(p) && !extra(p)) ?? fitting.find(isFree);
     if (free) return { port: free, free: true };
     const full = nearest(fitting, x, y);
     if (full) return { port: full, free: false };

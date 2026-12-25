@@ -25,6 +25,7 @@ import type {
 } from '@/model/types';
 import { severityRank, validate } from '@/model/validate';
 import { areaFacts, factLines, rackAreas, runsOut, type AreaIndex, type RackArea } from '@/rack/areas';
+import { moduleName } from '@/model/modules';
 import { cableScheduleRows, LENGTH_UNKNOWN } from '@/rack/buildRackSvg';
 import { slotOf, topU } from '@/rack/rackModel';
 import { isBracket, isOnWall, whereItIs } from '@/rack/wall';
@@ -680,11 +681,15 @@ function portMapSection(
       `Showing the first ${shown.length} of ${sorted.length} devices with ports; ${sorted.length - shown.length} omitted.`,
     ];
   }
-  section.subsections = shown.map((d) => ({
+  /** What a port is, only where a design says so. */
+  const socket = (i: Interface) => [i.kind, moduleName(i)].filter(Boolean).join(', with ');
+  section.subsections = shown.map((d) => {
+    const said = (d.interfaces ?? []).some(socket);
+    return {
     id: mint(`Ports ${d.name}`),
     title: d.name,
     table: {
-      columns: ['Port', 'Speed', 'VLAN', 'IP address', 'Connected to'],
+      columns: ['Port', ...(said ? ['Connector'] : []), 'Speed', 'VLAN', 'IP address', 'Connected to'],
       rows: (d.interfaces ?? []).map((i) => {
         const far = [
           ...(peers.get(`${d.id}\u0000i\u0000${i.id}`) ?? []),
@@ -692,6 +697,7 @@ function portMapSection(
         ];
         return [
           i.name,
+          ...(said ? [socket(i)] : []),
           i.speed ?? '',
           i.vlan === undefined ? '' : String(i.vlan),
           i.ip ?? '',
@@ -699,7 +705,8 @@ function portMapSection(
         ];
       }),
     },
-  }));
+    };
+  });
   return section;
 }
 
@@ -821,8 +828,8 @@ function areaSubsection(
             `The table lists the ${plural(rows.length, 'cable')} to other rooms.${known < rows.length ? ' Where the length is not known, measure the way the cable takes.' : ''}`,
           ],
           table: {
-            columns: ['Cable', 'From', 'To', 'In', 'Length'],
-            rows: rows.map((r) => [r.label, r.from, r.to, [r.toRack, r.toArea].filter(Boolean).join(', '), /^\d/.test(r.lengthFt) ? `${r.lengthFt} ft` : r.lengthFt]),
+            columns: ['Cable', 'Kind', 'From', 'To', 'In', 'Length'],
+            rows: rows.map((r) => [r.label, [r.kind, r.modules].filter(Boolean).join('; '), r.from, r.to, [r.toRack, r.toArea].filter(Boolean).join(', '), /^\d/.test(r.lengthFt) ? `${r.lengthFt} ft` : r.lengthFt]),
           },
         }
       : {}),

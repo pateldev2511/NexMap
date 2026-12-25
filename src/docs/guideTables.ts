@@ -3,6 +3,7 @@
  * app: `npm run docs:tables` writes them into docs/guide, and guide.test.tsx fails while a
  * page holds an old one.
  */
+import { DEVICE_LAYOUTS } from '@/rack/deviceLayouts';
 import { RACK_CATALOG } from '@/rack/rackCatalog';
 import { RACK_DEVICE_PRESETS } from '@/rack/rackDevicePresets';
 import { RACK_TEMPLATES } from '@/rack/rackTemplates';
@@ -155,6 +156,20 @@ export function guideTables(): GuideTable[] {
           p.ports ? String(p.ports) : '–',
           p.watts ? `${p.watts} W` : '–',
           p.weightKg ? `${p.weightKg} kg` : '–',
+        ]),
+      ),
+    },
+    {
+      page: 'ports.md',
+      heading: 'Every ready-made layout',
+      markdown: table(
+        ['Layout', 'Height', 'Ports', 'Power supplies', 'What it is'],
+        DEVICE_LAYOUTS.map((l) => [
+          `**${l.label}**`,
+          `${l.span}U`,
+          String(l.parts.reduce((n, p) => n + (p.kind === 'supply' ? 0 : (p.ports ?? []).reduce((m, g) => m + g.count, 0)), 0)),
+          String(l.parts.filter((p) => p.kind === 'supply').length || '–'),
+          l.catalog ? `From the ${l.about}` : l.about,
         ]),
       ),
     },

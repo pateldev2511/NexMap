@@ -46,6 +46,9 @@ place of the dots. For how the tab works, see
 | Interface … carries … links — a physical port usually has one. | Warning | Give each connection its own port |
 | The link … to … joins ports that don't fit. … | Warning | The plugs don't go together, such as RJ45 and a power inlet. Choose other ports, or correct the port's **Media / kind**. [What fits what](cabling.md#only-ports-that-fit) |
 | The cable … to … joins ports that don't fit. … | Warning | The same for a cable in a rack. Move its plug, or delete it |
+| The link … to … needs something in between. … | Info | An SFP port and an RJ45 port, for example. Press **Put right…** and choose [what goes in between](cabling.md#what-goes-in-between) |
+| The cable … to … needs something in between. … | Info | The same for a cable in a rack |
+| The cable … to … is joined as it is. … | Info | Somebody chose **Connect as it is**. Press **Put right…** if you know better now |
 | … has no logical connections. | Info | Connect it, or leave it if it stands alone on purpose. For gear that never has links, set **Belongs** to **Only in the rack** |
 | … has no link on the network diagram and no cable in its rack. | Info | It is mounted and nothing is connected to it. Cable it, or draw its link |
 | … is cabled in its rack but has no link on the network diagram. | Info | Draw the connection, so that the diagram matches the rack |
@@ -94,7 +97,10 @@ review**. They are all warnings.
 | … is a single point of failure — losing it splits the cabled network. | Everything behind it depends on it. Add a second path if it matters |
 | The single cable between … and … is critical | Add a second cable, on another route if you can |
 | Speed mismatch: … — the link negotiates down. | The two ports have different speeds. Check that they are right |
-| Media mismatch: … is … but … is … | The two ports take different plugs that a patch cable can still join, such as LC and SC. Order the right cable |
+| Something is missing between … and …. | A module, a converter or another cord. Press **Put right…** in the **Cable schedule** and choose [what goes in between](cabling.md#what-goes-in-between) |
+| Joined as it is: … and …. | The same, and somebody chose to leave it. It doesn't lower the health score |
+| Check the ports … and …. | The plug goes in, but the two are not alike: one is a console, a telephone line, passive PoE or Fibre Channel |
+| Check the length of the cable between … and …. | It is longer than its kind [goes at that speed](cable-kinds.md#how-far-they-go), or the kind isn't made for the speed |
 | VLAN mismatch: … — the link won't pass that VLAN untagged. | The two ports are on different VLANs |
 | Ports don't fit: … and …. | The plugs don't go together. Move the plug, or correct the port's **Media / kind**. NexMap refuses such a cable, so it comes from an import, an older project or a port you changed |
 | … is cabled but not mounted in any rack. | Mount the device, or remove the cable |

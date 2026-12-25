@@ -29,6 +29,7 @@ import {
   AIM_SCALE,
   SNAP_REACH_PX,
   portKey,
+  betweenCheck,
   fitCheck,
   powerPortKeys,
   snapPort,
@@ -44,7 +45,10 @@ import { createRoomKit, exitCurve, exitSide, planRooms, WALL_Z, type RoomPlan } 
 import { groupRuns, rackAreas, runLabel, runsOut, type AreaIndex, type RackArea } from './areas';
 import { buildOf, isBracket, isShutBehind } from './wall';
 import { hangs } from './bracketArt';
-import { cableMesh, createPlugKit, route, type CableEnd, type Run } from './rack3dCables';
+import { cableRadius, cableViews, type CableView } from './cableLook';
+import { openLegs } from './joining';
+import { hasRearPorts } from './portLayouts';
+import { cableMesh, createPlugKit, plugShape, route, type CableEnd, type PlugShape, type Run } from './rack3dCables';
 import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, holesFor, neutralMetal, readFace, type GearParts } from './rack3dGear';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
 
@@ -60,6 +64,8 @@ export interface Scene3DProps {
   areas?: readonly RackArea[];
   devices: Device[];
   cables: RackCable[];
+  /** How each cable is drawn. Absent: by its kind, all of them shown. */
+  cableViews?: ReadonlyMap<string, CableView>;
   selectedId: string | null;
   selectedCableId: string | null;
   host: CablingHost;
@@ -100,6 +106,8 @@ interface DeviceEntry {
   h: number;
   len: number;
   ports: PortTarget[];
+  /** The ports on its back, in the pixels of that face. */
+  rearPorts: PortTarget[];
 }
 
 interface PortPlace extends CableEnd {
@@ -112,6 +120,8 @@ interface Hit {
   /** Faceplate px, when a device's own face was hit. */
   x: number;
   y: number;
+  /** Its back was hit, which has ports of its own. */
+  back?: boolean;
   port: PortTarget | null;
 }
 
@@ -390,7 +400,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     // What hangs from a bracket is as long as it is deep.
     const len = spot.bracket && !rail ? Math.min(hangs(rack, d).px, spot.bracket === 'up' || spot.bracket === 'down' ? spot.top - 30 : BAY_W + spot.faceZ) : chassisLength(d, spot.faceZ * 2);
     const front = artSvg(d, r.w, r.h, 'front');
-    const rear = full && !rail ? artSvg(d, r.w, r.h, 'rear') : '';
+    const rear = (full || hasRearPorts(d)) && !rail ? artSvg(d, r.w, r.h, 'rear') : '';
     const sig = `${spot.x},${spot.base},${spot.z},${spot.faceZ},${spot.bracket}|${r.x},${r.y}|${rack.ruHeight}|${slot.side}|${len}|${d.type}|${d.name}|${front}|${rear}`;
     const old = entries.get(d.id);
     if (old?.sig === sig) return false;
@@ -411,9 +421,10 @@ export function createRackScene(container: HTMLElement): RackScene {
     mesh.userData = { kind: 'device', id: d.id };
     gear.add(mesh);
     mesh.updateMatrix();
-    const ports = devicePortLayout(d, { x: 0, y: 0, w: r.w, h: r.h }).map((p) => ({
+    const portsOn = (face: 'front' | 'rear') => devicePortLayout(d, { x: 0, y: 0, w: r.w, h: r.h }, face).map((p) => ({
       deviceId: d.id, ifaceId: p.ifaceId, x: p.x, y: p.y, w: p.w, h: p.h,
     }));
+    const [ports, rearPorts] = [portsOn('front'), rear ? portsOn('rear') : []];
 
     const [art, rearArt] = [readFace(front), rear ? readFace(rear) : null];
     const plate = (svg: string, tint: string, holes: Parameters<typeof faceGeometry>[2], behind: boolean) => {
@@ -439,16 +450,17 @@ export function createRackScene(container: HTMLElement): RackScene {
     outlines.add(outline);
 
     entries.set(d.id, {
-      sig, mesh, outline, faces: plates, svgs: rear ? [front, rear] : [front], w: r.w, h: r.h, len, ports,
-      parts: buildGear({ device: d, w: r.w, h: r.h, len, ports, front: art, rear: rearArt, matrix: mesh.matrix }),
+      sig, mesh, outline, faces: plates, svgs: rear ? [front, rear] : [front], w: r.w, h: r.h, len, ports, rearPorts,
+      parts: buildGear({ device: d, w: r.w, h: r.h, len, ports, rearPorts, front: art, rear: rearArt, matrix: mesh.matrix }),
     });
     const power = powerPortKeys([d]);
-    for (const p of ports) {
+    const about = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    for (const [p, out] of [...ports.map((p) => [p, 1] as const), ...rearPorts.map((p) => [p, -1] as const)]) {
       places.set(portKey(p), {
         port: p,
-        pos: new THREE.Vector3(p.x + p.w / 2 - r.w / 2, r.h / 2 - (p.y + p.h / 2), len / 2).applyMatrix4(mesh.matrix),
-        normal: new THREE.Vector3(0, 0, flip).transformDirection(spot.frame),
-        turn: mesh.quaternion.clone(),
+        pos: new THREE.Vector3(out * (p.x + p.w / 2 - r.w / 2), r.h / 2 - (p.y + p.h / 2), (out * len) / 2).applyMatrix4(mesh.matrix),
+        normal: new THREE.Vector3(0, 0, flip * out).transformDirection(spot.frame),
+        turn: out === 1 ? mesh.quaternion.clone() : mesh.quaternion.clone().multiply(about),
         spot,
         top: spot.top,
         power: power.has(portKey(p)),
@@ -468,7 +480,7 @@ export function createRackScene(container: HTMLElement): RackScene {
       f.geometry.dispose();
       f.material.dispose();
     }
-    for (const p of e.ports) places.delete(portKey(p));
+    for (const p of [...e.ports, ...e.rearPorts]) places.delete(portKey(p));
     entries.delete(id);
   }
 
@@ -492,10 +504,14 @@ export function createRackScene(container: HTMLElement): RackScene {
     const sel = props.selectedCableId;
     const picked: Run[] = [];
     const rest: Run[] = [];
-    const ends: Record<'picked' | 'rest', { at: PortPlace; color: string }[]> = { picked: [], rest: [] };
+    const ends: Record<'picked' | 'rest', { at: PortPlace; color: string; shape: PlugShape }[]> = { picked: [], rest: [] };
     const linked = new Set<string>();
     const homeOf = new Map(props.devices.map((d) => [d.id, d.rackId]));
+    const views = props.cableViews ?? cableViews(props.cables, props.devices);
+    const [dimmed, dimEnds]: [Run[], { at: PortPlace; color: string; shape: PlugShape }[]] = [[], []];
     props.cables.forEach((c, i) => {
+      const v = views.get(c.id);
+      if (!v || (v.hide && c.id !== sel)) return;
       const a = places.get(portKey(c.aEnd));
       const b = places.get(portKey(c.bEnd));
       if (c.id === held) return;
@@ -509,8 +525,8 @@ export function createRackScene(container: HTMLElement): RackScene {
           if (!curves.has(c.id)) curves.set(c.id, curve);
           linked.add(key);
           const mine = c.id === sel;
-          (mine ? picked : rest).push({ id: c.id, curve, color: c.color, radius: 2.9 + (mine ? 1 : 0) });
-          ends[mine ? 'picked' : 'rest'].push({ at: end, color: c.color });
+          (mine ? picked : v.dim ? dimmed : rest).push({ id: c.id, curve, color: v.color, radius: cableRadius(v.family) + (mine ? 1 : 0) });
+          (mine ? ends.picked : v.dim ? dimEnds : ends.rest).push({ at: end, color: v.color, shape: plugShape(v.family) });
         }
         return;
       }
@@ -519,12 +535,14 @@ export function createRackScene(container: HTMLElement): RackScene {
       const curve = route(a, b.pos, b, i % 5, i);
       curves.set(c.id, curve);
       linked.add(portKey(c.aEnd)).add(portKey(c.bEnd));
-      (mine ? picked : rest).push({ id: c.id, curve, color: c.color, radius: (a.power || b.power ? 3.9 : 2.9) + (mine ? 1 : 0) });
-      ends[mine ? 'picked' : 'rest'].push({ at: a, color: c.color }, { at: b, color: c.color });
+      const shape = plugShape(v.family);
+      (mine ? picked : v.dim ? dimmed : rest).push({ id: c.id, curve, color: v.color, radius: cableRadius(v.family) + (mine ? 1 : 0) });
+      (mine ? ends.picked : v.dim ? dimEnds : ends.rest).push({ at: a, color: v.color, shape }, { at: b, color: v.color, shape });
     });
     const dim = picked.length > 0;
     if (picked.length) cords.add(cableMesh(picked, jacket, true), ...plugKit.make(ends.picked));
     if (rest.length) cords.add(cableMesh(rest, dim ? jacketFaint : jacket, true), ...plugKit.make(ends.rest, dim ? 0.3 : 1));
+    if (dimmed.length) cords.add(cableMesh(dimmed, jacketFaint, true), ...plugKit.make(dimEnds, 0.3));
     for (const o of cords.children) if (o.userData.kind === 'cable') o.castShadow = (o as THREE.Mesh).material === jacket;
     gearKit.link(linked);
     renderer.shadowMap.needsUpdate = true;
@@ -631,10 +649,11 @@ export function createRackScene(container: HTMLElement): RackScene {
     if (body) {
       const id = body.object.userData.id as string;
       const e = entries.get(id)!;
-      const face = body.face?.materialIndex === 4 && body.uv;
+      const back = body.face?.materialIndex === 5 && e.rearPorts.length > 0;
+      const face = (body.face?.materialIndex === 4 || back) && body.uv;
       const x = face ? face.x * e.w : e.w / 2;
       const y = face ? (1 - face.y) * e.h : e.h / 2;
-      hit = { kind: 'device', id, x, y, port: face ? portAt(e.ports, x, y) : null };
+      hit = { kind: 'device', id, x, y, ...(back ? { back } : {}), port: face ? portAt(back ? e.rearPorts : e.ports, x, y) : null };
     }
     if (!cord || (body && body.distance < cord.distance)) return hit;
     const id = (cord.object.userData.ids as string[])[cord.instanceId!]!;
@@ -652,14 +671,20 @@ export function createRackScene(container: HTMLElement): RackScene {
     const d = props?.devices.find((k) => k.id === p.deviceId);
     return `${d?.name ?? 'Device'} · ${d?.interfaces?.find((i) => i.id === p.ifaceId)?.name ?? 'port'}`;
   };
+  /** Ports whose breakout cable has a leg left take one more. */
+  function withoutOpenLegs(used: Map<string, string>) {
+    for (const k of openLegs(props!.cables, (id) => props!.devices.find((d) => d.id === id))) used.delete(k);
+    return used;
+  }
   function snapHit(hit: Hit | null, source: PortTarget | null): PortSnap | null {
     if (!props || hit?.kind !== 'device') return null;
     const e = entries.get(hit.id)!;
     return snapPort(
       {
-        ports: e.ports,
+        ports: hit.back ? e.rearPorts : e.ports,
         boxes: [{ id: hit.id, box: { x: 0, y: 0, w: e.w, h: e.h } }],
-        used: usedPorts(props.cables, grip?.replug?.cableId),
+        used: withoutOpenLegs(usedPorts(props.cables, grip?.replug?.cableId)),
+        between: betweenCheck(props.devices),
         power: powerPortKeys(props.devices),
         misfit: fitCheck(props.devices),
       },
@@ -907,7 +932,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     const d = props.devices.find((k) => k.id === hit.id);
     props.onHint({
       ...local(e),
-      text: hit.kind === 'cable' ? 'Cable — click to select' : hit.port ? nameOf(hit.port) : `${d?.name ?? ''}${hit.id === props.selectedId ? ' · drag to move' : ''}`,
+      text: hit.kind === 'cable' ? (props.cableViews?.get(hit.id)?.title.split('\n').slice(0, 2).join(' · ') ?? 'Cable') : hit.port ? nameOf(hit.port) : `${d?.name ?? ''}${hit.id === props.selectedId ? ' · drag to move' : ''}`,
       tone: 'info',
     });
   };
@@ -1075,7 +1100,8 @@ export function createRackScene(container: HTMLElement): RackScene {
       `${next.selectedCableId}|` +
       cables.map((c) => {
         const spot = (k: string) => places.get(k)?.pos.toArray().map(Math.round).join();
-        return `${c.id}${c.color}${spot(portKey(c.aEnd))}${spot(portKey(c.bEnd))}`;
+        const v = next.cableViews?.get(c.id);
+        return `${c.id}${v ? `${v.color}${v.family}${v.dim ?? ''}${v.hide ?? ''}` : `${c.color}${c.kind ?? ''}`}${spot(portKey(c.aEnd))}${spot(portKey(c.bEnd))}`;
       }).join('|');
     if (cs !== cableSig) {
       cableSig = cs;

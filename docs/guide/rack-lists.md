@@ -18,11 +18,11 @@ Each file is named after what it covers, such as `all-racks-cables.csv`.
 | Card | Buttons | What you get |
 | --- | --- | --- |
 | **Install packet** | **PDF**, **PNG** | The drawing, and tables of every cable, power cord and power strip. The PDF puts each face on a page of its own, and the tables at a size you can read on site. With rooms, each has a section: its drawing, its racks with their space, power and weight, its note, and the cables to other rooms |
-| **Cable schedule** | **CSV** | Every cable: room, rack, U and port at both ends, colour, label and length. The length of a cable between rooms that nobody has measured is `not known` |
-| | **Power cords** | Which outlet each cord goes into (CSV) |
+| **Cable schedule** | **CSV** | Every cable: room, rack, U and port at both ends, colour, label, length, [kind](cable-kinds.md#tell-cables-apart) and the modules at its ends. The length of a cable between rooms that nobody has measured is `not known` |
+| | **Power cords** | Which outlet each cord goes into, and which supply of a device that has them (CSV) |
 | | **Power strips** | The rating and load of each strip and UPS, now and if the other feed fails (CSV) |
 | | **Auto-length** | Not an export: fills in missing cable lengths first |
-| **Inventory audit** | **BOM** | A bill of materials (CSV): how many of each model, with power and weight. Always for the whole project, whatever you chose above |
+| **Inventory audit** | **BOM** | A bill of materials (CSV): how many of each model, with power and weight. Below the total: the modules, the power supplies and cards, and the cables by kind and length. Always for the whole project, whatever you chose above |
 | **Labels** | **Print labels…** | See [Print labels](labels.md) |
 | **Rack elevation** | **PDF**, **PNG** | The drawing on its own, as you see it |
 
@@ -35,6 +35,9 @@ in the list has a total only when every device in it has a price.
 > Before you export, look at the **Inventory** part of the
 > [health score](power.md#the-health-score), and give everything a name, a model and an
 > asset tag. The lists are only as good as what you typed.
+
+In the drawings, each kind of cable has [its own look](cable-kinds.md#tell-cables-apart), and a key below
+the racks explains the signs. They tell apart in black and white too.
 
 ## Finish the drawing
 

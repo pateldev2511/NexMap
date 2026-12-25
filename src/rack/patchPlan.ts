@@ -10,7 +10,7 @@
  * port already held by another cable is reported as a conflict, never patched around.
  */
 import type { Device, Link, RackCable, RackCableEnd } from '@/model/types';
-import { carriesPower, misfit } from '@/model/portFit';
+import { carriesPower, connector, isNeeded, misfit, ruleFor, type PortAt } from '@/model/portFit';
 import type { AreaIndex } from './areas';
 import { estimateCableLengthFt } from './cableLength';
 
@@ -81,6 +81,11 @@ function labelCounter(cables: RackCable[]): () => string {
   }
   return () => `P-${String(++n).padStart(3, '0')}`;
 }
+
+const joinsPlainly = (a: PortAt, b: PortAt): boolean => {
+  const rule = ruleFor(connector(a), connector(b));
+  return rule === 'fits' || (rule !== 'never' && !isNeeded(rule));
+};
 
 export function planPatches(devices: Device[], links: Link[], cables: RackCable[], index: AreaIndex): PatchPlan {
   const byId = new Map(devices.map((d) => [d.id, d]));
@@ -162,16 +167,20 @@ export function planPatches(devices: Device[], links: Link[], cables: RackCable[
     }
     // The first two that go together. A port that can't be told apart is not guessed onto mains.
     let pair: [string, string] | undefined;
-    for (const x of as) {
-      const from = { device: a, iface: x };
-      const to = bs.find((y) => {
-        const at = { device: b, iface: y };
-        return !misfit(from, at) && ((w.pa && w.pb) || carriesPower(from) === carriesPower(at));
-      });
-      if (to) {
-        pair = [x.id, to.id];
-        break;
+    // Those that fit by themselves first; then those that take a module or a converter.
+    for (const plain of [true, false]) {
+      for (const x of as) {
+        const from = { device: a, iface: x };
+        const to = bs.find((y) => {
+          const at = { device: b, iface: y };
+          return !misfit(from, at) && joinsPlainly(from, at) === plain && ((w.pa && w.pb) || carriesPower(from) === carriesPower(at));
+        });
+        if (to) {
+          pair = [x.id, to.id];
+          break;
+        }
       }
+      if (pair) break;
     }
     if (!pair) {
       const why = w.pa && w.pb && misfit({ device: a, iface: as[0]! }, { device: b, iface: bs[0]! });

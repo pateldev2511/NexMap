@@ -4,7 +4,9 @@
  * the dialog + transactional commit are reused. Pure-ish (uses DOMParser, which
  * jsdom provides) so the parsers are unit-tested.
  */
-import { createDevice, createLink } from '@/model/schema';
+import { createDevice, createInterface, createLink } from '@/model/schema';
+import { readMedia } from '@/model/modules';
+import { connector } from '@/model/portFit';
 import type { Device, DeviceType, Link } from '@/model/types';
 import { stripDangerousKeys } from '@/model/migrate';
 import { DESKTOP_FILE_MESSAGE, isDesktopFile } from '@/model/origin';
@@ -508,6 +510,26 @@ function parseImportJson(text: string): unknown {
 }
 
 /**
+ * The ports listed with a device (`interfaces`, and `power_ports` of NetBox), with the connector
+ * where the file says it: NetBox has `type.value`, others a plain `type` or `kind`.
+ */
+function importedPorts(d: Record<string, unknown>): Pick<Device, 'interfaces'> {
+  const rows = [d.interfaces, d.power_ports, d.console_ports].flatMap((x) => (Array.isArray(x) ? x : [])).filter(isRecord).slice(0, 1024);
+  const word = (v: unknown) => (isRecord(v) ? nameText(v.value) ?? nameText(v.label) : nameText(v));
+  const ports = rows.flatMap((r) => {
+    const name = nameText(r.name);
+    if (!name) return [];
+    const said = word(r.type) ?? word(r.kind) ?? word(r.connector);
+    const speed = clip(nameText(r.speed), 40);
+    const media = readMedia(said) ?? (said && connector({ device: { type: 'generic' }, iface: { name: '', kind: said } }).is !== 'unknown' ? { kind: said } : undefined);
+    // NetBox counts in kilobits a second.
+    const gig = /^\d{6,}$/.test(speed ?? '') ? `${Number(speed) / 1_000_000}G` : speed;
+    return [createInterface(name, { ...media, ...(gig ? { speed: gig } : {}) })];
+  });
+  return ports.length ? { interfaces: ports } : {};
+}
+
+/**
  * Parse a NetBox device-list JSON export (`results[]`). Links aren't included. Every
  * row is checked before any field is read: a null/non-object row is skipped with a
  * row-level warning instead of throwing and aborting the whole file.
@@ -557,6 +579,7 @@ export function parseNetboxJson(text: string, layerId: string): ImportResult {
           nested(d.primary_ip, 'address') ?? nested(d.primary_ip4, 'address'),
           MAX_IMPORT_NAME,
         ),
+        ...importedPorts(d),
       }),
     );
   });
@@ -611,6 +634,7 @@ export function parseTopologyJson(text: string, layerId: string): ImportResult {
       ),
       vendor: clip(typeof d.vendor === 'string' ? d.vendor : undefined, MAX_IMPORT_NAME),
       notes: clip(typeof d.notes === 'string' ? d.notes : undefined, MAX_IMPORT_TEXT),
+      ...importedPorts(d),
     });
     devices.push(device);
   });

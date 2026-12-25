@@ -53,7 +53,7 @@ describe('cables', () => {
     const { sw, srv, end } = setup();
     s().connectRackCable(end(srv, 1), end(sw, 0), '#fff');
     expect(misfits()).toEqual([]);
-    s().updateInterface(sw.id, sw.interfaces![0]!.id, { kind: 'LC' });
+    s().updateInterface(sw.id, sw.interfaces![0]!.id, { kind: 'QSFP28' });
     const doc = s().getDocument();
     s().newProject('2026-01-01T00:00:00.000Z');
     s().loadDoc(doc);

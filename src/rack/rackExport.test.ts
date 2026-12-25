@@ -51,7 +51,7 @@ describe('handoffScope — a focused rack', () => {
       ['X-RUN', 'a-core:p1', 'b-core:p1', 'to Rack B'],
     ]);
     const csv = cableScheduleCsv(devices, h.cables, h.schedule).split('\n');
-    expect(csv[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route');
+    expect(csv[0]).toBe('Color,Color name,Label,From rack,From U,From,To rack,To U,To,Cross-rack,VLAN,Length (ft),Route,Kind,Modules');
     expect(csv).toHaveLength(3);
     expect(csv[2]).toContain('"a-core:p1","Rack B"');
   });

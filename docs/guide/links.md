@@ -63,6 +63,11 @@ line. You can hide them with **Show interface labels** in [Settings](settings.md
 Ports that [don't fit](cabling.md#only-ports-that-fit) the one at the other end, such as a
 power inlet and an RJ45 port, are marked and can't be chosen.
 
+If the two need [something in between](cabling.md#what-goes-in-between), such as an SFP port and an
+RJ45 port, a note at the top of the Inspector says so. **Put right…** adds the module, or draws
+the media converter between the two devices. **Type** is worked out from the ports where you
+leave it empty, and [Color by](views.md#colour-the-diagram) **Kind of cable** colours the diagram by it.
+
 A physical port normally has one connection. NexMap warns you if several use the same one.
 
 ## Several VLANs on one connection

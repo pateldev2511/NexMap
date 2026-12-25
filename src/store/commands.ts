@@ -237,6 +237,21 @@ export class RenameProjectCommand implements Command {
   }
 }
 
+/** What a design keeps about its ports as a whole: saved layouts, and answers about what goes in between. */
+export class UpdatePortMemoryCommand implements Command {
+  constructor(
+    readonly label: string,
+    private readonly before: ModelState['portMemory'],
+    private readonly after: ModelState['portMemory'],
+  ) {}
+  apply(s: ModelState) {
+    s.portMemory = this.after;
+  }
+  undo(s: ModelState) {
+    s.portMemory = this.before;
+  }
+}
+
 /**
  * Delete devices (and cascade their incident links) atomically. Captures the full
  * removed set at apply-time so undo restores devices AND links exactly (DA-E6).

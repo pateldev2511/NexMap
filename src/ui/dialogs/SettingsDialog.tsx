@@ -17,7 +17,8 @@ import { canWriteBack, canOpenPicker } from '@/persistence/fsaccess';
 import { clearSnapshots } from '@/persistence/snapshots';
 import { NexIcon, type NexIconName } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
-import { AccentPicker, Pick, Row, Segmented, Slider, Switch } from './SettingsControls';
+import { COLOUR_SETTINGS } from '@/rack/cableColors';
+import { AccentPicker, CableColour, Pick, Row, Segmented, Slider, Switch } from './SettingsControls';
 import { CanvasPreview } from './CanvasPreview';
 import { matchesSetting } from './settingsSearch';
 import shared from './ImportDialog.module.css';
@@ -202,6 +203,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           control: <Switch setting="minimap" label="Minimap" />,
         },
       ],
+    },
+    {
+      id: 'cables',
+      title: 'Cables',
+      icon: 'plug',
+      intro: <p>The colour that new cables get, by what they are. Cables that are there keep theirs.</p>,
+      items: (Object.entries(COLOUR_SETTINGS) as [keyof typeof COLOUR_SETTINGS, string][]).map(([key, label]) => ({
+        label,
+        find: 'cable colour color rack',
+        control: <CableColour setting={key} label={label} />,
+      })),
     },
     {
       id: 'input',

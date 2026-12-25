@@ -95,7 +95,7 @@ describe('cableLanes', () => {
     const titles = rackInsights({ racks: [{ id: 'r1', name: 'MDF', ruHeight: 42 }], devices: [cm, a, b], cables });
     const full = titles.find((t) => t.title === 'Cable manager over capacity')!;
     expect([full.severity, full.detail]).toEqual(['warn', 'cm-01 at U11 dresses 25 cords; a 1U manager holds about 24.']);
-    expect(cableScheduleCsv([cm, a, b], cables.slice(0, 1)).split('\n')[1]).toMatch(/,"cm-01 \(U11\)"$/);
+    expect(cableScheduleCsv([cm, a, b], cables.slice(0, 1)).split('\n')[1]).toMatch(/,"cm-01 \(U11\)","Cat 6",""$/);
 
     const loose = rackInsights({ racks: [], devices: [a, b], cables: cables.slice(0, 12) });
     expect(loose.find((t) => t.title === 'Dense gear without a cable manager')!.detail).toBe(
