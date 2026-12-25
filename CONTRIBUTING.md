@@ -44,6 +44,8 @@ npm run lint && npm test && npm run build && npm run e2e && npm run e2e:preview
 ```
 
 - Add or update tests for any logic change (we prefer too many tests to too few).
+- Something about files, clipboard, pointers, touch or storage? Browsers differ there: run
+  [the tests in Firefox and WebKit](docs/DEVELOPING.md#firefox-safari-and-phones) too. CI does.
 - Keep the diff focused; one logical change per PR.
 - Match the existing code style — Prettier + ESLint are configured
   (`npm run format` applies Prettier).

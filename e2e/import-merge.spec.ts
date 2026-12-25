@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { copyElsewhere } from './support';
 
 /**
  * Command output pasted into a design that already has the device: a review of new,
@@ -127,11 +128,8 @@ test('a second paste of the same output has nothing left to do', async ({ page }
 
 test('pasting on the canvas opens the review when the device is already there', async ({ page }) => {
   await seed(page);
-  await page.evaluate((text) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', text);
-    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, OUTPUT);
+  await copyElsewhere(page, OUTPUT);
+  await page.keyboard.press('ControlOrMeta+v');
   await expect(page.getByRole('dialog', { name: 'Import' }).getByRole('region', { name: 'Conflicts' })).toBeVisible();
   expect((await state(page)).devices).toHaveLength(1);
 });

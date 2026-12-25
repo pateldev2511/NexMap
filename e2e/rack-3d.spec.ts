@@ -7,7 +7,8 @@ import { test, expect, type Page } from '@playwright/test';
  */
 test.use({
   viewport: { width: 1100, height: 700 },
-  launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] },
+  launchOptions: ({ browserName }, use) =>
+    use(browserName === 'chromium' ? { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] } : {}),
 });
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -119,7 +120,7 @@ test('3D: the selected device can be dragged to a new slot; the room does not tu
   expect(await landmark()).toEqual(fixed);
 });
 
-test('3D: a sideways two-finger swipe turns the room', async ({ page }) => {
+test('3D: a sideways two-finger swipe turns the room', { tag: '@desktop' }, async ({ page }) => {
   await page.getByRole('button', { name: /^3D$/ }).click();
   await page.getByRole('button', { name: 'front', exact: true }).click();
   await page.waitForTimeout(1500);
@@ -164,4 +165,48 @@ test('3D: each area is a room, and a wall rack hangs above the gear on the floor
     });
   await expect.poll(async () => (await heights())?.up ?? 0, { timeout: 60_000 }).toBeGreaterThan(60);
   expect((await heights())!.across).toBeGreaterThan(100);
+});
+
+test('3D: gear in a vertical bracket has its ports on top, and is cabled there', async ({ page }) => {
+  await page.getByRole('button', { name: 'New', exact: true }).first().click();
+  await page.getByRole('radio', { name: /^Racks/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Behind the door/ }).click();
+  const discard = page.getByRole('button', { name: /don.t save|discard/i });
+  if (await discard.isVisible().catch(() => false)) await discard.click();
+  await expect(page.locator('[data-bracket-wall]').first()).toBeAttached();
+  const before = await page.evaluate(
+    () => (window as unknown as { __nexmap: { getState(): { rackCablesAll(): unknown[] } } }).__nexmap.getState().rackCablesAll().length,
+  );
+  await page.getByRole('button', { name: /^3D$/ }).click();
+  await expect(page.getByTestId('rack-3d').locator('canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'front', exact: true }).click();
+  const port = (name: string, i: number) =>
+    page.evaluate(
+      ([n, k]) => {
+        const w = window as unknown as {
+          __nexmap: { getState(): { devicesAll(): { id: string; name: string; interfaces?: { id: string }[] }[] } };
+          __rack3d?: { portClient(k: string): { x: number; y: number } | null };
+        };
+        const d = w.__nexmap.getState().devicesAll().find((x) => x.name === n)!;
+        return w.__rack3d?.portClient(`${d.id}:${d.interfaces![k as number]!.id}`) ?? null;
+      },
+      [name, i] as const,
+    );
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await port('home-sw', 17));
+      const still = now !== 'null' && now === last;
+      last = now;
+      return still;
+    }, { intervals: [300], timeout: 60_000 })
+    .toBe(true);
+  // Seen from above: what is nearer the wall is higher in the view.
+  const [near, far] = [(await port('edge-rtr', 3))!, (await port('panel-01', 19))!];
+  expect(near.y).toBeLessThan(far.y - 10);
+  const to = (await port('home-sw', 17))!;
+  await page.mouse.click(far.x, far.y);
+  await page.mouse.move(to.x, to.y, { steps: 3 });
+  await page.mouse.click(to.x, to.y);
+  await schedule(page, before + 1);
 });

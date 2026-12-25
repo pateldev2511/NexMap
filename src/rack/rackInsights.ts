@@ -7,7 +7,7 @@
 import type { Device, Link, Rack, RackCable, ValidationIssue } from '@/model/types';
 import { reconcile } from './reconcile';
 import { rackAreas, type AreaIndex } from './areas';
-import { isOnWall, isShutBehind } from './wall';
+import { isBracket, isOnWall, isShutBehind } from './wall';
 import { fleetBudget, rackBudget } from './rackBudget';
 import { pduFeedCoverage, powerFeedAnalysis } from './rackPower';
 import { airflowViolations } from './rackAirflow';
@@ -114,7 +114,7 @@ export function rackInsights({
     const heavy = over && b!.overWeight && isOnWall(over);
     insights.push({
       id: `capacity-${over?.id ?? 'fleet'}`,
-      title: heavy ? 'Gear too heavy for the wall cabinet' : 'Capacity limit exceeded',
+      title: heavy ? `Gear too heavy for the ${isBracket(over) ? 'wall bracket' : 'wall cabinet'}` : 'Capacity limit exceeded',
       detail: heavy
         ? `${over.name} hangs on a wall with ${kg(b!.weightKg)} of gear in it, and may hold ${kg(b!.maxWeightKg!)}. Move heavy gear to a rack on the floor.`
         : over ? `${over.name} is over its configured power or weight cap.` : 'One rack is over its configured cap.',
@@ -132,9 +132,11 @@ export function rackInsights({
     const b = rackBudget(deep, devices);
     insights.push({
       id: `depth-${deep.id}`,
-      title: b.tooDeep === 0 ? 'Front and rear gear too deep together' : isOnWall(deep) ? 'Gear deeper than the wall cabinet' : 'Gear deeper than the rack',
+      title: b.tooDeep === 0 ? 'Front and rear gear too deep together' : isBracket(deep) ? 'Gear longer than the bracket' : isOnWall(deep) ? 'Gear deeper than the wall cabinet' : 'Gear deeper than the rack',
       detail:
-        b.tooDeep > 0
+        b.tooDeep > 0 && isBracket(deep)
+          ? `${deep.name}: ${b.tooDeep} unit${b.tooDeep === 1 ? ' hangs' : 's hang'} down further than its ${b.depthMm} mm. Hold the lower end as well, or choose a longer bracket.`
+          : b.tooDeep > 0
           ? `${deep.name}: ${b.tooDeep} unit${b.tooDeep === 1 ? ' is' : 's are'} deeper than its ${b.depthMm} mm.`
           : `${deep.name}: a front and a rear unit share a U but don't fit its ${b.depthMm} mm together.`,
       severity: 'warn',
@@ -151,7 +153,7 @@ export function rackInsights({
       insights.push({
         id: `wall-weight-${rack.id}`,
         title: 'What the wall can hold is not known',
-        detail: `${rack.name} hangs on a wall with ${kg(b.weightKg)} of gear in it. Give it a weight cap, and NexMap says when it is too much. The cabinet’s maker and the wall set it.`,
+        detail: `${rack.name} hangs on a wall with ${kg(b.weightKg)} of gear in it. Give it a weight cap, and NexMap says when it is too much. The ${isBracket(rack) ? 'bracket' : 'cabinet'}’s maker and the wall set it.`,
         severity: 'info',
         action: 'review-rack',
         actionLabel: 'Review rack',
@@ -159,6 +161,23 @@ export function rackInsights({
       });
     }
     const behind = devices.filter((d) => d.rackId === rack.id && d.ru != null && slotOf(d).side === 'rear' && slotOf(d).mount === 'rack');
+    // A bracket has one pair of rails, and no channel beside them.
+    const astray = isBracket(rack)
+      ? devices.filter((d) => d.rackId === rack.id && d.ru != null && (slotOf(d).side === 'rear' || slotOf(d).mount === 'rail'))
+      : [];
+    if (astray.length > 0) {
+      const one = astray.length === 1;
+      insights.push({
+        id: `bracket-place-${rack.id}`,
+        title: 'Gear a bracket has no place for',
+        detail: `${rack.name} has rails on its front only. ${one ? `${astray[0]!.name} is` : `${astray.length} units are`} at its rear or side. Move ${one ? 'it' : 'them'} to the front, or to another rack.`,
+        severity: 'warn',
+        action: 'review-rack',
+        actionLabel: 'Review rack',
+        rackId: rack.id,
+        objectIds: astray.map((d) => d.id),
+      });
+    }
     if (isShutBehind(rack) && behind.length > 0) {
       insights.push({
         id: `wall-rear-${rack.id}`,

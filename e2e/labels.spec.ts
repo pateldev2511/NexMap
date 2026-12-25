@@ -63,7 +63,16 @@ test('from the export drawer: pick a start label, save a true-size vector PDF', 
 
   // Clicking the third label of the second row starts there.
   const sheet = dialog.getByTestId('label-sheet');
-  const box = (await sheet.boundingBox())!;
+  // The sheet is drawn to fit once the window has its size.
+  let box = { x: 0, y: 0, width: 0, height: 0 };
+  await expect
+    .poll(async () => {
+      const now = (await sheet.boundingBox())!;
+      const still = now.width === box.width && now.y === box.y;
+      box = now;
+      return still;
+    }, { intervals: [200] })
+    .toBe(true);
   await sheet.click({ position: { x: (box.width * (4.75 + 2 * 40.6 + 19)) / 210, y: (box.height * (10.7 + 21.2 * 1.5)) / 297 } });
   await expect(dialog.getByLabel('Start at label')).toHaveValue('8');
   await expect(dialog.getByTestId('label-count')).toContainText('next free label: 16');

@@ -12,6 +12,10 @@
   height: 100%;
   display: block;
   cursor: default;
+  /* A drag here must never select the lettering: the next press on what is selected would be
+     taken for a native drag, and the browser would swallow Escape and the drop. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .svg.panning {

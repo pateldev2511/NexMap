@@ -1,8 +1,21 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /** Mouse and touchpad behaviour that has to feel the same on every canvas. */
-const pct = async (page: Page) =>
+const shown = async (page: Page) =>
   Number((await page.locator('text=/^\\d+%$/').first().textContent())!.replace('%', ''));
+/** The zoom, once the canvas has stopped fitting itself to the window. */
+async function pct(page: Page) {
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const now = await shown(page);
+      const still = now === last;
+      last = now;
+      return still;
+    }, { intervals: [150] })
+    .toBe(true);
+  return last;
+}
 async function pinch(page: Page, x: number, y: number, total: number) {
   await page.mouse.move(x, y);
   await page.keyboard.down('Control'); // how browsers report a trackpad pinch
@@ -16,7 +29,7 @@ async function rack(page: Page, hasAutosave = false) {
   await page.getByRole('button', { name: /Enterprise core \(42U\)/ }).click();
 }
 
-test('one pinch roughly doubles the size, on the network and rack canvases alike', async ({ page }) => {
+test('one pinch roughly doubles the size, on the network and rack canvases alike', { tag: '@desktop' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Network Designer/ }).click();
   await page.getByRole('button', { name: /Branch office/ }).click();
@@ -33,7 +46,7 @@ test('one pinch roughly doubles the size, on the network and rack canvases alike
   }
 });
 
-test('moving uses a graphics layer, and lets go of it to re-sharpen', async ({ page }) => {
+test('moving uses a graphics layer, and lets go of it to re-sharpen', { tag: '@desktop' }, async ({ page }) => {
   await rack(page);
   const svg = page.getByRole('img', { name: 'All racks' });
   const hint = () => svg.evaluate((el) => (el as unknown as HTMLElement).style.willChange);

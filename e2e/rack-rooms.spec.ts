@@ -66,13 +66,14 @@ async function start(page: Page, example: RegExp, slow: number) {
   await page.getByRole('button', { name: /^Rack Designer/ }).first().click();
   await page.getByRole('button', { name: example }).first().click();
   await expect(page.locator('[data-area]').first()).toBeVisible();
-  if (slow > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow });
+  if (slow > 1 && page.context().browser()?.browserType().name() === 'chromium') await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slow });
   await pause(page);
 }
 
 for (const slow of [1, 8]) {
   test.describe(slow > 1 ? `on a machine ${slow} times slower` : 'at full speed', () => {
     test.setTimeout(slow > 1 ? 240_000 : 60_000);
+    test.skip(({ browserName }) => slow > 1 && browserName !== 'chromium', 'only Chromium can be slowed down');
     const EXAMPLE = /^Server room with three racks/;
     const START = ['Server room: Network Servers Storage', 'Workshop: Workshop'];
 
@@ -335,7 +336,7 @@ test('sixty rooms: found by typing, and the row goes there', async ({ page }) =>
 });
 
 test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: ({ browserName }, use) => use(browserName !== 'firefox') });
   test('a room is looked after with a finger', async ({ page }) => {
     await start(page, /^Server room with three racks/, 4);
     await page.getByRole('button', { name: 'More for Server room' }).first().tap();

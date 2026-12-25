@@ -45,6 +45,7 @@ import { RACK_DEVICE_PRESETS, RACK_PRESET_GROUPS, presetSpan, type RackDevicePre
 import { cableLanes, managerSpanLabel, routeLabel } from './cableLanes';
 import { isCableManager } from './panelKind';
 import { planPatches } from './patchPlan';
+import { isBracket } from './wall';
 import { FLOOR_PRESETS, RACK_PRESETS, WALL_PRESETS, rackFieldsFromPreset, DEFAULT_RACK_PRESET } from './rackTypes';
 import { rackName } from './rackProject';
 import { RackTemplatePicker } from './RackTemplatePicker';
@@ -1466,8 +1467,12 @@ export function RackDesigner() {
   /** The selected devices (a selection made on the network canvas can hold links too). */
   const selectedIds = () => devices.filter((d) => selection.has(d.id)).map((d) => d.id);
 
-  /** Nudge the selection by ±1U (keyboard / inspector), each unit in its own rack. No-op at the end of one. */
-  function nudge(delta: number) {
+  /** Nudge the selection one U up or down the drawing (keyboard / inspector), each unit in its own rack. No-op at the end of one. */
+  function nudge(up: 1 | -1) {
+    // In a vertical bracket U1 is at the top of the drawing, by the wall.
+    const homes = new Set(devices.filter((d) => (multi ? selection.has(d.id) : d.id === selected?.id)).map((d) => d.rackId));
+    const own = racks.filter((r) => homes.has(r.id));
+    const delta = own.length > 0 && own.every(isBracket) ? -up : up;
     if (!multi) {
       const own = racks.find((r) => r.id === selected?.rackId);
       if (!own || !selected || !isMounted(selected, racks)) return;

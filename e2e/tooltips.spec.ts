@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: /Blank project/ }).click();
 });
 
-test('hovering a toolbar control shows the singleton tooltip on document.body', async ({
+test('hovering a toolbar control shows the singleton tooltip on document.body', { tag: '@desktop' }, async ({
   page,
 }) => {
   const tip = page.locator('#nex-tooltip');

@@ -15,7 +15,9 @@ coverage
 test-results/
 playwright-report/
 playwright-report-preview/
+playwright-report-browsers/
 test-results-preview/
+test-results-browsers/
 blob-report/
 .playwright/
 

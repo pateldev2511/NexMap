@@ -29,19 +29,32 @@ function worker(net: Net, precache: string[] = [], at = '/sw.js') {
   const store = new Map<string, Map<string, Response>>();
   const keyOf = (r: string | { url: string }) =>
     typeof r === 'string' ? new URL(r, ORIGIN).href : r.url;
+  type FakeCache = {
+    match: (r: string | { url: string }) => Promise<Response | undefined>;
+    put: (r: string | { url: string }, res: Response) => Promise<void>;
+    keys: () => Promise<{ url: string }[]>;
+    delete: (r: string | { url: string }) => Promise<boolean>;
+  };
+  const handles = new Map<string, FakeCache>();
   const caches = {
-    open: async (name: string) => {
+    open: async (name: string): Promise<FakeCache> => {
       if (!store.has(name)) store.set(name, new Map());
       const entries = store.get(name)!;
-      return {
+      if (handles.has(name)) return handles.get(name)!;
+      const handle: FakeCache = {
         match: async (r: string | { url: string }) => entries.get(keyOf(r))?.clone(),
         put: async (r: string | { url: string }, res: Response) => void entries.set(keyOf(r), res),
         keys: async () => [...entries.keys()].map((url) => ({ url })),
         delete: async (r: string | { url: string }) => entries.delete(keyOf(r)),
       };
+      handles.set(name, handle);
+      return handle;
     },
     keys: async () => [...store.keys()],
-    delete: async (name: string) => store.delete(name),
+    delete: async (name: string) => {
+      handles.delete(name);
+      return store.delete(name);
+    },
   };
   const messages: unknown[] = [];
   const self = {
@@ -107,6 +120,7 @@ function worker(net: Net, precache: string[] = [], at = '/sw.js') {
     activate,
     calls,
     store,
+    open: caches.open,
     cached,
     messages,
     setNet: (n: Net) => (net = n),
@@ -123,6 +137,25 @@ const host =
 
 describe('service worker — install makes the first visit work offline', () => {
   const BUILD = ['/assets/index-a1.js', '/assets/jspdf-b2.js', '/icon.svg'];
+
+  it('does not call itself ready when the browser kept less than it was given', async () => {
+    const sw = worker(host({ '/assets/index-a1.js': 'app', '/assets/jspdf-b2.js': 'pdf', '/icon.svg': 'i' }), BUILD);
+    // WebKit does this with files that a failed install left behind.
+    const cache = await sw.open('nexmap-app-v1');
+    const keep = cache.put;
+    cache.put = async (r, res) => (String(r).includes('jspdf') ? undefined : keep(r, res));
+    expect(await sw.install()).toBe(false);
+  });
+
+  it('a failed install leaves nothing of its own behind, and keeps what the build in use needs', async () => {
+    const files = { '/assets/index-a1.js': 'app', '/assets/jspdf-b2.js': 'pdf', '/icon.svg': 'i' };
+    const sw = worker(host(files), ['/assets/index-a1.js', '/icon.svg']);
+    expect(await sw.install()).toBe(true);
+    const next = worker((url) => (url.endsWith('/broken.js') ? html('gone', 500) : host(files)(url)), [...BUILD, '/broken.js']);
+    next.store.set('nexmap-app-v1', new Map(sw.store.get('nexmap-app-v1')));
+    expect(await next.install()).toBe(false);
+    expect([...next.store.get('nexmap-app-v1')!.keys()].map((u) => new URL(u).pathname).sort()).toEqual(['/', '/assets/index-a1.js', '/icon.svg']);
+  });
 
   it('precaches the page and every build file, lazy chunks included', async () => {
     const sw = worker(host({ '/assets/index-a1.js': 'app', '/assets/jspdf-b2.js': 'pdf', '/icon.svg': 'i' }), BUILD);

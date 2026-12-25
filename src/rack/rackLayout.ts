@@ -9,7 +9,8 @@
 import type { Device, Rack } from '@/model/types';
 import type { RackArea } from './areas';
 import { railChannel, slotOf, topU } from './rackModel';
-import { isOnWall } from './wall';
+import { BRACKET_LENGTH_MM } from './rackTypes';
+import { isBracket, isOnWall } from './wall';
 
 /** Pixels per rack unit. Generous so a 1U panel + its jacks read clearly. */
 export const U_PX = 30;
@@ -29,12 +30,25 @@ export interface Rect {
   h: number;
 }
 
-/** Full pixel size of the cabinet (frame + gutter + bay), front view. */
+/** Drawn pixels per millimetre, up and down. */
+export const PX_PER_MM = U_PX / 44.45;
+
+/** The height of the frame round the bay: the whole rack, but for a bracket. */
+export const frameHeight = (rack: Pick<Rack, 'ruHeight'>): number => FRAME_PAD * 2 + rack.ruHeight * U_PX;
+
+/**
+ * A vertical bracket is drawn twice, one over the other: its faces as they are seen from above,
+ * and under them the gear from the front, as it hangs down the wall. This is how far down the
+ * bracket itself reaches in the lower one.
+ */
+export const bracketReach = (rack: Pick<Rack, 'depthMm'>): number =>
+  Math.min(1200, Math.max(120, rack.depthMm ?? BRACKET_LENGTH_MM)) * PX_PER_MM;
+
+/** Full pixel size of the rack (frame + gutter + bay), front view, with what hangs from a bracket. */
 export function cabinetSize(rack: Rack): { width: number; height: number } {
-  const bayH = rack.ruHeight * U_PX;
   return {
     width: FRAME_PAD * 2 + GUTTER_PX + BAY_W,
-    height: FRAME_PAD * 2 + bayH,
+    height: frameHeight(rack) + (isBracket(rack) ? bracketReach(rack) : 0),
   };
 }
 
@@ -50,13 +64,15 @@ export function bayOrigin(offsetX = 0, offsetY = 0): { x: number; y: number } {
   return { x: offsetX + FRAME_PAD + GUTTER_PX, y: offsetY + FRAME_PAD };
 }
 
-/** Drawn pixels per millimetre, up and down. */
-const PX_PER_MM = U_PX / 44.45;
 /** A rack on a wall hangs with its top about this high, so that people can reach it. */
 const REACH_PX = 2000 * PX_PER_MM;
 const LOWEST_PX = 300 * PX_PER_MM;
+/** Gear in a bracket hangs lower: people have to look down into its ports. */
+const BRACKET_TOP_PX = 1500 * PX_PER_MM;
 /** With no floor rack to compare with, the empty wall under them is cut short to this. */
 const CUT_PX = 150;
+/** The same under a bracket, so that there is room for gear that is longer than it. */
+const BRACKET_CUT_PX = 330;
 
 /**
  * How far above the floor each rack's lower edge is drawn: 0 for one that stands there. To
@@ -64,10 +80,12 @@ const CUT_PX = 150;
  * and `cut` says so.
  */
 export function rackLifts(racks: readonly Rack[]): { lifts: number[]; cut: boolean } {
-  const lifts = racks.map((r) => (isOnWall(r) ? Math.max(LOWEST_PX, REACH_PX - cabinetSize(r).height) : 0));
+  const lift = (r: Rack) => (isBracket(r) ? BRACKET_TOP_PX - bracketReach(r) : REACH_PX - cabinetSize(r).height);
+  const lifts = racks.map((r) => (isOnWall(r) ? Math.max(LOWEST_PX, lift(r)) : 0));
   const low = Math.min(...lifts);
-  if (racks.length === 0 || low <= CUT_PX) return { lifts, cut: false };
-  return { lifts: lifts.map((l) => l - low + CUT_PX), cut: true };
+  const least = racks.some(isBracket) ? BRACKET_CUT_PX : CUT_PX;
+  if (racks.length === 0 || low <= least) return { lifts, cut: false };
+  return { lifts: lifts.map((l) => l - low + least), cut: true };
 }
 
 /** Between one area and the next, where cables between them are seen to leave. */
@@ -170,11 +188,24 @@ export function rowLayout(
   return { placements, zones, width: x - AREA_GAP, height, cut };
 }
 
-/** y (top) of a given U row's top edge within the bay. U1 sits at the bottom. */
+/**
+ * y (top) of a given U row's top edge within the bay. U1 sits at the bottom; in a bracket, seen
+ * from above with the wall at the top, it is the row nearest the wall.
+ */
 export function uToY(rack: Rack, ru: number, ruSpan: number): number {
+  if (isBracket(rack)) return (ru - 1) * U_PX;
   // The top unit (ru+span-1) determines the top edge.
   return (rack.ruHeight - topU({ ru, ruSpan })) * U_PX;
 }
+
+/** The U at this y within the bay, whatever is there; outside the bay, the nearest one. */
+export function uAtY(rack: Rack, y: number): number {
+  const row = Math.max(0, Math.min(rack.ruHeight - 1, Math.floor(y / U_PX)));
+  return isBracket(rack) ? row + 1 : rack.ruHeight - row;
+}
+
+/** How many U further one step up the drawing is: 1, or -1 in a bracket. */
+export const stepUp = (rack: Rack): 1 | -1 => (isBracket(rack) ? -1 : 1);
 
 /**
  * Device rectangle in BAY-LOCAL pixels (front view). Honors half-width bays.
@@ -196,7 +227,7 @@ export function deviceRect(rack: Rack, device: Device): Rect {
 
 /** y of a U-number label's vertical center within the gutter (1-based U). */
 export function uLabelCenterY(rack: Rack, u: number): number {
-  return (rack.ruHeight - u) * U_PX + U_PX / 2;
+  return uToY(rack, u, 1) + U_PX / 2;
 }
 
 export interface PortRect extends Rect {

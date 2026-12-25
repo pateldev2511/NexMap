@@ -113,7 +113,7 @@ const untilStored = (page: Page) =>
     .poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/app/'))?.active), { timeout: 15_000 })
     .toBe(true);
 
-test('a returning visitor gets the website at / and their project at /app/, online and offline', async ({ page }) => {
+test('a returning visitor gets the website at / and their project at /app/, online and offline', async ({ page, browserName }) => {
   const saved = await useOldApp(page);
   moveSite();
 
@@ -128,8 +128,8 @@ test('a returning visitor gets the website at / and their project at /app/, onli
   await expectProjectInApp(page, saved);
 
   // Nothing answers for `/` any more, least of all the old app.
-  await expect(page.goto(at('/'))).rejects.toThrow(/ERR_CONNECTION_REFUSED/);
-  await expect(page).toHaveURL(/^chrome-error:/); // let the browser's own error page settle
+  await expect(page.goto(at('/'))).rejects.toThrow(/ERR_CONNECTION_REFUSED|Could not connect|NS_ERROR_CONNECTION_REFUSED/);
+  if (browserName === 'chromium') await expect(page).toHaveURL(/^chrome-error:/); // let the browser's own error page settle
   await host.start();
   await page.goto(at('/'));
   await expect(page).toHaveTitle(SITE_TITLE);

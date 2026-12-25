@@ -76,7 +76,7 @@ for (const [width, height] of [
 }
 
 test.describe('touch', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.use({ hasTouch: true, isMobile: ({ browserName }, use) => use(browserName !== 'firefox'), viewport: { width: 390, height: 844 } });
 
   test('toolbar actions can be tapped on a phone', async ({ page }) => {
     await openBranchOffice(page);

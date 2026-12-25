@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
+import { touchInput } from './support';
 
 /**
  * Touch gestures on the RACK canvases (review follow-up 2026-07-05): the
  * machine's pinch policy was shipped on both rack surfaces with zero e2e —
- * these mirror the flat-canvas touch.spec.ts via CDP touch events.
+ * these mirror the flat-canvas touch.spec.ts with `touchInput`.
  */
 
 test.use({ hasTouch: true });
@@ -25,10 +26,6 @@ test.beforeEach(async ({ page }) => {
 
 const zoomPct = (page: Page) => page.locator('text=/^\\d+%$/').first();
 
-async function cdp(page: Page) {
-  return page.context().newCDPSession(page);
-}
-
 test('focus editor: two-finger pinch zooms', async ({ page }) => {
   await page.getByRole('button', { name: /^Single rack$/ }).click();
   const canvas = page.getByTestId('rack-canvas');
@@ -38,7 +35,7 @@ test('focus editor: two-finger pinch zooms', async ({ page }) => {
   const cy = box.y + box.height / 2;
   const pctBefore = await zoomPct(page).textContent();
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   await s.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ x: cx - 40, y: cy }],
@@ -72,7 +69,7 @@ test('row view: two fingers moving together pan without zooming', async ({ page 
   const styleBefore = await row.getAttribute('style');
   const pctBefore = await zoomPct(page).textContent();
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   await s.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ x: cx - 100, y: cy }],
@@ -113,7 +110,7 @@ test('row view: second finger mid-device-drag cancels into pinch (device stays)'
   const x = hit.x + hit.width / 2;
   const y = hit.y + hit.height / 2;
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   for (let i = 1; i <= 4; i++) {
     await s.send('Input.dispatchTouchEvent', {

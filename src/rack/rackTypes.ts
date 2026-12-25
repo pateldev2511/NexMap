@@ -22,6 +22,20 @@ export interface RackPreset {
   depthMm?: number;
 }
 
+/** The most units a vertical wall bracket has: more would stand too far off the wall. */
+export const BRACKET_MAX_U = 6;
+/** How long one usually is, along the wall (mm). */
+export const BRACKET_LENGTH_MM = 500;
+const bracket = (units: number): RackPreset => ({
+  id: `bracket-${units}u`,
+  label: `${units}U · 19" vertical bracket`,
+  ruHeight: units,
+  postType: 'wall',
+  widthIn: 19,
+  hint: `Gear upright, ports up · ${Math.round(units * 4.445)} cm off the wall`,
+  depthMm: BRACKET_LENGTH_MM,
+});
+
 export const RACK_PRESETS: readonly RackPreset[] = [
   {
     id: 'std-42u',
@@ -121,7 +135,13 @@ export const RACK_PRESETS: readonly RackPreset[] = [
     hint: 'Bare frame, for a room that is locked · ~450 mm usable',
     depthMm: 450,
   },
-] as const;
+  bracket(1),
+  bracket(2),
+  bracket(3),
+  bracket(4),
+  bracket(5),
+  bracket(6),
+];
 
 /** The kinds of rack that stand on the floor, and those that hang on a wall. */
 export const FLOOR_PRESETS = RACK_PRESETS.filter((p) => p.postType !== 'wall');

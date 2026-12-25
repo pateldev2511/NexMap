@@ -6,6 +6,7 @@ import {
   bayOrigin,
   deviceRect,
   uLabelCenterY,
+  uAtY,
   uToY,
   BAY_W,
   RAIL_PX,
@@ -15,7 +16,8 @@ import {
   type Rect,
 } from './rackLayout';
 import { pastSide, ROOM, roomParts } from './roomArt';
-import { isOnWall } from './wall';
+import { isBracket, isOnWall } from './wall';
+import { bracketParts } from './bracketArt';
 
 /** A rejected drop: the slot the user aimed at + why + the nearest U that WOULD fit. */
 export interface RejectInfo {
@@ -43,6 +45,7 @@ import {
 import { reveal as revealBox, fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
 import { useGestureLayer } from '@/input/useGestureLayer';
+import { followSafariPinch } from '@/input/safariPinch';
 import { getWheelAction, getConnectMode } from '@/lib/prefs';
 import { getZoomOptions } from '@/lib/settings';
 import { consumeRackWheelHint, RACK_WHEEL_HINT_EVENT } from './wheelHint';
@@ -119,9 +122,12 @@ const RackFocusScene = memo(function RackFocusScene({
   layout,
   away,
   hiddenCableId,
+  below,
   onDevDown,
   onCableDown,
 }: {
+  /** Wall under it, down to the floor. */
+  below: number;
   /** Cables to other areas, and where each goes. */
   away: ReadonlyMap<string, string>;
   /** The cable currently in the user's hand; the live overlay draws it instead. */
@@ -147,7 +153,9 @@ const RackFocusScene = memo(function RackFocusScene({
     <>
       <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS }} />
       <g dangerouslySetInnerHTML={{
-        __html: rackShellParts({
+        __html: isBracket(rack)
+          ? bracketParts({ rack, devices: layout.mounted, x: 0, y: 0, below, active: true }).join('')
+          : rackShellParts({
           rackName: rack.name,
           ruHeight: rack.ruHeight,
           face: side,
@@ -164,8 +172,8 @@ const RackFocusScene = memo(function RackFocusScene({
         }).join(''),
       }} />
 
-      {/* U-number gutter */}
-      {Array.from({ length: rack.ruHeight }, (_, i) => {
+      {/* U-number gutter; a bracket has its own on its frame */}
+      {!isBracket(rack) && Array.from({ length: rack.ruHeight }, (_, i) => {
         const u = i + 1;
         return (
           <text key={u} x={origin.x - 23} y={origin.y + uLabelCenterY(rack, u) + 3} textAnchor="end"
@@ -486,7 +494,15 @@ export function RackCanvas({
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    const stopPinch = followSafariPinch(el, (factor, x, y) => {
+      userAdjusted.current = true;
+      const r = el.getBoundingClientRect();
+      setVp((v) => zoomAt(v, factor, x - r.left, y - r.top));
+    });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      stopPinch();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -612,8 +628,7 @@ export function RackCanvas({
     const rect = svg.getBoundingClientRect();
     const scale = height / rect.height;
     const localY = (clientY - rect.top) * scale - origin.y;
-    const fromTop = Math.floor(localY / U_PX);
-    return Math.max(1, Math.min(rack.ruHeight, rack.ruHeight - fromTop));
+    return uAtY(rack, localY);
   };
 
   // ── Per-gesture effect table (the machine owns lifecycle; this owns rack
@@ -953,6 +968,7 @@ export function RackCanvas({
         selectedIds={selectedIds}
         selectedCableId={selectedCableId}
         layout={layout}
+        below={room.height - cabinet.height}
         away={away}
         onDevDown={onDevDownStable}
         onCableDown={onCableDownStable}
@@ -976,7 +992,7 @@ export function RackCanvas({
           without scrolling a tall 42U cabinet. */}
       {layout.panels.length === 0 && layout.ghosts.length === 0 && !armed && dragU == null && (
         <text
-          x={origin.x + BAY_W / 2} y={origin.y + 110} textAnchor="middle"
+          x={origin.x + BAY_W / 2} y={origin.y + Math.min(110, (rack.ruHeight * U_PX) / 2 + 4)} textAnchor="middle"
           fontFamily="var(--font-ui)" fontSize={13} style={{ fill: 'var(--chrome-fg-muted)' }}
         >
           Nothing on the {side} face yet — drag gear from the left
@@ -990,7 +1006,7 @@ export function RackCanvas({
         if (previewU == null) return null;
         return (
           <rect
-            x={origin.x + RAIL_PX} y={origin.y + (rack.ruHeight - previewU) * U_PX}
+            x={origin.x + RAIL_PX} y={origin.y + uToY(rack, previewU, 1)}
             width={BAY_W - RAIL_PX * 2} height={U_PX}
             rx={3} fill="color-mix(in srgb, var(--accent) 12%, transparent)"
             stroke="var(--accent)" strokeWidth={2} strokeDasharray="5 3" pointerEvents="none"

@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import type { Rack } from '@/model/types';
 import type { AreaIndex, RackArea } from './areas';
-import { U_PX } from './rackLayout';
+import { bracketReach, PX_PER_MM, U_PX } from './rackLayout';
 import { BASE, CAB_W, CAP, DEPTH, GAP } from './rack3dCabinet';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
-import { isOnWall } from './wall';
+import { isBracket, isOnWall } from './wall';
 
 /** A rack's own frame: everything on it is measured from here. */
 export interface Spot {
@@ -22,6 +22,13 @@ export interface Spot {
   depth: number;
   faceZ: number;
   wall: boolean;
+  /** A vertical bracket: its faces point up. */
+  bracket: boolean;
+  /**
+   * From the rack's own space to the room. In its own space every rack stands upright: 0 is the
+   * middle across and from front to back, and the lower edge of the bay. A bracket lies on its back.
+   */
+  frame: THREE.Matrix4;
   /** Its room, by place in the row; -1 when there are no areas. */
   room: number;
 }
@@ -40,12 +47,13 @@ export interface RoomPlan {
   tall: number;
 }
 
-const PX_PER_MM = U_PX / 44.45;
 /** The wall behind the racks: room to walk behind those on the floor. */
 export const WALL_Z = -DEPTH / 2 - 300;
 const WALL_H = 1780;
 /** The top of a rack on a wall: about two metres up. */
 const REACH = 2000 * PX_PER_MM;
+/** The faces of gear in a vertical bracket: low enough to look down on. */
+const BRACKET_TOP = 1500 * PX_PER_MM;
 /** The bottom panel of a cabinet on a wall. */
 const SILL = 22;
 const PAD = 130;
@@ -53,19 +61,35 @@ const ROOM_GAP = 150;
 const ROOM_MIN = CAB_W + PAD * 2;
 const FRONT = DEPTH / 2 + 260;
 
-export const planTall = (r: Rack): number => r.ruHeight * U_PX + CAP;
+export const planTall = (r: Rack): number => (isBracket(r) ? bracketReach(r) : r.ruHeight * U_PX + CAP);
 
 export function planRooms(racks: readonly Rack[], areas: readonly RackArea[]): RoomPlan {
   const spots: Spot[] = [];
   const rooms: Room[] = [];
   const put = (r: Rack, x: number, room: number) => {
     const wall = isOnWall(r);
+    if (isBracket(r)) {
+      const reach = bracketReach(r);
+      const [depth, H] = [reach + 52, r.ruHeight * U_PX];
+      const top = Math.max(BRACKET_TOP, reach + 200);
+      const faceZ = reach / 2;
+      spots.push({
+        x, room, wall, bracket: true, depth, faceZ,
+        z: WALL_Z + 12 + H / 2,
+        base: top - reach,
+        // On its back: what was up is the wall, what was the front looks at the ceiling.
+        frame: new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, top - faceZ, WALL_Z + 12 + H),
+      });
+      return;
+    }
     const depth = wall ? Math.min(DEPTH, Math.max(230, (r.depthMm ?? 400) * PX_PER_MM + 70)) : DEPTH;
+    const z = wall ? WALL_Z + depth / 2 + 6 : 0;
+    const base = wall ? Math.max(300 * PX_PER_MM, REACH - planTall(r) - SILL) + SILL : BASE;
     spots.push({
-      x, room, wall, depth,
+      x, room, wall, bracket: false, depth,
       faceZ: depth / 2 - 26,
-      z: wall ? WALL_Z + depth / 2 + 6 : 0,
-      base: wall ? Math.max(300 * PX_PER_MM, REACH - planTall(r) - SILL) + SILL : BASE,
+      z, base,
+      frame: new THREE.Matrix4().makeTranslation(x, base, z),
     });
   };
   let x = 0;
@@ -87,7 +111,10 @@ export function planRooms(racks: readonly Rack[], areas: readonly RackArea[]): R
     });
     x -= ROOM_GAP;
   }
-  for (const s of spots) s.x -= x / 2;
+  for (const s of spots) {
+    s.x -= x / 2;
+    s.frame.elements[12]! -= x / 2;
+  }
   for (const r of rooms) {
     r.x0 -= x / 2;
     r.x1 -= x / 2;
@@ -172,7 +199,7 @@ export function createRoomKit(): RoomKit {
       span(a - CAB_W / 2 - 150, b + CAB_W / 2 + 150, top + 130);
     }
     plan.spots.forEach((s, i) => {
-      if (!s.wall || !racks[i]) return;
+      if (!s.wall || s.bracket || !racks[i]) return;
       // The plates it hangs from.
       const h = racks[i].ruHeight * U_PX;
       for (const sx of [-1, 1]) for (const y of [s.base + h - 24, s.base + 24])
@@ -258,14 +285,16 @@ export function exitCurve(
   const front = spot.z + n.z * (spot.depth / 2 + 26 + lane * 5);
   const beside = spot.x + out * (CAB_W / 2 + 9 + lane * 5);
   const y = room.tray + lane * 7;
+  // Out of a bracket it comes from above the faces, not from in front of them.
+  const dip = n.y > 0.5 ? 40 : -14;
   const wall = side === 'left' ? room.x0 : room.x1;
   return new THREE.CatmullRomCurve3(
     [
       p.clone().addScaledVector(n, 10),
       p.clone().addScaledVector(n, 22),
       p.clone().addScaledVector(n, 32),
-      new THREE.Vector3((p.x + beside) / 2, p.y - 14, front),
-      new THREE.Vector3(beside, p.y - 2, front - n.z * 6),
+      new THREE.Vector3((p.x + beside) / 2, p.y + dip, front),
+      new THREE.Vector3(beside, p.y + dip + 12, front - n.z * 6),
       new THREE.Vector3(beside, p.y + 60, front - n.z * 14),
       new THREE.Vector3(beside, Math.max(p.y + 70, y - 60), front - n.z * 14),
       new THREE.Vector3(beside + out * 24, y, front - n.z * 14),

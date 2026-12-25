@@ -95,7 +95,7 @@ test('delete on the toolbar deletes the selection', async ({ page }) => {
   await expect(page.locator('g[data-id][role="button"]')).toHaveCount(before - 1);
 });
 
-test('wheel over the toolbar does not move the canvas', async ({ page }) => {
+test('wheel over the toolbar does not move the canvas', { tag: '@desktop' }, async ({ page }) => {
   await openBranchOffice(page);
   const { node } = await selectFirstDevice(page);
   const beforeTransform = await node.getAttribute('transform');

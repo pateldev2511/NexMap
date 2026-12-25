@@ -38,6 +38,7 @@ import {
 } from './lod';
 import { normalizeWheel, resolveWheel } from '@/input/wheel';
 import { useGestureLayer } from '@/input/useGestureLayer';
+import { followSafariPinch } from '@/input/safariPinch';
 import { getConnectMode, getWheelAction } from '@/lib/prefs';
 import { getZoomOptions } from '@/lib/settings';
 import {
@@ -56,7 +57,9 @@ import {
   cabinetSize,
   bayOrigin,
   deviceRect,
+  uAtY,
   uLabelCenterY,
+  uToY,
   U_PX,
   BAY_W,
   AREA_TOP,
@@ -82,7 +85,8 @@ import { portCenter, type PortTarget } from './portHit';
 import { portKey } from './portSnap';
 import { landingRect, moveLanding, type AimAt, type Landing } from './placing';
 import { useCabling, type CableGrip, type CablingHost } from './useCabling';
-import { isOnWall, isShutBehind } from './wall';
+import { isBracket, isOnWall, isShutBehind } from './wall';
+import { BRACKET_VIEW, bracketParts, hangsBelow } from './bracketArt';
 import styles from './RackDesigner.module.css';
 
 export interface RackRowProps extends RoomSignActions {
@@ -278,7 +282,9 @@ const RowScene = memo(function RowScene({
         style={{ cursor: 'pointer' }}
       >
         <g dangerouslySetInnerHTML={{
-          __html: rackShellParts({
+          __html: isBracket(rack)
+            ? bracketParts({ rack, devices, x: originX, y: top, below: layout.height - top - size.height, active: rack.id === activeRackId, plain: !showsFaceplates(tier) }).join('')
+            : rackShellParts({
             rackName: rack.name,
             ruHeight: rack.ruHeight,
             face,
@@ -295,7 +301,7 @@ const RowScene = memo(function RowScene({
           }).join(''),
         }} />
         <text x={originX + size.width - 6} y={top - 7} textAnchor="end" fontSize={14} fontFamily="var(--font-ui)" fill="var(--chrome-fg-muted)">
-          {face === 'front' ? 'Front' : 'Rear'}
+          {isBracket(rack) ? BRACKET_VIEW[face] : face === 'front' ? 'Front' : 'Rear'}
         </text>
         {dragRackId === rack.id && (
           <rect
@@ -312,7 +318,7 @@ const RowScene = memo(function RowScene({
           />
         )}
         {/* U ticks (every 5) */}
-        {Array.from({ length: rack.ruHeight }, (_, k) => k + 1).filter((u) => u % 5 === 0 || u === 1).map((u) => (
+        {!isBracket(rack) && Array.from({ length: rack.ruHeight }, (_, k) => k + 1).filter((u) => u % 5 === 0 || u === 1).map((u) => (
           <text key={u} x={origin.x - 23} y={origin.y + uLabelCenterY(rack, u) + 3} textAnchor="end" fontSize={8} fontFamily="var(--font-mono)" fill="var(--chrome-fg-muted)">{u}</text>
         ))}
         {/* occupancy heatmap — a per-U track on the left edge: filled = used, faint = free */}
@@ -412,7 +418,7 @@ const RowScene = memo(function RowScene({
         const mates = index.areaOf(c.rack.id)?.racks ?? cols.map((x) => x.rack);
         const i = mates.indexOf(c.rack);
         // On the floor there is the floor line to clear; under a wall rack there is wall.
-        const under = c.y + c.size.height + (isOnWall(c.rack) ? 0 : FLOOR_H + 4);
+        const under = c.y + c.size.height + (isBracket(c.rack) ? Math.min(hangsBelow(c.rack, devices), layout.height - c.y - c.size.height - 24) : isOnWall(c.rack) ? 0 : FLOOR_H + 4);
         const groupRight = c.rearX + c.size.width;
         return (
           <g key={c.rack.id}>
@@ -684,7 +690,15 @@ export function RackRow({
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    const stopPinch = followSafariPinch(el, (factor, x, y) => {
+      userAdjusted.current = true;
+      const r = el.getBoundingClientRect();
+      setVp((v) => zoomAt(v, factor, x - r.left, y - r.top, ROW_MIN_SCALE));
+    });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      stopPinch();
+    };
   }, []);
 
   // Window blur mid-gesture = cancel (Cmd+Tab, Mission Control): pointer
@@ -725,9 +739,7 @@ export function RackRow({
       // Outside the bay vertically (rack title, budget line) is NOT a target —
       // clamping here would show a confident preview the user isn't aiming at.
       if (p.y < origin.y || p.y > origin.y + c.rack.ruHeight * U_PX) continue;
-      const fromTop = Math.floor((p.y - origin.y) / U_PX);
-      const u = Math.max(1, Math.min(c.rack.ruHeight, c.rack.ruHeight - fromTop));
-      return { col: c, u };
+      return { col: c, u: uAtY(c.rack, p.y - origin.y) };
     }
     return null;
   };
@@ -1187,7 +1199,7 @@ export function RackRow({
     const col = cols.find((c) => c.rack.id === t.rackId);
     if (!col) return null;
     const origin = bayOrigin(t.colX, col.y);
-    const y = origin.y + (col.rack.ruHeight - (t.u + drag.span - 1)) * U_PX;
+    const y = origin.y + uToY(col.rack, t.u, drag.span);
     const h = drag.span * U_PX;
     const color = t.ok ? '#22c55e' : '#f59e0b';
     const label = `${drag.name} → U${t.u}${drag.span > 1 ? `–U${t.u + drag.span - 1}` : ''}${t.reason ? ` · ${t.reason}` : ''}`;

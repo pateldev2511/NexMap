@@ -19,8 +19,9 @@ import type { Device, Rack, RackCable } from '@/model/types';
 import { isSoftwareRenderer } from './softwareGl';
 import { motionOn, playFx } from '@/fx/fx';
 import { normalizeWheel, zoomInverted } from '@/input/wheel';
+import { followSafariPinch } from '@/input/safariPinch';
 import { getZoomOptions } from '@/lib/settings';
-import { BAY_W, U_PX, deviceRect } from './rackLayout';
+import { BAY_W, U_PX, deviceRect, uAtY } from './rackLayout';
 import { deviceFaceParts, devicePortLayout } from './rackDeviceArt';
 import { isFullDepth, slotOf } from './rackModel';
 import { portAt, type PortTarget } from './portHit';
@@ -39,9 +40,10 @@ import { landingRect, type AimAt, type Landing } from './placing';
 import { releaseCable, type CablingHost } from './cablingHost';
 
 import { CHANNEL_X, DEPTH, GAP, createCabinetKit } from './rack3dCabinet';
-import { createRoomKit, exitCurve, exitSide, planRooms, type RoomPlan } from './rack3dRoom';
+import { createRoomKit, exitCurve, exitSide, planRooms, WALL_Z, type RoomPlan } from './rack3dRoom';
 import { groupRuns, rackAreas, runLabel, runsOut, type AreaIndex, type RackArea } from './areas';
-import { isOpenRack, isShutBehind } from './wall';
+import { buildOf, isBracket, isShutBehind } from './wall';
+import { hangs } from './bracketArt';
 import { cableMesh, createPlugKit, route, type CableEnd, type Run } from './rack3dCables';
 import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, holesFor, neutralMetal, readFace, type GearParts } from './rack3dGear';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
@@ -385,10 +387,11 @@ export function createRackScene(container: HTMLElement): RackScene {
     const r = deviceRect(rack, d);
     const rail = slot.mount === 'rail';
     const full = isFullDepth(d.type);
-    const len = chassisLength(d, spot.faceZ * 2);
+    // What hangs from a bracket is as long as it is deep.
+    const len = spot.bracket && !rail ? Math.min(hangs(rack, d).px, spot.base + spot.faceZ * 2 - 30) : chassisLength(d, spot.faceZ * 2);
     const front = artSvg(d, r.w, r.h, 'front');
     const rear = full && !rail ? artSvg(d, r.w, r.h, 'rear') : '';
-    const sig = `${spot.x},${spot.base},${spot.z},${spot.faceZ}|${r.x},${r.y}|${rack.ruHeight}|${slot.side}|${len}|${d.type}|${d.name}|${front}|${rear}`;
+    const sig = `${spot.x},${spot.base},${spot.z},${spot.faceZ},${spot.bracket}|${r.x},${r.y}|${rack.ruHeight}|${slot.side}|${len}|${d.type}|${d.name}|${front}|${rear}`;
     const old = entries.get(d.id);
     if (old?.sig === sig) return false;
     if (old) dropDevice(d.id, old);
@@ -399,11 +402,12 @@ export function createRackScene(container: HTMLElement): RackScene {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, len), Array<THREE.Material>(6).fill(ghost));
     mesh.position.set(
       // 0U gear hangs in the side channel, where a power strip really goes.
-      spot.x + flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
-      spot.base + rack.ruHeight * U_PX - (r.y + r.h / 2),
-      spot.z + flip * (spot.faceZ + (rail ? 20 : 0) - len / 2),
+      flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
+      rack.ruHeight * U_PX - (r.y + r.h / 2),
+      flip * (spot.faceZ + (rail ? 20 : 0) - len / 2),
     );
     if (flip === -1) mesh.rotation.y = Math.PI;
+    mesh.applyMatrix4(spot.frame);
     mesh.userData = { kind: 'device', id: d.id };
     gear.add(mesh);
     mesh.updateMatrix();
@@ -431,6 +435,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     const outline = noPick(new THREE.Mesh(frameGeometry(r.w + (rail ? 6 : EAR_W * 2 + 4), r.h + 3, len + 8), accent));
     outline.visible = false;
     outline.position.copy(mesh.position);
+    outline.quaternion.copy(mesh.quaternion);
     outlines.add(outline);
 
     entries.set(d.id, {
@@ -442,9 +447,10 @@ export function createRackScene(container: HTMLElement): RackScene {
       places.set(portKey(p), {
         port: p,
         pos: new THREE.Vector3(p.x + p.w / 2 - r.w / 2, r.h / 2 - (p.y + p.h / 2), len / 2).applyMatrix4(mesh.matrix),
-        normal: new THREE.Vector3(0, 0, flip),
+        normal: new THREE.Vector3(0, 0, flip).transformDirection(spot.frame),
+        turn: mesh.quaternion.clone(),
         spot,
-        top: spot.base + rack.ruHeight * U_PX,
+        top: spot.bracket ? spot.base + spot.faceZ * 2 : spot.base + rack.ruHeight * U_PX,
         power: power.has(portKey(p)),
         w: p.w,
         h: p.h,
@@ -556,16 +562,21 @@ export function createRackScene(container: HTMLElement): RackScene {
     if (!racks.length) return;
     const wideHalf = plan.half;
     const { tall } = plan;
+    // Faces that point up are looked at from above; and with nothing but brackets there is
+    // only bare wall under them, which would take the room from what is to be seen.
+    const up = plan.spots.some((x) => x.bracket);
+    const onlyUp = up && plan.spots.every((x) => x.bracket);
+    const lowest = onlyUp ? Math.min(...plan.spots.map((x) => x.base)) - 60 : 0;
     const box = new THREE.Box3(
-      new THREE.Vector3(-wideHalf, 0, -DEPTH / 2).multiplyScalar(SCALE),
-      new THREE.Vector3(wideHalf, tall, DEPTH / 2).multiplyScalar(SCALE),
+      new THREE.Vector3(-wideHalf, lowest, onlyUp ? WALL_Z : -DEPTH / 2).multiplyScalar(SCALE),
+      new THREE.Vector3(wideHalf, onlyUp ? Math.max(...plan.spots.map((x) => x.base + x.faceZ * 2)) : tall, onlyUp ? WALL_Z + 200 : DEPTH / 2).multiplyScalar(SCALE),
     );
     const s = box.getSize(new THREE.Vector3());
     const c = box.getCenter(new THREE.Vector3());
     c.y -= s.y * 0.05; // leave room for the controls along the bottom edge
     const dir = {
-      angle: new THREE.Vector3(0.62, 0.3, 1),
-      front: new THREE.Vector3(0, 0.02, 1),
+      angle: new THREE.Vector3(0.62, onlyUp ? 1.25 : up ? 0.75 : 0.3, 1),
+      front: new THREE.Vector3(0, onlyUp ? 3 : 0.02, 1),
       rear: new THREE.Vector3(0, 0.02, -1),
     }[preset].normalize();
     const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -701,7 +712,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     const at = new THREE.Object3D();
     out.forEach((p, i) => {
       at.position.copy(p.pos).addScaledVector(p.normal, 5);
-      at.rotation.y = p.normal.z < 0 ? Math.PI : 0;
+      at.quaternion.copy(p.turn);
       at.scale.set(p.w, p.h, 1);
       at.updateMatrix();
       mesh.setMatrixAt(i, at.matrix);
@@ -724,7 +735,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     if (target) end = target.pos;
     else {
       // Free end: on whatever is under the pointer, else the plane of the source face.
-      const plane = new THREE.Plane(src.normal.clone(), -(src.pos.z * src.normal.z + 40) * SCALE);
+      const plane = new THREE.Plane(src.normal.clone(), -(src.pos.dot(src.normal) + 40) * SCALE);
       const at = ray.ray.intersectPlane(plane, new THREE.Vector3());
       end = at ? world.worldToLocal(at) : src.pos.clone().addScaledVector(src.normal, 60);
     }
@@ -777,19 +788,21 @@ export function createRackScene(container: HTMLElement): RackScene {
   function aimSlot(ask: AimAt | null | undefined = moving ? mover(moving) : props?.aimAt): Landing | null {
     if (!props || !ask) return null;
     let best: { t: number; l: Landing | null } | null = null;
-    const o = world.worldToLocal(ray.ray.origin.clone());
-    const dir = ray.ray.direction; // world scale is uniform, so direction is unchanged
+    const from = world.worldToLocal(ray.ray.origin.clone());
     props.racks.forEach((r, i) => {
+      const spot = plan.spots[i]!;
+      const home = spot.frame.clone().invert();
+      const o = from.clone().applyMatrix4(home);
+      const dir = ray.ray.direction.clone().transformDirection(home); // world scale is uniform
       for (const side of ['front', 'rear'] as const) {
         const flip = side === 'front' ? 1 : -1;
         if (dir.z * flip >= 0) continue; // facing away
-        const spot = plan.spots[i]!;
         if (side === 'rear' && isShutBehind(r)) continue; // the wall is there
-        const t = (spot.z + flip * spot.faceZ - o.z) / dir.z;
-        const x = o.x + dir.x * t - spot.x;
-        const y = o.y + dir.y * t - spot.base;
+        const t = (flip * spot.faceZ - o.z) / dir.z;
+        const x = o.x + dir.x * t;
+        const y = o.y + dir.y * t;
         if (t < 0 || Math.abs(x) > BAY_W / 2 || y < 0 || y > r.ruHeight * U_PX) continue;
-        if (!best || t < best.t) best = { t, l: ask(r.id, side, Math.floor(y / U_PX) + 1) };
+        if (!best || t < best.t) best = { t, l: ask(r.id, side, uAtY(r, r.ruHeight * U_PX - y)) };
       }
     });
     return (best as { l: Landing | null } | null)?.l ?? null;
@@ -811,10 +824,11 @@ export function createRackScene(container: HTMLElement): RackScene {
       const rail = l.slot.mount === 'rail';
       slotGhost.scale.set(r.w + 2, r.h, rail ? 40 : len + 4);
       slotGhost.position.set(
-        spot.x + flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
-        spot.base + rack.ruHeight * U_PX - (r.y + r.h / 2),
-        spot.z + flip * (spot.faceZ - (rail ? 0 : len / 2)),
-      );
+        flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
+        rack.ruHeight * U_PX - (r.y + r.h / 2),
+        flip * (spot.faceZ - (rail ? 0 : len / 2)),
+      ).applyMatrix4(spot.frame);
+      slotGhost.quaternion.setFromRotationMatrix(spot.frame);
       slotGhost.material.color.set(l.ok ? '#22c55e' : '#ef4444');
     }
     props?.onHint(l && e ? { ...local(e), text: l.label, tone: l.ok ? 'ok' : 'bad' } : null);
@@ -848,7 +862,9 @@ export function createRackScene(container: HTMLElement): RackScene {
       // The selected device is held, not the room: dragging it moves it.
       const d = props.devices.find((k) => k.id === hit.id)!;
       const span = d.ruSpan ?? 1;
-      const at = Math.floor((1 - hit.y / entries.get(hit.id)!.h) * span);
+      const down = hit.y / entries.get(hit.id)!.h;
+      const home = props.racks.find((r) => r.id === d.rackId);
+      const at = Math.floor((home && isBracket(home) ? down : 1 - down) * span);
       moving = { id: hit.id, grab: Math.max(0, Math.min(span - 1, at)) };
       controls.enabled = false;
       canvas.setPointerCapture(e.pointerId);
@@ -960,6 +976,16 @@ export function createRackScene(container: HTMLElement): RackScene {
     camera.position.copy(controls.target).add(arm);
     invalidate();
   };
+  function zoom(f: number) {
+    const v = camera.position.clone().sub(controls.target);
+    v.setLength(THREE.MathUtils.clamp(v.length() / f, controls.minDistance, controls.maxDistance));
+    camera.position.copy(controls.target).add(v);
+    invalidate();
+  }
+  const stopPinch = followSafariPinch(canvas, (f) => {
+    if (flight) anims.delete(flight);
+    zoom(f);
+  });
   const onLeave = () => {
     if (slotGhost.visible) showSlot(null);
     if (!grip) props?.onHint(null);
@@ -1000,7 +1026,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     index = next.index ?? rackAreas(racks, []);
     const areas = next.areas ?? [];
     const rs =
-      racks.map((r) => `${r.id}:${r.name}:${r.ruHeight}:${isOpenRack(r)}:${r.postType === 'wall' ? r.depthMm ?? 0 : ''}`).join('|') +
+      racks.map((r) => `${r.id}:${r.name}:${r.ruHeight}:${buildOf(r)}:${r.postType === 'wall' ? r.depthMm ?? 0 : ''}`).join('|') +
       areas.map((a) => `#${a.id}:${a.name}:${a.color ?? ''}:${a.racks.map((r) => r.id).join()}`).join('');
     let dirty = false;
     if (rs !== rackSig) {
@@ -1067,12 +1093,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   return {
     update,
     view,
-    zoom: (f) => {
-      const v = camera.position.clone().sub(controls.target);
-      v.setLength(THREE.MathUtils.clamp(v.length() / f, controls.minDistance, controls.maxDistance));
-      camera.position.copy(controls.target).add(v);
-      invalidate();
-    },
+    zoom,
     cancel,
     portClient: (key) => {
       const p = places.get(key);
@@ -1091,6 +1112,7 @@ export function createRackScene(container: HTMLElement): RackScene {
       document.removeEventListener('visibilitychange', onVisible);
       ro.disconnect();
       window.removeEventListener('blur', cancel);
+      stopPinch();
       controls.dispose();
       for (const [id, e] of [...entries]) dropDevice(id, e);
       for (const g of [cords, live]) clearGroup(g);

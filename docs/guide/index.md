@@ -9,7 +9,7 @@ account.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/network-dark.webp"><img src="images/network-light.webp" alt="An office network in NexMap: the device library on the left, a firewall, switches, computers and a printer in the middle, and the Inspector on the right"></picture>
 
-This guide describes version 0.8.0 of the web app. The
+This guide describes version 0.11.0 of the web app. The
 [desktop app](https://nexmap.xyz/) is a separate program with a guide of its own, and
 [projects of one don't open in the other](limits.md#web-and-desktop-projects).
 

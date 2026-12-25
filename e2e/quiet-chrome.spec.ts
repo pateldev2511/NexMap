@@ -81,7 +81,7 @@ test('chrome does not dim before quiet is EARNED, dims after gesture + 4s, hover
   await expect.poll(() => zoomBarOpacity(page), { timeout: 2000 }).toBe(1);
 });
 
-test('inspector collapse and bottom-panel state survive a reload', async ({ page }) => {
+test('inspector collapse and bottom-panel state survive a reload', { tag: '@desktop' }, async ({ page }) => {
   await openBranchOffice(page);
 
   // Collapse the Inspector via the topbar toggle (accessible name is the

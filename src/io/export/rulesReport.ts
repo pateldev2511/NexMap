@@ -14,9 +14,11 @@ import {
   evaluateCustomRules,
   evaluateInvariants,
   explainOffenders,
+  UNEXPLAINED,
   type Offender,
 } from '@/model/invariants';
 import type { CustomRuleSpec, Device, Link, NexMapDocument, RackCable, Subnet } from '@/model/types';
+import { leaveOut, unnamed } from './leftOut';
 
 export interface RulesReportInput {
   devices: Device[];
@@ -28,6 +30,8 @@ export interface RulesReportInput {
   invariants: readonly string[];
   /** Authored rules (schema v7). */
   customRules: readonly CustomRuleSpec[];
+  /** Things on hidden layers: they count in the verdict, and are not named. */
+  hidden?: ReadonlySet<string>;
 }
 
 export type RuleStatus = 'met' | 'broken' | 'not checked';
@@ -41,15 +45,20 @@ export interface RuleReportEntry {
   offenders: Offender[];
   /** For a rule broken by absence (count): the gap, e.g. "1 present, 1 short". */
   detail?: string;
+  /** How many more break it that are on hidden layers, so they aren't among the offenders. */
+  hidden?: number;
 }
 
 const KNOWN_CUSTOM_KINDS: ReadonlySet<string> = new Set(['connectivity', 'isolation', 'placement', 'count', 'naming']);
 
-/** A document's design + declared rules, as the report reads them. */
-export function documentRules(
-  doc: Pick<NexMapDocument, 'devices' | 'links' | 'subnets' | 'rackCables' | 'invariants' | 'customRules'>,
-): RulesReportInput {
+/**
+ * A document's design + declared rules, as the report reads them. Hidden layers stay in the
+ * design that is judged: without them, "met" and "broken" would be wrong.
+ */
+export function documentRules(doc: NexMapDocument, hiddenLayers?: ReadonlySet<string>): RulesReportInput {
+  const { left } = leaveOut(doc, hiddenLayers);
   return {
+    ...(left ? { hidden: left.ids } : {}),
     devices: doc.devices,
     links: doc.links,
     subnets: doc.subnets,
@@ -66,6 +75,7 @@ export function hasDeclaredRules(input: RulesReportInput | undefined): input is 
 /** Every declared rule in panel order (built-ins, then authored), with its status. */
 export function buildRulesReport(input: RulesReportInput): RuleReportEntry[] {
   const ctx = { devices: input.devices, links: input.links, subnets: input.subnets, rackCables: input.rackCables };
+  const named = unnamed(ctx, input.hidden);
   const enabled = new Set(input.invariants);
   const violations = new Map(
     [...evaluateInvariants(ctx, enabled), ...evaluateCustomRules(input.customRules, ctx)].map((v) => [v.id, v]),
@@ -90,12 +100,20 @@ export function buildRulesReport(input: RulesReportInput): RuleReportEntry[] {
     if (!d.checked) return { label: d.label, kind: d.kind, status: 'not checked', offenders: [] };
     const v = violations.get(d.id);
     if (!v) return { label: d.label, kind: d.kind, status: 'met', offenders: [] };
+    const seen = v.objectIds.filter((id) => !input.hidden?.has(id));
     const entry: RuleReportEntry = {
       label: d.label,
       kind: d.kind,
       status: 'broken',
-      offenders: explainOffenders(d.id, v.objectIds, ctx, input.customRules),
+      offenders: explainOffenders(d.id, seen, named, input.customRules).map((o) =>
+        input.hidden && o.reason === UNEXPLAINED ? { ...o, reason: 'because of something on a hidden layer' } : o,
+      ),
     };
+    const hidden = v.objectIds.length - seen.length;
+    if (hidden > 0) {
+      entry.hidden = hidden;
+      entry.detail = `${hidden} ${seen.length > 0 ? 'more ' : ''}on hidden layers`;
+    }
     if (v.shortfall !== undefined) {
       const rule = input.customRules.find((r) => r.id === d.id);
       const have = (rule?.min ?? v.shortfall) - v.shortfall;

@@ -37,7 +37,7 @@ async function nodeScreenY(page: Page): Promise<number> {
   return box.y;
 }
 
-test('plain wheel pans by default (zoom % unchanged, content shifts)', async ({ page }) => {
+test('plain wheel pans by default (zoom % unchanged, content shifts)', { tag: '@desktop' }, async ({ page }) => {
   await openBranchOffice(page);
   const pctBefore = await zoomPct(page).textContent();
   const yBefore = await nodeScreenY(page);
@@ -51,7 +51,7 @@ test('plain wheel pans by default (zoom % unchanged, content shifts)', async ({ 
   expect(Math.abs(yAfter - yBefore)).toBeGreaterThan(50); // panned
 });
 
-test('ctrl+wheel zooms at the cursor in pan mode', async ({ page }) => {
+test('ctrl+wheel zooms at the cursor in pan mode', { tag: '@desktop' }, async ({ page }) => {
   await openBranchOffice(page);
   const pctBefore = await zoomPct(page).textContent();
   const svg = (await page.locator('svg:has(g[data-id])').first().boundingBox())!;
@@ -62,7 +62,7 @@ test('ctrl+wheel zooms at the cursor in pan mode', async ({ page }) => {
   await expect(zoomPct(page)).not.toHaveText(pctBefore!);
 });
 
-test('the Settings toggle flips plain wheel to zoom, and back', async ({ page }) => {
+test('the Settings toggle flips plain wheel to zoom, and back', { tag: '@desktop' }, async ({ page }) => {
   await openBranchOffice(page);
 
   // Flip the pref via Settings (More menu → Settings). The More menu is a
@@ -93,7 +93,7 @@ test('the Settings toggle flips plain wheel to zoom, and back', async ({ page })
   await expect(zoomPct(page)).toHaveText(pct2!);
 });
 
-test('wheel over floating chrome does not move the canvas', async ({ page }) => {
+test('wheel over floating chrome does not move the canvas', { tag: '@desktop' }, async ({ page }) => {
   await openBranchOffice(page);
   const yBefore = await nodeScreenY(page);
   const pctBefore = await zoomPct(page).textContent();

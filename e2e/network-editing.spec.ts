@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { boxOf } from './support';
 
 /**
  * Small things people try first on the network canvas, done with a real mouse, keyboard
@@ -34,7 +35,7 @@ async function middle(page: Page, name: string) {
 
 test('double-clicking a device name edits it', async ({ page }) => {
   await open(page, /Branch office/);
-  const b = (await named(page, 'Core SW').getByText('Core SW').boundingBox())!;
+  const b = await boxOf(named(page, 'Core SW').getByText('Core SW'));
   await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
   await page.keyboard.type('Core-A');
   await page.keyboard.press('Enter');
@@ -53,7 +54,7 @@ test('a new note takes the typing, not the tool keys', async ({ page }) => {
   await expect(page.locator('[data-canvas-surface]').getByText('Hi there')).toBeVisible();
 });
 
-test('typing in the quick picker narrows it, and Enter adds the match', async ({ page }) => {
+test('typing in the quick picker narrows it, and Enter adds the match', { tag: '@desktop' }, async ({ page }) => {
   await open(page, /Blank project/);
   const box = (await page.locator('[data-canvas-surface]').boundingBox())!;
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
@@ -65,7 +66,7 @@ test('typing in the quick picker narrows it, and Enter adds the match', async ({
   await expect(named(page, 'Firewall')).toHaveCount(1);
 });
 
-test('clicking library devices adds them unconnected, and the blank-canvas hint goes', async ({ page }) => {
+test('clicking library devices adds them unconnected, and the blank-canvas hint goes', { tag: '@desktop' }, async ({ page }) => {
   await open(page, /Blank project/);
   const hint = page.getByText('Pick a device in the library to add it');
   await expect(hint).toBeVisible();

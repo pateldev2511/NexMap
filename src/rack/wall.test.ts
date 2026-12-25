@@ -16,20 +16,20 @@ const dev = (rackId: string, more: Partial<Device> = {}): Device => ({
 
 describe('kinds of rack', () => {
   it('has the usual wall sizes and an open wall frame, all as postType wall', () => {
-    expect(WALL_PRESETS.map((p) => p.ruHeight)).toEqual([6, 9, 12, 15, 18, 12]);
+    expect(WALL_PRESETS.map((p) => p.ruHeight)).toEqual([6, 9, 12, 15, 18, 12, 1, 2, 3, 4, 5, 6]);
     const open = rack('o', 12, rackFieldsFromPreset(RACK_PRESETS.find((p) => p.id === 'wall-open-12u')!));
     expect([open.postType, isOnWall(open), isOpenRack(open), isShutBehind(open)]).toEqual(['wall', true, true, false]);
   });
 
   it('goes to the wall and back, an open rack staying open', () => {
     const open = rack('r', 12, { postType: 'two-post', presetId: 'open-42u' });
-    const up = { ...open, ...rebuilt(open, { wall: true, open: true }) };
+    const up = { ...open, ...rebuilt(open, { wall: true, build: 'open' }) };
     expect([isOnWall(up), isOpenRack(up), up.depthMm, up.ruHeight]).toEqual([true, true, 400, 12]);
-    const down = { ...up, ...rebuilt(up, { wall: false, open: true }) };
+    const down = { ...up, ...rebuilt(up, { wall: false, build: 'open' }) };
     expect([down.postType, down.depthMm, down.ruHeight]).toEqual(['two-post', undefined, 12]);
     const deep = rack('d', 9, { postType: 'four-post', depthMm: 900 });
-    expect(rebuilt(deep, { wall: true, open: false })).toMatchObject({ postType: 'wall', depthMm: 400 });
-    expect(rebuilt(deep, { wall: false, open: false })).toEqual({});
+    expect(rebuilt(deep, { wall: true, build: 'closed' })).toMatchObject({ postType: 'wall', depthMm: 400 });
+    expect(rebuilt(deep, { wall: false, build: 'closed' })).toEqual({});
   });
 });
 

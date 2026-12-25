@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
+import { allowClipboard, pasteElsewhere } from './support';
 
 /** Device configs: reached from the inspector, More and the palette; copied and downloaded. */
 
@@ -69,7 +70,7 @@ const select = (page: Page, id: string) =>
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Device configs' });
 const preview = (page: Page) => page.getByLabel('Config preview');
 
-test('the inspector opens the selected device, in its own syntax', async ({ page }) => {
+test('the inspector opens the selected device, in its own syntax', { tag: '@desktop' }, async ({ page }) => {
   await openDesign(page);
   await select(page, 'cam');
   await expect(page.getByRole('button', { name: 'Config…' })).toHaveCount(0);
@@ -100,14 +101,14 @@ test('More and the palette open it; search and arrow keys pick a device', async 
   await expect(dialog(page)).toBeVisible();
 });
 
-test('copies, downloads one, and zips the rest', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('copies, downloads one, and zips the rest', { tag: '@desktop' }, async ({ page }) => {
+  await allowClipboard(page);
   await openDesign(page);
   await select(page, 'core');
   await page.getByRole('button', { name: 'Config…' }).click();
   await dialog(page).getByRole('button', { name: 'Copy' }).click();
   await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible();
-  const text = await page.evaluate(() => navigator.clipboard.readText());
+  const text = await pasteElsewhere(page);
   expect(text).toContain('ip address 10.0.99.2 255.255.255.0');
 
   const one = page.waitForEvent('download');

@@ -19,12 +19,13 @@ import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport'
 import { buildRulesReport, documentRules, hasDeclaredRules } from './rulesReport';
 import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown } from './networkDoc';
 import { localDate } from './diagram';
+import { leaveOut, leftOutText, withoutFindings, type LeftOut } from './leftOut';
 
 export interface PackageInput {
   /** The whole project; every file in the package is derived from it. */
   doc: NexMapDocument;
   projectName: string;
-  /** Layers to leave out of the diagram files. The editable file and the lists stay complete. */
+  /** Layers to leave out. The editable file stays complete; everything else is without them. */
   hiddenLayers?: ReadonlySet<string>;
 }
 
@@ -49,6 +50,8 @@ export function validationReport(input: {
   racks?: Rack[];
   rackCables?: RackCable[];
   projectName?: string;
+  /** What isn't named: findings about it are counted and left out. */
+  left?: LeftOut | null;
 }): string {
   const {
     devices,
@@ -58,17 +61,18 @@ export function validationReport(input: {
     racks = [],
     projectName = 'project export',
   } = input;
-  const issues = validate({ devices, links, vlans, subnets, racks, rackCables: input.rackCables }).sort(
-    (a, b) => severityRank(b.severity) - severityRank(a.severity),
-  );
+  const { left = null } = input;
+  const all = validate({ devices, links, vlans, subnets, racks, rackCables: input.rackCables });
+  const issues = withoutFindings(all, left).sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
   const lines = [
     'NexMap validation report',
     `Generated for: ${projectName}`,
-    `Devices: ${devices.length}  Links: ${links.length}  VLANs: ${vlans.length}  Subnets: ${subnets.length}  Racks: ${racks.length}`,
+    `Devices: ${devices.length - (left?.devices ?? 0)}  Links: ${links.length - (left?.links ?? 0)}  VLANs: ${vlans.length}  Subnets: ${subnets.length}  Racks: ${racks.length}`,
     `Issues: ${issues.length}`,
+    ...(left ? [`Left out: ${leftOutText(left)} on hidden layers, and ${all.length - issues.length} issue${all.length - issues.length === 1 ? '' : 's'} about them.`] : []),
     '',
   ];
-  if (issues.length === 0) lines.push('No validation issues — clean.');
+  if (issues.length === 0) lines.push(left ? 'No validation issues in what is shown.' : 'No validation issues — clean.');
   for (const i of issues) lines.push(`[${i.severity.toUpperCase()}] ${i.message}`);
   return lines.join('\n');
 }
@@ -80,14 +84,15 @@ export function validationReport(input: {
  * documentation.html (the caller passes it so the diagram is never rendered twice).
  */
 export function packageTextFiles(input: PackageInput, diagramSvg?: string): Record<string, string> {
-  const { doc } = input;
-  const rules = documentRules(doc);
-  const networkDoc = buildNetworkDoc({ doc, rules, date: localDate() });
+  const { doc, hiddenLayers } = input;
+  const rules = documentRules(doc, hiddenLayers);
+  const { doc: seen, left } = leaveOut(doc, hiddenLayers);
+  const networkDoc = buildNetworkDoc({ doc, hiddenLayers, rules, date: localDate() });
   const files: Record<string, string> = {
     'project.nexmap': JSON.stringify(doc, null, 2),
-    'inventory.csv': exportInventoryCsv(doc.devices),
-    'links.csv': exportLinksCsv(doc.links, doc.devices),
-    'validation-report.txt': validationReport({ ...doc, projectName: input.projectName }),
+    'inventory.csv': exportInventoryCsv(seen.devices),
+    'links.csv': exportLinksCsv(seen.links, seen.devices),
+    'validation-report.txt': validationReport({ ...doc, projectName: input.projectName, left }),
     'documentation.md': networkDocToMarkdown(networkDoc),
     'documentation.html': networkDocToHtml(networkDoc, { diagramSvg }),
   };
@@ -114,7 +119,7 @@ async function blobToU8(blob: Blob): Promise<Uint8Array> {
 /** `projectFile` replaces the plain project.nexmap: a protected project stays protected. */
 export async function buildPackageZip(input: PackageInput, opts: PackageOptions, projectFile?: string): Promise<PackageResult> {
   const svg = packageSvg(input, opts.render);
-  const rules = documentRules(input.doc);
+  const rules = documentRules(input.doc, input.hiddenLayers);
   const files: Record<string, Uint8Array> = { 'diagram.svg': strToU8(svg) };
   let warning: string | undefined;
   try {

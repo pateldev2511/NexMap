@@ -95,7 +95,10 @@ export function exportRulesCsv(input: RulesReportInput): string {
   for (const e of buildRulesReport(input)) {
     if (e.status === 'not checked') rows.push([e.label, e.kind, e.status, '', 'rule from a newer NexMap']);
     else if (e.offenders.length === 0) rows.push([e.label, e.kind, e.status, '', e.detail ?? '']);
-    else for (const o of e.offenders) rows.push([e.label, e.kind, e.status, o.name, o.reason]);
+    else {
+      for (const o of e.offenders) rows.push([e.label, e.kind, e.status, o.name, o.reason]);
+      if (e.hidden) rows.push([e.label, e.kind, e.status, '', e.detail ?? '']);
+    }
   }
   return toCsv(['rule', 'kind', 'status', 'object', 'reason'], rows);
 }

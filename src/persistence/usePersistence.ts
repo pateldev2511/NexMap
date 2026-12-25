@@ -299,12 +299,16 @@ export function usePersistence(): Persistence {
     const pending = pendingRef.current;
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
-    pendingRef.current = null;
-    if (!pending || store().docIdentity !== pending.identity) return;
+    if (!pending || store().docIdentity !== pending.identity) {
+      pendingRef.current = null;
+      return;
+    }
     genRef.current += 1;
     const inFile = !store().dirty && inFileRef.current?.identity === pending.identity ? inFileRef.current.name : undefined;
     const draft = makeDraft(store().getDocument(), genRef.current, new Date().toISOString(), !!boundLock(), inFile);
     void writeDraft(draft);
+    // Last: a page that is closing can be stopped anywhere above, and then tries again.
+    pendingRef.current = null;
   }, [boundLock, store, writeDraft]);
 
   const schedule = useCallback(() => {
@@ -523,7 +527,19 @@ export function usePersistence(): Persistence {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flushPending();
     };
-    const onPageHide = () => void stashUnconfirmed();
+    /**
+     * Firefox stops whatever script is running at the moment it leaves a page, so this can be
+     * cut off anywhere. It does that once: the same again, as a second listener, does the rest.
+     */
+    let stashed = false;
+    const onPageHide = () => {
+      if (stashed) return;
+      stashUnconfirmed();
+      stashed = true;
+    };
+    const onPageHideAgain = () => onPageHide();
+    // The page can come back from the browser's back-forward cache, and be left again.
+    const onPageShow = () => void (stashed = false);
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       // The IndexedDB write may not finish before teardown; the sync stash is the
       // safety net. If even that fails, ask before leaving instead of losing it.
@@ -534,10 +550,14 @@ export function usePersistence(): Persistence {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pagehide', onPageHideAgain);
+    window.addEventListener('pageshow', onPageShow);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pagehide', onPageHideAgain);
+      window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [flushPending]);

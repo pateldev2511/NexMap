@@ -718,6 +718,9 @@ export interface Offender {
   reason: string;
 }
 
+/** The reason given when nothing more is known. */
+export const UNEXPLAINED = 'breaks this rule';
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
@@ -768,7 +771,7 @@ function reasonFor(
     case 'every-subnet-has-gateway':
       return () => 'no gateway address';
   }
-  if (!rule) return () => 'breaks this rule';
+  if (!rule) return () => UNEXPLAINED;
   const to = normRole(rule.toRole);
   if (rule.kind === 'connectivity') {
     const neighbors = buildAdjacency(ctx);
@@ -824,8 +827,8 @@ function reasonFor(
       if (vlan !== null) {
         reasons.push(...wrongPortVlans(id, vlan, ctx.devices, ctx.links, ctx.rackCables).map(describePortVlan));
       }
-      return reasons.filter((x): x is string => !!x).join('; ') || 'breaks this rule';
+      return reasons.filter((x): x is string => !!x).join('; ') || UNEXPLAINED;
     };
   }
-  return () => 'breaks this rule';
+  return () => UNEXPLAINED;
 }

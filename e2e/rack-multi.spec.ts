@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('rack designer opens into the side-by-side canvas; +Rack in place; hide rear; drill-in', async ({ page }) => {
+test('rack designer opens into the side-by-side canvas; +Rack in place; hide rear; drill-in', { tag: '@desktop' }, async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/');
   await page.getByRole('button', { name: /Rack designer/i }).first().click();
@@ -68,7 +68,7 @@ test('focus view: marquee-drag on the canvas multi-selects devices and opens the
   await expect(page.getByRole('heading', { name: /Bulk edit · \d+ devices/ })).toHaveCount(0);
 });
 
-test('hardware tab: upload a device photo via the dropzone, then remove it', async ({ page }) => {
+test('hardware tab: upload a device photo via the dropzone, then remove it', { tag: '@desktop' }, async ({ page }) => {
   await page.addInitScript(() => localStorage.clear());
   await page.goto('/');
   await page.getByRole('button', { name: /Rack designer/i }).first().click();

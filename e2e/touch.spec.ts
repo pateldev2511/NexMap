@@ -1,12 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import { touchInput } from './support';
 
 /**
  * Touch/tablet gestures (M4a): tap selects, one-finger drag moves a device,
  * two fingers pinch-zoom and pan — including the escape hatch where a second
  * finger mid-drag CANCELS the drag into a pinch. Two-point sequences are
- * synthesized via CDP Input.dispatchTouchEvent, which Chromium turns into
- * real touch PointerEvents (pointerType 'touch') through the same pipeline
- * users hit.
+ * made by `touchInput`: real touches in Chromium, through the same pipeline users
+ * hit, and the pointer events of one elsewhere.
  */
 
 test.use({ hasTouch: true });
@@ -28,10 +28,6 @@ test.beforeEach(async ({ page }) => {
 
 const zoomPct = (page: Page) => page.locator('text=/^\\d+%$/').first();
 
-async function cdp(page: Page) {
-  return page.context().newCDPSession(page);
-}
-
 test('tap selects a device; one-finger drag moves it', async ({ page }) => {
   const node = page.locator('g[data-id][role="button"]').first();
   const before = await node.getAttribute('transform');
@@ -42,7 +38,7 @@ test('tap selects a device; one-finger drag moves it', async ({ page }) => {
   await page.touchscreen.tap(x, y);
   await expect(node).toHaveAttribute('aria-pressed', 'true');
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   for (let i = 1; i <= 5; i++) {
     await s.send('Input.dispatchTouchEvent', {
@@ -60,7 +56,7 @@ test('two-finger pinch zooms at the centroid; two-finger move pans', async ({ pa
   const cy = svg.y + svg.height / 2;
   const pctBefore = await zoomPct(page).textContent();
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   // Pinch OUT from the center of empty canvas: first finger arms a marquee,
   // the second cancels it into the pinch (the machine's escape hatch).
   await s.send('Input.dispatchTouchEvent', {
@@ -130,7 +126,7 @@ test('second finger mid-drag cancels the drag into a pinch (device reverts)', as
   const x = hit.x + hit.width / 2;
   const y = hit.y + hit.height / 2;
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   for (let i = 1; i <= 4; i++) {
     await s.send('Input.dispatchTouchEvent', {
@@ -156,7 +152,7 @@ test('pinch → lift one finger → the SURVIVOR keeps panning (no cancel)', asy
   const cx = svg.x + svg.width / 2;
   const cy = svg.y + svg.height / 2;
 
-  const s = await cdp(page);
+  const s = await touchInput(page);
   await s.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
     touchPoints: [{ x: cx - 100, y: cy }],

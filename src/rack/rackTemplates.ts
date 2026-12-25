@@ -101,6 +101,25 @@ export const RACK_TEMPLATES: readonly RackTemplate[] = [
       },
     ],
   },
+  {
+    id: 'home-bracket-4u',
+    tier: 'home',
+    label: 'Behind the door (4U bracket)',
+    hint: 'A vertical bracket flat on the wall: NAS, router, switch and patch panel, cabled',
+    racks: [
+      {
+        name: 'Hallway', rackPresetId: 'bracket-4u', maxWeightKg: 30, devices: [
+          d('storage', 1, 'nas-01', undefined, 'synology-rs422'), d('router', 2, 'edge-rtr', undefined, 'mikrotik-ccr2004'),
+          d('sw-24', 3, 'home-sw', undefined, 'netgear-gs724t'), d('patch-24', 4, 'panel-01', undefined, 'panduit-24'),
+        ],
+      },
+    ],
+    cables: [
+      { from: ['panel-01', 1], to: ['home-sw', 1], count: 10, color: '#2563eb' },
+      { from: ['nas-01', 1], to: ['home-sw', 21], count: 1, color: '#16a34a' },
+      { from: ['edge-rtr', 1], to: ['home-sw', 24], count: 1, color: '#dc2626' },
+    ],
+  },
   // ── Office ────────────────────────────────────────────────────────────────
   {
     id: 'office-idf-12u',

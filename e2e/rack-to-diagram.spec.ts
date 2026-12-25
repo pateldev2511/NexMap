@@ -6,7 +6,7 @@ interface Store {
 }
 type Win = { __nexmap: { getState(): Store } };
 
-test('gear from a rack template goes onto the network diagram on request, spread out', async ({ page }) => {
+test('gear from a rack template goes onto the network diagram on request, spread out', { tag: '@desktop' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Rack Designer/i }).first().click();
   await page.getByText(/Enterprise core/).first().click();

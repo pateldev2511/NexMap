@@ -120,6 +120,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     };
   }, [rev, store]);
   const leaveOut = withHidden ? undefined : hidden.layers;
+  const leftOut = `${hidden.count} item${hidden.count === 1 ? '' : 's'} on hidden layers`;
+  const without = !withHidden && hidden.count > 0 && effectiveScope === 'all' && format !== 'csv-rules';
 
   // Scope the scene to the selection if requested (and the format honors a scope).
   const scene = useMemo((): ExportScene => {
@@ -135,7 +137,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       projectName,
       doc,
       // Rules describe the whole design, so they're never cut to the export scope.
-      rules: documentRules(doc),
+      // What is on hidden layers counts in them and isn't named.
+      rules: documentRules(doc, leaveOut),
       hiddenLayers: leaveOut,
     };
     if (effectiveScope === 'all')
@@ -265,7 +268,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       setMsg(
         outcome.warning
           ? { tone: 'warning', text: outcome.warning }
-          : { tone: 'success', text: `Exported ${outcome.fileName}` },
+          : { tone: 'success', text: `Exported ${outcome.fileName}${without ? `. Left out ${leftOut}` : ''}` },
       );
     } catch (e) {
       const reason = (e as Error).message.replace(/[.\s]+$/, '');
@@ -408,7 +411,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               </>
             )}
 
-            {hidden.count > 0 && effectiveScope === 'all' && format !== 'csv-rules' && format !== 'doc-md' && (
+            {hidden.count > 0 && effectiveScope === 'all' && (
               <>
                 <label>Hidden layers</label>
                 <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -575,8 +578,8 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
 
           <div className={styles.summary}>
             {isDoc && networkDoc
-              ? `${networkDoc.sections.length} sections · ${scene.doc.devices.length} device${
-                  scene.doc.devices.length === 1 ? '' : 's'
+              ? `${networkDoc.sections.length} sections · ${scene.devices.length} device${
+                  scene.devices.length === 1 ? '' : 's'
                 } · whole design${format === 'doc-html' ? ' · diagram embedded, opens offline' : ''}`
               : format === 'csv-rules'
               ? declaredRules === 0
@@ -591,13 +594,13 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                   : `Exports ${scope === 'selection' ? 'the selection' : 'the whole diagram'} (${countSummary}${format === 'pdf' ? rulesNote : ''}).`}
             {hidden.count > 0 && effectiveScope === 'all' && (
               <div>
-                {format === 'csv-rules' || format === 'doc-md'
-                  ? 'Covers the whole design, hidden layers too.'
-                  : withHidden
-                    ? 'Hidden layers are included.'
-                    : format === 'zip' || format === 'doc-html'
-                      ? 'The picture leaves out hidden layers. The lists cover the whole design.'
-                      : `Leaves out ${hidden.count} item${hidden.count === 1 ? '' : 's'} on hidden layers.`}
+                {withHidden
+                  ? 'Hidden layers are included.'
+                  : format === 'csv-rules'
+                    ? 'What is on hidden layers is judged too, and not named.'
+                    : `Leaves out ${leftOut}${isDoc ? ' and says so in the document' : ''}.${
+                        format === 'zip' ? ' Only project.nexmap, to open in NexMap, keeps everything.' : ''
+                      }`}
               </div>
             )}
           </div>

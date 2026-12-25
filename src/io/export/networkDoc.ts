@@ -27,7 +27,7 @@ import { severityRank, validate } from '@/model/validate';
 import { areaFacts, factLines, rackAreas, runsOut, type AreaIndex, type RackArea } from '@/rack/areas';
 import { cableScheduleRows, LENGTH_UNKNOWN } from '@/rack/buildRackSvg';
 import { slotOf, topU } from '@/rack/rackModel';
-import { isOnWall, standing } from '@/rack/wall';
+import { isBracket, isOnWall, whereItIs } from '@/rack/wall';
 import { findSpofs } from '@/sim/resilience';
 import {
   buildRulesReport,
@@ -36,6 +36,7 @@ import {
   rulesVerdict,
 } from './rulesReport';
 import type { RulesReportInput } from './rulesReport';
+import { leaveOut, leftOutText, shownPairs, withoutFindings, type LeftOut } from './leftOut';
 
 /** The slice of a validation issue the document reads (so callers can pass their own). */
 export interface ValidationIssueLike {
@@ -50,6 +51,8 @@ export interface NetworkDocInput {
   issues?: readonly ValidationIssueLike[];
   /** Declared rules; defaults to the document's own when omitted. */
   rules?: RulesReportInput;
+  /** Layers to leave out. What is on them isn't named, and the document says that it is missing. */
+  hiddenLayers?: ReadonlySet<string>;
   /** ISO date string shown in the header; the caller passes it so output is deterministic. */
   date: string;
   /**
@@ -214,8 +217,12 @@ function subnetFor(
   return best;
 }
 
+/** Two sentences for the summary, when something was left out. */
+const leftOutNote = (left: LeftOut): string =>
+  `Left out: ${leftOutText(left)} on hidden layers. The lists and counts are without them. The space, power and addresses that they take are counted, and the design is judged with them.`;
+
 function summarySection(
-  input: NetworkDocInput,
+  { doc, date, left }: { doc: NexMapDocument; date: string; left: LeftOut | null },
   mint: (t: string) => string,
   facts: {
     sites: number;
@@ -228,13 +235,15 @@ function summarySection(
     empty: boolean;
   },
 ): DocSection {
-  const { doc, date } = input;
   const name = doc.project.name.trim() || 'Untitled project';
   const section: DocSection = { id: mint('Summary'), title: 'Summary' };
   const bullets = [`Project: ${name}`, `Date: ${date}`];
   if (facts.empty) {
     section.paragraphs = [
-      'This design is empty: no devices, links, subnets, VLANs or racks have been added yet.',
+      left
+        ? 'Everything in this design is on hidden layers.'
+        : 'This design is empty: no devices, links, subnets, VLANs or racks have been added yet.',
+      ...(left ? [leftOutNote(left)] : []),
     ];
     section.bullets = bullets;
     return section;
@@ -252,16 +261,18 @@ function summarySection(
   if (facts.topology) sentences.push(
     facts.spofCount > 0
       ? `${plural(facts.spofCount, 'single point of failure', 'single points of failure')}.`
-      : 'No single points of failure found.',
+      : left
+        ? 'No single points of failure found in what is shown.'
+        : 'No single points of failure found.',
   );
   const review: string[] = [];
   if (facts.errors) review.push(plural(facts.errors, 'error'));
   if (facts.warnings) review.push(plural(facts.warnings, 'warning'));
   if (facts.infos) review.push(plural(facts.infos, 'note'));
   sentences.push(
-    review.length ? `${review.join(' and ')} to review.` : 'No validation issues.',
+    review.length ? `${review.join(' and ')} to review.` : left ? 'No validation issues in what is shown.' : 'No validation issues.',
   );
-  section.paragraphs = [sentences.join(' ')];
+  section.paragraphs = [sentences.join(' '), ...(left ? [leftOutNote(left)] : [])];
 
   bullets.push(`Devices: ${doc.devices.length}`, `Links: ${doc.links.length}`);
   bullets.push(
@@ -288,26 +299,31 @@ function summarySection(
   return section;
 }
 
+/** Judged on the whole design; what is on hidden layers is not named. */
 function healthSection(
+  whole: NexMapDocument,
   doc: NexMapDocument,
   mint: (t: string) => string,
 ): { section: DocSection; spofs: number } {
-  const health = analyzeHealth(doc.devices, doc.links);
-  const spofs = findSpofs(doc.devices, doc.links);
+  const health = analyzeHealth(whole.devices, whole.links);
+  const all = findSpofs(whole.devices, whole.links);
   const section: DocSection = { id: mint('Health and risks'), title: 'Health and risks' };
   const nameOf = new Map(doc.devices.map((d) => [d.id, d]));
+  const spofs = all.filter((s) => nameOf.has(s.deviceId));
   section.paragraphs = [
     `Network health score: ${health.score} out of 100 (100 means no topology problems found).`,
   ];
+  if (doc !== whole) section.paragraphs.push('Judged with everything in the design. Weak points on hidden layers are not listed.');
+  const critical = doc === whole ? health.criticalLinkPairs : shownPairs(health.criticalLinkPairs, doc.links);
   const bullets: string[] = [];
   if (health.componentCount > 1) {
     bullets.push(
       `The connected devices form ${health.componentCount} separate groups with no path between them.`,
     );
   }
-  if (health.criticalLinkPairs.length) {
+  if (critical.length) {
     bullets.push(
-      `${plural(health.criticalLinkPairs.length, 'link')} with no backup: losing any one of them splits the network.`,
+      `${plural(critical.length, 'link')} with no backup: losing any one of them splits the network.`,
     );
   }
   if (health.scanDerived) {
@@ -317,8 +333,9 @@ function healthSection(
   }
   if (bullets.length) section.bullets = bullets;
   if (spofs.length === 0) {
-    section.intro =
-      'No single points of failure were found: no one device takes others off the network when it fails.';
+    section.intro = all.length
+      ? 'None of the devices shown here is a single point of failure.'
+      : 'No single points of failure were found: no one device takes others off the network when it fails.';
   } else {
     section.intro = `${plural(spofs.length, 'single point of failure', 'single points of failure')}, worst first. Each is a device whose failure cuts other devices off.`;
     section.table = {
@@ -400,11 +417,15 @@ function inventorySection(
 }
 
 function ipPlanSection(
+  whole: NexMapDocument,
   doc: NexMapDocument,
   mint: (t: string) => string,
 ): DocSection | null {
   const addresses = collectAddresses(doc.devices);
   if (doc.subnets.length === 0 && addresses.length === 0) return null;
+  // Taken all the same: nobody should be told that an address is free when it isn't.
+  const shown = new Set(doc.devices.map((d) => d.id));
+  const unlisted = collectAddresses(whole.devices.filter((d) => !shown.has(d.id)));
   const parsed: ParsedSubnet[] = [];
   const unparsed: Subnet[] = [];
   for (const s of doc.subnets) {
@@ -421,6 +442,11 @@ function ipPlanSection(
       a.network - b.network || a.prefix - b.prefix || cmp(a.subnet.cidr, b.subnet.cidr),
   );
 
+  const taken = new Map<ParsedSubnet, string[]>();
+  for (const a of unlisted) {
+    const s = a.value === null ? undefined : subnetFor(a.value, parsed);
+    if (s) taken.set(s, [...(taken.get(s) ?? []), a.ip]);
+  }
   const inSubnet = new Map<ParsedSubnet, AddressUse[]>();
   const outside: AddressUse[] = [];
   for (const a of addresses) {
@@ -440,6 +466,7 @@ function ipPlanSection(
   if (ordered.length) {
     section.intro =
       'Each subnet with its capacity. Usable hosts exclude the network and broadcast addresses.';
+    if (taken.size) section.paragraphs = ['Used and free count the addresses on hidden layers too. The lists leave them out.'];
     section.table = {
       columns: [
         'Name',
@@ -453,7 +480,7 @@ function ipPlanSection(
       ],
       rows: ordered.map((s) => {
         const p = parsed.find((x) => x.subnet === s);
-        const used = p ? (inSubnet.get(p) ?? []).map((a) => a.ip) : [];
+        const used = p ? [...(inSubnet.get(p) ?? []).map((a) => a.ip), ...(taken.get(p) ?? [])] : [];
         const usage = subnetUsage(s.cidr, used, { gateway: s.gateway });
         const range = usableHostRange(s.cidr);
         const vn = s.vlanId === undefined ? '' : vlanName.get(s.vlanId);
@@ -481,7 +508,7 @@ function ipPlanSection(
     subs.push({
       id: mint(`Addresses ${label}`),
       title: label,
-      intro: `${plural(list.length, 'address', 'addresses')} in use.`,
+      intro: `${plural(list.length, 'address', 'addresses')} in use${taken.has(p) ? `, and ${taken.get(p)!.length} on hidden layers` : ''}.`,
       table: { columns: ['IP address', 'Device', 'Port'], rows: addressRows(list) },
     });
   }
@@ -685,17 +712,20 @@ function faceLabel(d: Device): string {
 
 function rackSubsection(
   rack: Rack,
-  devices: readonly Device[],
+  whole: readonly Device[],
+  shown: ReadonlySet<string>,
   mint: (t: string) => string,
 ): DocSection {
-  const mounted = devices.filter((d) => d.rackId === rack.id);
+  // Hidden gear takes its space, power and weight all the same.
+  const inside = whole.filter((d) => d.rackId === rack.id);
+  const mounted = inside.filter((d) => shown.has(d.id));
   const sub: DocSection = { id: mint(`Rack ${rack.name}`), title: rack.name };
   const occupied = new Set<number>();
   let watts = 0;
   let weight = 0;
   let hasWatts = false;
   let hasWeight = false;
-  for (const d of mounted) {
+  for (const d of inside) {
     const s = slotOf(d);
     if (s.mount !== 'rail') for (let u = s.ru; u <= topU(s); u += 1) occupied.add(u);
     if (d.watts !== undefined) {
@@ -708,7 +738,7 @@ function rackSubsection(
     }
   }
   const facts = [`${rack.ruHeight} U`, `${occupied.size} U in use`];
-  if (isOnWall(rack)) facts.push(standing(rack).toLowerCase());
+  if (isOnWall(rack)) facts.push(whereItIs(rack));
   if (rack.site) facts.push(`site ${rack.site}`);
   sub.intro = `${facts.join(', ')}.`;
   const bullets: string[] = [];
@@ -722,18 +752,21 @@ function rackSubsection(
       `Weight: ${Math.round(weight * 10) / 10} kg${rack.maxWeightKg ? ` of ${rack.maxWeightKg} kg maximum` : ''}`,
     );
   }
+  if (isBracket(rack)) bullets.unshift('Its gear hangs upright, ports up. U1 is at the wall.');
   if (bullets.length) sub.bullets = bullets;
+  if (inside.length > mounted.length) sub.paragraphs = ['Some of its gear is on hidden layers. It is counted here and not listed.'];
   if (mounted.length === 0) {
-    sub.paragraphs = ['No devices are mounted in this rack.'];
+    sub.paragraphs ??= ['No devices are mounted in this rack.'];
     return sub;
   }
-  // Top of the rack first, as an elevation reads; rail units trail the U-mounted ones.
+  // Top of the rack first, as an elevation reads; in a bracket, the unit at the wall. Rail units trail.
+  const down = isBracket(rack) ? -1 : 1;
   const ranked = mounted
     .map((d) => ({ d, s: slotOf(d) }))
     .sort(
       (a, b) =>
         Number(a.s.mount === 'rail') - Number(b.s.mount === 'rail') ||
-        topU(b.s) - topU(a.s) ||
+        down * (topU(b.s) - topU(a.s)) ||
         cmp(a.d.name, b.d.name),
     );
   sub.table = {
@@ -749,6 +782,7 @@ function rackSubsection(
 }
 
 function racksSection(
+  whole: NexMapDocument,
   doc: NexMapDocument,
   mint: (t: string) => string,
 ): DocSection | null {
@@ -756,14 +790,22 @@ function racksSection(
   const section: DocSection = { id: mint('Racks'), title: 'Racks' };
   section.intro = 'Elevations read top-down: the highest unit first.';
   const index = rackAreas(doc.racks, doc.locations ?? []);
+  const shown = new Set(doc.devices.map((d) => d.id));
   section.subsections = index.areas.length > 0
-    ? index.areas.map((a) => areaSubsection(a, index, doc, mint))
-    : index.racks.map((r) => rackSubsection(r, doc.devices, mint));
+    ? index.areas.map((a) => areaSubsection(a, index, whole, doc, shown, mint))
+    : index.racks.map((r) => rackSubsection(r, whole.devices, shown, mint));
   return section;
 }
 
 /** One room with its racks: what it holds, the cables that leave it, then each rack. */
-function areaSubsection(area: RackArea, index: AreaIndex, doc: NexMapDocument, mint: (t: string) => string): DocSection {
+function areaSubsection(
+  area: RackArea,
+  index: AreaIndex,
+  whole: NexMapDocument,
+  doc: NexMapDocument,
+  shown: ReadonlySet<string>,
+  mint: (t: string) => string,
+): DocSection {
   const ids = new Set(area.racks.map((r) => r.id));
   const runs = [...new Set(runsOut(index, ids, doc.devices, doc.rackCables ?? []).map((r) => r.cable))];
   const rows = cableScheduleRows(doc.devices, runs, { racks: index.racks, areas: index, homeRackIds: ids });
@@ -771,7 +813,7 @@ function areaSubsection(area: RackArea, index: AreaIndex, doc: NexMapDocument, m
   return {
     id: mint(`Room ${area.name}`),
     title: area.name,
-    intro: `${[area.within && `In ${area.within}`, ...factLines(areaFacts(index, area, doc.devices, doc.rackCables ?? []))].filter(Boolean).join(', ')}.`,
+    intro: `${[area.within && `In ${area.within}`, ...factLines(areaFacts(index, area, whole.devices, doc.rackCables ?? []))].filter(Boolean).join(', ')}.`,
     ...(area.note ? { paragraphs: [area.note] } : {}),
     ...(rows.length > 0
       ? {
@@ -784,7 +826,7 @@ function areaSubsection(area: RackArea, index: AreaIndex, doc: NexMapDocument, m
           },
         }
       : {}),
-    subsections: area.racks.map((r) => rackSubsection(r, doc.devices, mint)),
+    subsections: area.racks.map((r) => rackSubsection(r, whole.devices, shown, mint)),
   };
 }
 
@@ -798,16 +840,19 @@ const SEVERITY_LABEL: Record<ValidationIssueLike['severity'], string> = {
 function findingsSection(
   doc: NexMapDocument,
   issues: readonly ValidationIssueLike[],
+  unlisted: number,
   mint: (t: string) => string,
 ): DocSection {
   const section: DocSection = {
     id: mint('Validation findings'),
     title: 'Validation findings',
   };
+  const more = `${plural(unlisted, 'finding')} about things on hidden layers ${unlisted === 1 ? 'is' : 'are'} not listed.`;
   if (issues.length === 0) {
-    section.paragraphs = ['No issues found.'];
+    section.paragraphs = unlisted ? ['No issues found in what is shown.', more] : ['No issues found.'];
     return section;
   }
+  if (unlisted) section.paragraphs = [more];
   const names = new Map<string, string>();
   for (const d of doc.devices) names.set(d.id, d.name);
   for (const s of doc.subnets) names.set(s.id, s.name || s.cidr);
@@ -878,7 +923,8 @@ function notesSection(
 }
 
 export function buildNetworkDoc(input: NetworkDocInput): NetworkDoc {
-  const { doc, date } = input;
+  const { date, doc: whole } = input;
+  const { doc, left } = leaveOut(whole, input.hiddenLayers);
   const mint = createIdMint();
   const empty =
     doc.devices.length +
@@ -896,20 +942,21 @@ export function buildNetworkDoc(input: NetworkDocInput): NetworkDoc {
     sections: [],
   };
 
-  const issues = empty
+  const all = empty
     ? []
     : (input.issues ??
       validate({
-        devices: doc.devices,
-        links: doc.links,
-        vlans: doc.vlans,
-        subnets: doc.subnets,
-        racks: doc.racks,
-        rackCables: doc.rackCables,
+        devices: whole.devices,
+        links: whole.links,
+        vlans: whole.vlans,
+        subnets: whole.subnets,
+        racks: whole.racks,
+        rackCables: whole.rackCables,
       }));
+  const issues = withoutFindings(all, left);
   const sites = new Set(doc.devices.map((d) => (d.location ?? '').trim()).filter(Boolean))
     .size;
-  const health = empty || racksOnly || doc.devices.length === 0 ? null : healthSection(doc, mint);
+  const health = empty || racksOnly || doc.devices.length === 0 ? null : healthSection(whole, doc, mint);
   const facts = {
     sites,
     topology: !racksOnly,
@@ -922,19 +969,19 @@ export function buildNetworkDoc(input: NetworkDocInput): NetworkDoc {
   };
   // The summary mints its id first so it is always "summary"; health was only built early
   // to learn the SPOF count, so re-mint its id in reading order below.
-  const summary = summarySection(input, createIdMint(), facts);
+  const summary = summarySection({ doc, date, left }, createIdMint(), facts);
   const parts: (DocSection | null)[] = [];
   if (!empty) {
     parts.push(
       health?.section ?? null,
       doc.devices.length ? inventorySection(doc.devices, mint) : null,
-      ipPlanSection(doc, mint),
+      ipPlanSection(whole, doc, mint),
       vlanSection(doc, mint),
       connectionsSection(doc, mint),
       portMapSection(doc, mint),
-      racksSection(doc, mint),
-      findingsSection(doc, issues, mint),
-      rulesSection(input.rules ?? documentRules(doc), mint),
+      racksSection(whole, doc, mint),
+      findingsSection(doc, issues, all.length - issues.length, mint),
+      rulesSection(input.rules ?? documentRules(whole, input.hiddenLayers), mint),
     );
   }
   parts.push(notesSection(doc, mint));

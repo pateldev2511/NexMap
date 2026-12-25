@@ -90,6 +90,7 @@ survives a failure](power.md) is set up.
 | --- | --- |
 | **Home lab (6U)** | Shallow wall cabinet: patch, switch, router, short-depth server, UPS |
 | **Home media + NAS (12U)** | Wall cabinet with firewall, Wi-Fi controller, NAS, media server |
+| **Behind the door (4U bracket)** | A vertical bracket flat on the wall: NAS, router, switch and patch panel, cabled |
 | **Small office IDF (12U)** | Wall IDF: dual access switches, firewall, Wi-Fi, PDU |
 | **Office server room (24U)** | 24U: core switch, virtualization hosts, SAN, dual UPS |
 | **Enterprise core (42U)** | Redundant core + distribution, routers, firewalls, LBs |

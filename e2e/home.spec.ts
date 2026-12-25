@@ -183,7 +183,7 @@ test('scrolling walks the story: room, map, test, paperwork', async ({ page }) =
   await expect.poll(() => stage(page)).toBe(3);
 });
 
-test('the wheel scrolls the page (smooth scrolling is on)', async ({ page }) => {
+test('the wheel scrolls the page (smooth scrolling is on)', { tag: '@desktop' }, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(home(page)).toHaveAttribute('data-motion-level', 'full');

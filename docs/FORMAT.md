@@ -60,7 +60,9 @@ The authoritative TypeScript types live in
   mounted devices' ports; the patch planner relates the two.
 - **Racks on a wall and rooms need no fields of their own.** A rack hangs on a
   wall when `postType` is `wall`; a `presetId` that starts with `wall-open` makes
-  it an open frame. Its room is the nearest `room` round its `locationId`, or that
+  it an open frame, and one that starts with `bracket` a vertical bracket, whose U1 is at the wall
+  and whose `depthMm` is its length down the wall. Builds that don't know brackets show a wall cabinet
+  of that height and keep the `presetId`. Its room is the nearest `room` round its `locationId`, or that
   location itself. The place's `extra` may hold `roomColor` (`#rrggbb`), `rackRoom` (`true`: it stays
   among the racks when it is empty) and `rackRoomAt` (which room of the row it is while it is empty,
   from 0). Builds that don't know them keep them. The height above the floor is not stored.

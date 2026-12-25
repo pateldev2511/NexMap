@@ -53,8 +53,8 @@ export interface ExportScene {
   /** The whole design + its declared rules, for the rules report (never scoped). */
   rules?: RulesReportInput;
   /**
-   * Layers to leave out of the picture in the formats that cover the whole project (the ZIP
-   * package and the documentation). Their lists stay complete. The other formats draw the
+   * Layers to leave out of the formats that cover the whole project (the ZIP
+   * package and the documentation). Of the ZIP package, only the editable file stays complete. The other formats draw the
    * scope above, which is already without them.
    */
   hiddenLayers?: ReadonlySet<string>;
@@ -137,7 +137,7 @@ export interface ExportOutcome {
 
 /** The network documentation always covers `scene.doc`, never the export scope. */
 export function sceneNetworkDoc(scene: ExportScene) {
-  return buildNetworkDoc({ doc: scene.doc, issues: scene.issues, rules: scene.rules, date: localDate() });
+  return buildNetworkDoc({ doc: scene.doc, hiddenLayers: scene.hiddenLayers, issues: scene.issues, rules: scene.rules, date: localDate() });
 }
 
 export async function runExport(

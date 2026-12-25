@@ -83,3 +83,50 @@ jobs:
             test-results-preview/
           if-no-files-found: warn
           retention-days: 7
+
+  # The parts of the app where browsers differ (CORE in playwright.browsers.config.ts), in the
+  # engines of Firefox and Safari and at phone size. Everything runs with
+  # `npm run e2e:browsers -- --project=<name>`.
+  browsers:
+    name: E2E (${{ matrix.project }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: firefox, engine: firefox }
+          - { project: webkit, engine: webkit }
+          - { project: iphone, engine: webkit }
+          - { project: pixel, engine: chromium }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install (clean)
+        run: npm ci
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Run E2E
+        run: npm run e2e:browsers -- --project=${{ matrix.project }}
+        env:
+          E2E_CORE: '1'
+      # Production build: offline use and updates. The phones have the same engines.
+      - name: Run E2E (production build)
+        if: ${{ !cancelled() && matrix.project == matrix.engine }}
+        run: npm run e2e:preview
+        env:
+          E2E_BROWSER: ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-${{ matrix.project }}
+          path: |
+            playwright-report-browsers/
+            playwright-report-preview/
+            test-results-browsers/
+            test-results-preview/
+          if-no-files-found: warn
+          retention-days: 7

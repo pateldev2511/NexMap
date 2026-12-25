@@ -8,6 +8,8 @@ import { Batch, jitter, mergeChunks, noPick, paint } from './rack3dKit';
 export interface CableEnd {
   pos: THREE.Vector3;
   normal: THREE.Vector3;
+  /** How the plug is turned: out of its port, latch down. */
+  turn: THREE.Quaternion;
   spot: Spot;
   top: number;
   power: boolean;
@@ -52,6 +54,9 @@ export function route(a: CableEnd, q: THREE.Vector3, b: CableEnd | null, lane: n
       ];
     };
     pts.push(...leave(p, down, r1), ...leave(q, -down, r2).reverse());
+  } else if (same && a.normal.y > 0.5) {
+    // Out of faces that point up a cable stands before it bends.
+    pts.push(p1.clone().add(q1).multiplyScalar(0.5).addScaledVector(a.normal, 14 + lane * 5 + r1 * 8 + Math.min(90, dist * 0.14)));
   } else if (same) {
     const mid = p1.clone().add(q1).multiplyScalar(0.5);
     mid.addScaledVector(a.normal, 12 + lane * 5 + r1 * 8 + Math.min(80, dist * 0.1));
@@ -167,7 +172,7 @@ function loft(b: Batch, sections: readonly (readonly [number, number, number, nu
 
 export interface PlugKit {
   /** All connectors of a set of cables, as three draw calls. */
-  make: (ends: readonly { at: Pick<CableEnd, 'pos' | 'normal' | 'power' | 'w' | 'h'>; color: string }[], opacity?: number) => THREE.Object3D[];
+  make: (ends: readonly { at: Pick<CableEnd, 'pos' | 'turn' | 'power' | 'w' | 'h'>; color: string }[], opacity?: number) => THREE.Object3D[];
   dispose: () => void;
 }
 
@@ -208,7 +213,7 @@ export function createPlugKit(): PlugKit {
       list.forEach(({ at, color }, i) => {
         // Slightly under the opening in both axes; never comically stretched.
         const s = THREE.MathUtils.clamp(Math.min(at.w / 12.4, at.h / 10.4), 0.62, 1.5);
-        m.makeRotationY(at.normal.z < 0 ? Math.PI : 0).scale(new THREE.Vector3(s, s, 1)).setPosition(at.pos);
+        m.makeRotationFromQuaternion(at.turn).scale(new THREE.Vector3(s, s, 1)).setPosition(at.pos);
         mesh.setMatrixAt(i, m);
         if (tint) mesh.setColorAt(i, paint(color));
       });

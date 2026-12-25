@@ -20,6 +20,7 @@ test('a dark page is dark before any app code runs', async ({ page }) => {
   await page.route('**/assets/*.js', (r) => r.abort());
   await page.goto(host.url);
   await expect(page.locator('#root')).toBeEmpty();
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(13, 17, 23)');
+  // Without its scripts the page tries to load itself again, so it may be on its way out just now.
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(13, 17, 23)');
   expect(violations.filter((v) => !v.includes('frame-ancestors'))).toEqual([]);
 });

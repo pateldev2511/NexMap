@@ -35,7 +35,7 @@ You only see the options that apply to the format.
 | --- | --- |
 | **Scope** | **Entire diagram**, or **Selection only**: select something before you open the window |
 | **Scale / DPI** | From 0.5× to 4×. Higher is sharper and makes a larger file. 2× is good for documents, 3× or 4× for print |
-| **Hidden layers** | Shown when a [hidden layer](places.md#layers) has something on it. It is left out, unless you tick **Include what is on them** |
+| **Hidden layers** | Shown when a [hidden layer](places.md#layers) has something on it. It is left out, unless you tick **Include what is on them**. The same for every format: see [below](#hidden-layers) |
 | **Background** | **Transparent**, or a colour |
 | **Quality** | JPG only: smaller file or better picture |
 | **Labels** | **Include device names**, or leave them out |
@@ -46,11 +46,32 @@ You only see the options that apply to the format.
 | **Pages**, **Paper** | PDF only, see below |
 | **Filename** | The project's name, if you leave it empty |
 
-An export shows what you see: what is on hidden layers stays out of the pictures and the two
-device and connection lists, until you ask for it. The documentation, the rules and the lists
-in the ZIP package always cover the whole design, hidden layers too, and the window says so.
 
 Names of zones are lettered in whichever colour can be read on the zone, whatever colour that is.
+
+## Hidden layers
+
+An export shows what you see. What is on a hidden layer stays out of the pictures, the documentation, the lists
+and the ZIP package, until you tick **Include what is on them**. The window says how many
+items that is, and so does the message when the export is ready.
+
+In the documentation and the reports, nothing hidden has its name in a list, a finding, a rule or at the far end
+of a cable. They still tell the truth about the design:
+
+- The **Summary** says what was left out: *Left out: 2 devices and 1 connection on hidden
+  layers.*
+- **What is taken is counted.** Addresses, space in a rack, power and weight include hidden devices, and
+  the text says so. Nobody plans with an address that isn't free.
+- **Health and rules are judged on the whole design.** A weak point or a broken rule on a hidden layer
+  is counted, without its name.
+
+Two things to know:
+
+- **`project.nexmap` in the ZIP package always has everything.** Anyone who opens it can show the
+  hidden layers. To give away less, [make a safe copy](present.md#share-a-safe-copy), or delete
+  what is on the layer in a copy first.
+- Gear that is only in a rack and was never put on the diagram is not on a layer. It is always in
+  the documentation.
 
 ## PDF pages
 
@@ -109,7 +130,7 @@ One file with the whole project, for an archive or a handover:
 | `rules.csv` | Your rules, if you have any |
 
 Everything except `project.nexmap` can be read by anyone, also when the project has a
-password.
+password. [Hidden layers](#hidden-layers) are left out of everything except `project.nexmap`.
 
 ## If something goes wrong
 

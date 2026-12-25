@@ -62,9 +62,10 @@ test('accent, density and text size apply at once, persist, and reset by section
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   expect(await cssVar(page, '--accent')).not.toBe(blue);
 
-  await expect(page.locator('g[data-id]').first().or(page.getByRole('dialog'))).toBeVisible();
   const recover = page.getByRole('button', { name: /Recover/ });
+  await expect(page.locator('g[data-id]').first().or(recover)).toBeVisible();
   if (await recover.isVisible()) await recover.click();
+  await expect(page.locator('g[data-id]').first()).toBeVisible();
   await expect(page.getByText('Recover your work?')).toHaveCount(0);
   dialog = await openSettings(page);
   await dialog.getByRole('button', { name: 'Reset Appearance to defaults' }).click();
@@ -72,7 +73,7 @@ test('accent, density and text size apply at once, persist, and reset by section
   await expect(page.locator('html')).toHaveAttribute('data-density', 'comfortable');
 });
 
-test('canvas settings change what is drawn, but not the export', async ({ page }) => {
+test('canvas settings change what is drawn, but not the export', { tag: '@desktop' }, async ({ page }) => {
   await openDiagram(page);
   const svg = async () => {
     await page.keyboard.press('Control+e');
@@ -152,7 +153,7 @@ test('snap to grid and new link style apply to what is made next', async ({ page
   expect(made).toEqual({ routing: 'orthogonal', arrow: 'both', x: 2963, y: 2895 });
 });
 
-test('reverse zoom direction and zoom speed change the wheel', async ({ page }) => {
+test('reverse zoom direction and zoom speed change the wheel', { tag: '@desktop' }, async ({ page }) => {
   await openDiagram(page);
   const dialog = await openSettings(page);
   await dialog.getByLabel('Scroll wheel behavior').selectOption('zoom');

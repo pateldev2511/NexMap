@@ -660,6 +660,25 @@ picture('rack-areas-3d', async (page) => {
   return { ...b, height: b.height - 60 };
 }, { width: 1440, height: 900, scale: 1.7 });
 
+const BRACKET = 'Behind the door (4U bracket)';
+picture('rack-bracket', async (page) => {
+  await rack(page, 'Single rack', BRACKET);
+  await fit(page);
+  const b = await around(page, ['[data-canvas-surface]']);
+  const r = await around(page, [page.locator('[data-bracket-wall]')], 0);
+  // The empty wall below it says nothing.
+  return { x: r.x - 60, y: r.y - 24, width: r.width + 120, height: Math.min(b.y + b.height, r.y + r.width * 0.86) - r.y + 24 };
+}, { width: 1440, height: 1000, scale: 1.7 });
+
+picture('rack-bracket-3d', async (page) => {
+  await rack(page, undefined, BRACKET);
+  await button(page, '3D').click();
+  await page.getByTestId('rack-3d').locator('canvas').waitFor();
+  await wait(page, 7000);
+  const b = await around(page, [page.getByTestId('rack-3d')]);
+  return { ...b, height: b.height - 60 };
+}, { width: 1300, height: 860, scale: 1.4 });
+
 picture('rack-cables', async (page) => {
   await rack(page, 'Single rack');
   await button(page, 'Cable').click();

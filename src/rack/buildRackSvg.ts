@@ -29,7 +29,8 @@ import {
 import { areaFacts, factLines, farLabel, groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
 import { exitPath, pastSide, roomParts, sleevePart, type RoomPaint } from './roomArt';
 import { rackBudget } from './rackBudget';
-import { isOnWall, rackBuild, showsRear, standing } from './wall';
+import { isBracket, isOnWall, rackBuild, showsRear, standing } from './wall';
+import { BRACKET_VIEW, bracketParts } from './bracketArt';
 import { isFullDepth, slotOf, orderRacks, topU } from './rackModel';
 import { cableColorName } from './cableColors';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
@@ -151,6 +152,8 @@ function renderCabinet(
   face: 'front' | 'rear',
   ghostOpposite = false,
   showFullDepthBacks = false,
+  /** Down to the floor from the foot of the drawing. */
+  below = 0,
 ): string[] {
   const { rack, offsetX, y: top, size } = placement;
   const origin = bayOrigin(offsetX, top);
@@ -159,7 +162,8 @@ function renderCabinet(
   const parts: string[] = [];
 
   const bayH = rack.ruHeight * U_PX;
-  parts.push(...rackShellParts({
+  if (isBracket(rack)) parts.push(...bracketParts({ rack, devices: mounted, x: left, y: top, below }));
+  else parts.push(...rackShellParts({
     rackName: rack.name,
     ruHeight: rack.ruHeight,
     face,
@@ -174,8 +178,8 @@ function renderCabinet(
     title: false, // named in the headroom above, where the frame can't cover it
   }));
 
-  // U-number gutter (top→bottom labels, U1 at the bottom)
-  for (let u = 1; u <= rack.ruHeight; u++) {
+  // U-number gutter (top→bottom labels, U1 at the bottom); a bracket has its own
+  for (let u = 1; !isBracket(rack) && u <= rack.ruHeight; u++) {
     const y = origin.y + uLabelCenterY(rack, u) + 3;
     parts.push(
       `<text x="${(origin.x - 23).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="end" font-family="ui-monospace,Menlo,monospace" font-size="9" fill="${C.uNum}">${u}</text>`,
@@ -269,14 +273,16 @@ export function buildRackRowSvg(
     parts.push(`<text data-row-name="1" x="${(r.x + r.w / 2).toFixed(1)}" y="${y + 21}" text-anchor="middle" font-family="${UI_FONT}" font-size="14" font-weight="600" fill="${ink}">${escapeXml(clampLabel(r.name, Math.floor(r.w / 9)))}</text>`);
   }
   for (const p of placements) {
-    const suffix = ` · ${p.rack.ruHeight}U · ${face}${isOnWall(p.rack) ? ` · ${standing(p.rack).toLowerCase()}` : ''}`;
+    const suffix = isBracket(p.rack)
+      ? ` · ${p.rack.ruHeight}U · vertical bracket · ${BRACKET_VIEW[face].toLowerCase()}`
+      : ` · ${p.rack.ruHeight}U · ${face}${isOnWall(p.rack) ? ` · ${standing(p.rack).toLowerCase()}` : ''}`;
     const name = clampLabel(p.rack.name, Math.floor(p.size.width / 9) - suffix.length);
     parts.push(
       `<text data-rack-title="1" x="${(p.offsetX + 4).toFixed(1)}" y="${(p.y - 8).toFixed(1)}" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700" fill="${ink}">${escapeXml(name + suffix)}</text>`,
     );
   }
   const showFullDepthBacks = opts.showFullDepthBacks ?? false;
-  for (const p of placements) parts.push(...renderCabinet(p, devices, face, ghostOpposite, showFullDepthBacks));
+  for (const p of placements) parts.push(...renderCabinet(p, devices, face, ghostOpposite, showFullDepthBacks, rowH - p.y - p.size.height));
 
   // cables (global pass — both endpoints resolved with their own cabinet offset)
   const endPoint = (deviceId: string, ifaceId: string): { x: number; y: number } | null => {

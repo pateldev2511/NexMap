@@ -37,8 +37,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      await Promise.all(
-        [SHELL, ...PRECACHE].map(async (path) => {
+      const stored = async () => new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
+      const before = await stored(); // of the build that is in use, whose worker needs it
+      const files = [SHELL, ...PRECACHE];
+      const done = await Promise.allSettled(
+        files.map(async (path) => {
           // `reload` skips the HTTP cache so a stale copy can't be pinned here.
           const res = await fetch(path, { cache: 'reload' });
           const page = path === SHELL;
@@ -46,6 +49,15 @@ self.addEventListener('install', (event) => {
           await cache.put(path, res);
         }),
       );
+      // Believe what is in the cache, not what was put there: in WebKit, files left by an
+      // install that failed go missing, and putting them again says it worked and does nothing.
+      // Taking them out first helps, so a failed install leaves none behind.
+      const now = await stored();
+      const failed = done.find((d) => d.status === 'rejected');
+      if (failed || !files.every((path) => now.has(path))) {
+        await Promise.all(files.filter((path) => !before.has(path)).map((path) => cache.delete(path)));
+        throw failed ? failed.reason : new Error('Precache failed: the browser did not keep it');
+      }
       await self.skipWaiting();
     })(),
   );

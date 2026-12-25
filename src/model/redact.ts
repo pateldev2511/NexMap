@@ -191,6 +191,8 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
       ruHeight: num(r.ruHeight) ?? 42,
       locationId: known(r.locationId),
       postType: oneOf(r.postType, ['two-post', 'four-post', 'wall']),
+      // It says how the rack is built (an open frame, a bracket). Only an id of NexMap's own goes along.
+      presetId: match(r.presetId, /^(std|open|wide|wall|wall-open|bracket)-\d{1,4}u(-deep)?$/),
       widthIn: oneOf(r.widthIn, [19, 23]),
       maxWatts: num(r.maxWatts),
       maxWeightKg: num(r.maxWeightKg),

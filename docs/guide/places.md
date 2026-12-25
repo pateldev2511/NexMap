@@ -26,8 +26,9 @@ A [saved view](views.md#save-a-view) remembers which layers are visible, so you
 can switch between, say, "Wired only" and "Everything" with one click.
 
 > [!NOTE]
-> An [export](export.md#options) leaves out hidden layers, as the canvas does. Tick **Include
-> what is on them** in the Export window to have them in it.
+> An [export](export.md#hidden-layers) leaves out hidden layers, as the canvas does: pictures,
+> documentation and lists alike. Tick **Include what is on them** in the Export window to have
+> them in it. The project file always has every layer.
 
 ## Locations
 

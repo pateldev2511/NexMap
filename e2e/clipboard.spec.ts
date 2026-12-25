@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import type { NexWindow } from './support';
+import { allowClipboard, copyElsewhere, pasteElsewhere, type NexWindow } from './support';
 
 /**
  * Clipboard and shortcuts against the REAL clipboard and keyboard (no synthetic
@@ -10,9 +10,8 @@ import type { NexWindow } from './support';
  *   #56 New project is Alt/Option+N
  */
 
-test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
-
 test.beforeEach(async ({ page }) => {
+  await allowClipboard(page);
   await page.addInitScript(() => {
     try {
       indexedDB.deleteDatabase('nexmap');
@@ -43,10 +42,6 @@ const deviceNames = (page: Page) =>
       .devicesAll()
       .map((d) => d.name),
   );
-
-/** Put text on the system clipboard, as if copied in another app. */
-const copyExternally = (page: Page, text: string) =>
-  page.evaluate((t) => navigator.clipboard.writeText(t), text);
 
 /** Select one device (through the store: the canvas chrome may cover a node). */
 const selectOneDevice = (page: Page) =>
@@ -89,7 +84,7 @@ test('cut + paste of a cabled site keeps its links (#51)', async ({ page }) => {
 
 test('⌘V imports an external CSV from the real clipboard (#52)', async ({ page }) => {
   await openTemplate(page, /Blank project/);
-  await copyExternally(page, CSV);
+  await copyElsewhere(page, CSV);
   await page.keyboard.press('ControlOrMeta+v');
   await expect.poll(() => deviceNames(page)).toEqual(['ClipTest']);
 });
@@ -98,7 +93,7 @@ test('copy a device, copy CSV elsewhere, paste → the CSV wins (#52)', async ({
   await openBranchOffice(page);
   await selectOneDevice(page);
   await page.keyboard.press('ControlOrMeta+c');
-  await copyExternally(page, CSV);
+  await copyElsewhere(page, CSV);
   await page.keyboard.press('ControlOrMeta+v');
   await expect.poll(() => deviceNames(page)).toContain('ClipTest');
   expect((await counts(page)).devices).toBe(11); // the CSV row, not a device clone
@@ -115,7 +110,7 @@ test('copy a device, paste → an internal paste; the clipboard holds its CSV (#
   // The system clipboard now holds the copied device as inventory CSV (useful in a
   // spreadsheet), not stale text, and NexMap still recognizes it as its own copy.
   await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .poll(() => pasteElsewhere(page))
     .toMatch(new RegExp(`^name,type,[^\\n]*\\n${name},`));
   await page.keyboard.press('ControlOrMeta+v');
   await expect.poll(async () => (await counts(page)).devices).toBe(11);
@@ -123,7 +118,7 @@ test('copy a device, paste → an internal paste; the clipboard holds its CSV (#
 
 test('pasting into a text field stays a native text paste (#52)', async ({ page }) => {
   await openBranchOffice(page);
-  await copyExternally(page, 'Renamed,site');
+  await copyElsewhere(page, 'Renamed,site');
   const title = page.getByLabel('Project name');
   await title.fill('');
   await title.press('ControlOrMeta+v');
@@ -140,7 +135,7 @@ test('presentation ignores paste and editing keys; zoom and exit still work (#35
   const exit = page.getByRole('button', { name: /Exit presentation/ });
   await expect(exit).toBeVisible();
 
-  await copyExternally(page, 'name,type\nAuditPasted,router');
+  await copyElsewhere(page, 'name,type\nAuditPasted,router');
   await page.keyboard.press('ControlOrMeta+v');
   await page.keyboard.press('ControlOrMeta+z');
   await page.keyboard.press('ControlOrMeta+d');

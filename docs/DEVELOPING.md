@@ -31,7 +31,8 @@ busy, Vite picks the next free one.
 | `npm run typecheck` | TypeScript project check |
 | `npm run e2e` | Browser tests (Playwright) against the dev server |
 | `npm run e2e:preview` | Browser tests against the **production build**, at `/` and at `/app/`: offline support, the service worker and the move from `/` to `/app/` |
-| `npm run e2e:install` | Install the Playwright browser once |
+| `npm run e2e:browsers` | The browser tests in Firefox, WebKit and on two phones: see [below](#firefox-safari-and-phones) |
+| `npm run e2e:install` | Install the Playwright browsers once |
 | `npm run gen:readme-media` | Regenerate `docs/assets/nexmap-*.svg` and the flat ↔ 3D GIF from the export pipeline |
 | `npm run docs:screenshots` | Regenerate the guide's screenshots from the running dev server |
 | `python3 scripts/brand-export.py` | Regenerate the logo files, icons and link preview ([brand guide](brand/README.md#regenerating)) |
@@ -53,6 +54,26 @@ npm run lint && npm test && npm run build && npm run e2e && npm run e2e:preview
 
 Also run `npm audit --omit=dev`: CI fails on high or critical advisories in
 what ships to users.
+
+### Firefox, Safari and phones
+
+```bash
+npm run e2e:browsers -- --project=firefox            # or webkit, iphone, pixel
+E2E_CORE=1 npm run e2e:browsers                      # the part that CI runs, in all four
+E2E_BROWSER=webkit npm run e2e:preview               # the production build: offline use, updates
+```
+
+- Tests that need a mouse wheel, a hover or panels side by side are tagged `@desktop`, and the phones leave them out.
+- Playwright has builds of WebKit for some systems only. Elsewhere, run the tests in its image, with the tag of the
+  installed version: `docker run --rm --ipc=host -v "$PWD":/work -w /work mcr.microsoft.com/playwright:v1.60.0-noble
+  npm run e2e:browsers -- --project=webkit`.
+- Only Chromium makes real touches with several fingers. In the others `touchInput` (`e2e/support.ts`) sends the
+  events of one, which tests NexMap in that engine and not the engine.
+
+**WebKit in Playwright is not Safari.** It is the same engine for layout, scripts and storage, built for Linux. Check these
+by hand on a Mac and an iPhone before you rely on them: pinching on a trackpad and on the glass, copy
+and paste through the menu, the download and *Open in* dialogs, adding to the Home Screen or Dock, storage that Safari
+clears after a week without a visit, the screen keyboard, fonts, and 3D on real graphics.
 
 ## Architecture
 

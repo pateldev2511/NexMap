@@ -88,7 +88,7 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | --- | --- |
 | **Capacity limit exceeded** | The rack is over its power or weight cap. Move something out |
 | **Gear deeper than the rack**, **Front and rear gear too deep together** | Move it, or check the depths |
-| **Gear deeper than the wall cabinet**, **Gear too heavy for the wall cabinet**, **What the wall can hold is not known**, **Gear behind a wall cabinet** | See [racks on a wall](areas.md#what-nexmap-checks) |
+| **Gear deeper than the wall cabinet**, **Gear too heavy for the wall cabinet**, **What the wall can hold is not known**, **Gear behind a wall cabinet**, **Gear longer than the bracket**, **Gear too heavy for the wall bracket**, **Gear a bracket has no place for** | See [racks on a wall](areas.md#what-nexmap-checks) |
 | **Depth not checked** for some units | **Fill depths**, or type the depth |
 | **A/B power imbalance** | **Balance now** moves devices with one cord to the other feed |
 | **single-corded devices** | They go dark with their feed. Give them a second cord if they have one |

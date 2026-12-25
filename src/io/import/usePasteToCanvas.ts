@@ -8,6 +8,7 @@ import { looksLikeDeviceFacts } from './factsSniff';
 import { looksLikeShowOutput, parseShowOutput, shortOf } from './showCommands';
 import { requestDialog } from '@/ui/appEvents';
 import { pasteSource, writeMarkerOnEvent } from './canvasClipboard';
+import { isWebKit, pasteCatcher } from './pasteCatcher';
 import { readFileAsDataUrl } from '../readFileAsDataUrl';
 
 const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
@@ -75,7 +76,9 @@ export function usePasteToCanvas(): void {
     }
 
     function onPaste(e: ClipboardEvent) {
-      if (isTextTarget(e.target)) return; // let the field handle its own paste
+      const caught = catcher?.caught(e) ?? false;
+      if (caught) e.preventDefault();
+      else if (isTextTarget(e.target)) return; // let the field handle its own paste
       if (pasteLocked()) return; // presenting, or a view-only tab
       const store = useProjectStore.getState();
       // The internal clipboard pastes onto a mounted network canvas only.
@@ -186,10 +189,12 @@ export function usePasteToCanvas(): void {
       writeMarkerOnEvent(e);
     }
 
+    const catcher = isWebKit() ? pasteCatcher() : null;
     window.addEventListener('paste', onPaste);
     window.addEventListener('copy', onCopyOrCut);
     window.addEventListener('cut', onCopyOrCut);
     return () => {
+      catcher?.remove();
       window.removeEventListener('paste', onPaste);
       window.removeEventListener('copy', onCopyOrCut);
       window.removeEventListener('cut', onCopyOrCut);

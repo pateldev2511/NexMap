@@ -1491,6 +1491,14 @@
   border: 1px solid var(--chrome-border);
   background: #05080c;
 }
+.note {
+  display: block;
+  margin-top: 4px;
+  color: var(--chrome-fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .fieldError {
   display: block;
   margin-top: 4px;

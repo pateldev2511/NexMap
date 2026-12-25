@@ -9,7 +9,7 @@ import { NexIcon } from '@/ui/icons/NexIcon';
 import { areaFacts, areaKey, count, factLines, farLabel, groupRuns, rackCountLabel, runsOut, type AreaIndex, type RackArea, type RunGroup } from './areas';
 import { AREA_TOP, ceiling, FLOOR_H, type RackSpan, type RowLayout, type RowZone } from './rackLayout';
 import type { Viewport } from './viewport';
-import { standing } from './wall';
+import { whereItIs } from './wall';
 import styles from './RowSigns.module.css';
 
 /** Narrower zones (screen px) say less, and at last only their name. */
@@ -338,8 +338,8 @@ function RackSign({ live, onGrab, rack, x, y, w, h, drag, held, picked, picking 
           data-rack-sign={rack.id}
           aria-pressed={live.current.onPick ? picked : undefined}
           className={`${styles.rack} ${held ? styles.held : ''} ${drag ? styles.grab : ''} ${picked ? styles.rackPicked : ''}`}
-          title={`${name}, ${rack.ruHeight}U. ${standing(rack)}. Click to open it${drag ? ', drag it to another place, or Shift-click to pick several' : ''}.`}
-          aria-label={`${name}, ${rack.ruHeight}U, ${standing(rack).toLowerCase()}. Open it.`}
+          title={`${name}, ${rack.ruHeight}U, ${whereItIs(rack)}. Click to open it${drag ? ', drag it to another place, or Shift-click to pick several' : ''}.`}
+          aria-label={`${name}, ${rack.ruHeight}U, ${whereItIs(rack)}. Open it.`}
           onPointerDown={(e) => {
             touch.current = e.pointerType === 'touch';
             e.stopPropagation();

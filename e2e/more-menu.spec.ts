@@ -76,7 +76,7 @@ test('More opens when the action strip has to scroll to reach it, and follows it
   await expect(panel).toHaveCount(0);
 });
 
-test('Escape and outside-click close the menu', async ({ page }) => {
+test('Escape and outside-click close the menu', { tag: '@desktop' }, async ({ page }) => {
   await moreButton(page).click();
   await expect(menu(page)).toBeVisible();
   await page.keyboard.press('Escape');

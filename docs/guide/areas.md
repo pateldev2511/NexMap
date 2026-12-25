@@ -12,11 +12,11 @@ To look at one first, start from **Server room with three racks** or another exa
 ## On the floor or on a wall
 
 - **A new rack**: press **+ Rack** and choose **On the floor** or **On a wall**. The sizes below
-  it are the usual ones for your choice: on a wall 6U, 9U, 12U, 15U and 18U, and an open wall
-  frame.
+  it are the usual ones for your choice: on a wall 6U, 9U, 12U, 15U and 18U, an open wall
+  frame, and a [vertical bracket](#vertical-brackets) of 1U, 2U, 3U, 4U, 5U or 6U.
 - **A rack you have**: select nothing and choose **On the floor** or **On a wall** on the right.
-  **How it is built** says whether it is a cabinet or an open frame. Its gear and cables stay. A
-  deep floor cabinet gets the depth that is usual on a wall.
+  **How it is built** says whether it is a cabinet, an open frame or a vertical bracket. Its gear
+  and cables stay. A deep floor cabinet gets the depth that is usual on a wall.
 
 A rack on a wall hangs above the floor line, next to the racks that stand on it, at the same
 scale. NexMap draws it where such a rack usually hangs, with its top about two metres up. The
@@ -26,6 +26,39 @@ a wall, a wavy line shows that a piece of empty wall is left out.
 The back of a cabinet that is fixed to a wall can't be reached, so it is drawn only when
 something is mounted there.
 
+### Vertical brackets
+
+A vertical bracket holds gear upright and flat against the wall, where a cabinet would be in the
+way: in a corridor, a shop or at home. The ports point up, and the gear hangs down behind them.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-bracket-dark.webp"><img src="images/rack-bracket-light.webp" alt="A 4U bracket on a wall in two views, one over the other: on top the faces of four units from above, with the wall as a hatched bar, U1 beside it and cables between the ports; below it the same gear from the front, hanging down between two steel arms, each with its name and depth"></picture>
+
+A picture from the front would show no ports. So NexMap draws a bracket twice, one over the other, as
+building drawings do:
+
+- **On top, from above**: the faces of the gear, with their ports. The hatched bar is the wall.
+  **U1 is at the wall**, and the units count outwards into the room. Place, move, swap and cable
+  gear here, as in any rack. <kbd>↑</kbd> moves it towards the wall, <kbd>↓</kbd> away from it.
+- **Below, from the front**: the same gear, hanging down the wall as far as it is deep. What hangs in front
+  covers what is behind it. A dashed edge means that the depth is not known: NexMap then draws it as long
+  as the bracket, and a panel 10 cm long. An orange edge means that it is longer than the bracket.
+
+Both are at the same scale as the racks beside it. So the top part shows how far the bracket stands off the wall,
+4.4 cm for each unit, and the lower part how far down it reaches. The row, the single rack,
+exports and prints all show it this way. **Rear** shows the backs, which point down. In **3D** it hangs as it does in
+the room, and **Angle** and **Front** look down on the ports.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-bracket-3d-dark.webp"><img src="images/rack-bracket-3d-light.webp" alt="The same bracket in 3D, hanging on a wall and seen from above at an angle: the ports and cables on top, the gear hanging down behind them"></picture>
+
+- **Units (U)** goes up to 6. **Length (mm)** is how far the bracket reaches down the wall. 500 mm is only a
+  start: enter what the maker says.
+- **From a taller rack**: gear above U6 moves to a free unit below, and NexMap says what it moved. If something has no
+  room, nothing changes, and you read what to take out first.
+- **Ports that point down or sideways** are drawn as if they point up. The units, cables and
+  lists are the same. Write it in the note of the room.
+
+To try one, start from **Behind the door (4U bracket)**.
+
 ### What NexMap checks
 
 | Suggestion | What it means |
@@ -34,6 +67,12 @@ something is mounted there.
 | **Gear too heavy for the wall cabinet** | It weighs more than the **Weight cap (kg)** of the rack |
 | **What the wall can hold is not known** | There is no weight cap yet. The maker of the cabinet and the wall set it |
 | **Gear behind a wall cabinet** | Nobody can get at it there. Move it to the front |
+| **Gear longer than the bracket** | It hangs down further than the **Length (mm)** of the bracket. Hold its lower end too, or choose a longer bracket |
+| **Gear too heavy for the wall bracket** | It weighs more than the **Weight cap (kg)** of the bracket |
+| **Gear a bracket has no place for** | A bracket has rails on its front only: nothing goes at its rear, or in the side like a power strip |
+
+NexMap doesn't say anything about fans that blow at the floor, or ports that are hard to reach. It doesn't know which
+way a bracket points in your room.
 
 ## Rooms
 

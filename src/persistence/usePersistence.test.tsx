@@ -351,6 +351,35 @@ describe('pending autosave (#53)', () => {
     );
   });
 
+  it.each([['before', 1], ['after', 2]])('still puts it aside when the browser stops the page %s the write has begun', (_, cut) => {
+    vi.useFakeTimers();
+    render();
+    rename('Cut off');
+    putDraft.mockImplementation(() => new Promise(() => {}));
+    // Firefox ends whatever script runs as it leaves; an error that ends a listener is the same here.
+    const quiet = (e: Event) => e.preventDefault();
+    window.addEventListener('error', quiet);
+    const stop = () => {
+      throw new Error('stopped');
+    };
+    const real = s().getDocument;
+    if (cut === 1) {
+      let stopped = false;
+      useProjectStore.setState({
+        getDocument: () => {
+          if (stopped) return real();
+          stopped = true;
+          return stop();
+        },
+      });
+    } else vi.mocked(draft.stashDraftSync).mockImplementationOnce(stop);
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    useProjectStore.setState({ getDocument: real });
+    window.removeEventListener('error', quiet);
+    putDraft.mockResolvedValue({ ok: true });
+    expect(vi.mocked(draft.stashDraftSync)).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Cut off' }));
+  });
+
   it('beforeunload warns only when the pending edit cannot be stashed', async () => {
     vi.useFakeTimers();
     render();

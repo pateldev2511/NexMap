@@ -155,6 +155,8 @@ import { planOntoDiagram } from '@/rack/ontoDiagram';
 import { templateRacks } from '@/rack/rackProject';
 import { PARKED, isParked } from '@/model/parked';
 import { planShift, type ShiftPlan } from '@/rack/rackMove';
+import { isBracket, planRebuild, type Build, type Rebuild } from '@/rack/wall';
+import { BRACKET_MAX_U } from '@/rack/rackTypes';
 import { catalogPorts } from '@/rack/catalogPorts';
 import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
 import { blockedMessage, brokeMessage, evaluateDeclared, ruleFixes, type RuleFix, ruleSupports as computeRuleSupports, type RuleSupport } from '@/model/ruleStakes';
@@ -1030,6 +1032,11 @@ export interface ProjectStore {
   addPdu(rackId: string, feed: 'A' | 'B'): string | null;
   updateRack(id: string, before: Partial<Rack>, after: Partial<Rack>): void;
   /** Delete a rack as ONE undo. Its callouts go with it; its gear becomes unplaced. */
+  /**
+   * Another build for a rack: floor or wall, cabinet, open or bracket. One step to undo. Gear
+   * moves to another U where it has to; when some has no room (`left`), nothing changes.
+   */
+  rebuildRack(id: string, to: { wall: boolean; build: Build }): Rebuild;
   deleteRack(id: string): void;
   /** Deep-copy a rack with its mounted gear and intra-rack cables. Returns the new id. */
   cloneRack(rackId: string): string | null;
@@ -2128,10 +2135,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const anchored = new Set(
         existing.map((o) => (o.anchor?.type === 'device' ? o.anchor.id : null)).filter(Boolean),
       );
-      // Top of the rack (highest U) first; skip already-annotated devices.
+      // Top of the drawing first; skip already-annotated devices.
+      const down = rack && isBracket(rack) ? -1 : 1;
       const todo = devices
         .filter((d) => !anchored.has(d.id))
-        .sort((a, b) => (b.ru ?? 0) - (a.ru ?? 0));
+        .sort((a, b) => down * ((b.ru ?? 0) - (a.ru ?? 0)));
       if (todo.length === 0) return 0;
 
       const colX = bayOrigin().x + BAY_W + 40;
@@ -4964,10 +4972,12 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     updateRack(id, before, patch) {
       // A height is a whole number of U, 1–1000, whoever asks (the Racks table,
       // a template, a script): a taller rack could not be drawn — or reopened.
-      const after =
-        patch.ruHeight === undefined ? patch : { ...patch, ruHeight: clampRackUnits(patch.ruHeight) };
-      // A full-height rail item (PDU, vertical manager) follows its rack's new height.
       const rack = model.racks.get(id);
+      // A vertical bracket has fewer still, unless a file came with more.
+      const most = rack && isBracket({ ...rack, ...patch }) ? Math.max(BRACKET_MAX_U, rack.ruHeight) : Infinity;
+      const after =
+        patch.ruHeight === undefined ? patch : { ...patch, ruHeight: Math.min(most, clampRackUnits(patch.ruHeight)) };
+      // A full-height rail item (PDU, vertical manager) follows its rack's new height.
       const h = after.ruHeight;
       const follow = rack && h != null && h !== rack.ruHeight
         ? [...model.devices.values()].filter((d) => isFullHeightRail(d, rack))
@@ -4982,6 +4992,19 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         return;
       }
       commit(new UpdateRackCommand(id, before, after));
+    },
+    rebuildRack(id, to) {
+      const rack = model.racks.get(id);
+      if (!rack) return { after: {}, moves: [], left: [] };
+      const plan = planRebuild(rack, [...model.devices.values()], to);
+      const keys = Object.keys(plan.after) as (keyof Rack)[];
+      if (keys.length === 0 || plan.left.length > 0) return plan;
+      get().asOneStep('Change rack', () => {
+        get().updateRack(id, Object.fromEntries(keys.map((k) => [k, rack[k]])) as Partial<Rack>, plan.after);
+        for (const { device, ru } of plan.moves) commit(new UpdateDeviceCommand(device.id, { ru: device.ru }, { ru }));
+      });
+      get().runValidation();
+      return plan;
     },
     deleteRack(id) {
       get().deleteRacks([id]);

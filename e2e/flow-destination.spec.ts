@@ -174,7 +174,7 @@ async function enterFlowOnIsp(page: Page): Promise<string> {
 }
 
 for (const zoom of [20, 28, 50, 100]) {
-  test(`Flow click pulls the device at ~${zoom}% zoom, and edits nothing (#87)`, async ({ page }) => {
+  test(`Flow click pulls the device at ~${zoom}% zoom, and edits nothing (#87)`, { tag: '@desktop' }, async ({ page }) => {
     const ispId = await enterFlowOnIsp(page);
     await zoomTo(page, zoom);
     await pullAndCheck(page, ispId, 'ISP');

@@ -114,11 +114,24 @@ describe('ExportDialog and hidden layers', () => {
     expect(screen.getByText('Hidden layers are included.')).toBeTruthy();
   });
 
-  it('the package draws without them, and says its lists are whole', async () => {
+  it('the package leaves them out of all but the project file, and says so', async () => {
     render(<ExportDialog onClose={() => {}} />);
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'ZIP package' })));
     expect(svg()).not.toContain('Unseen');
-    expect(screen.getByText(/The lists cover the whole design/)).toBeTruthy();
+    expect(screen.getByText(/Leaves out 2 items on hidden layers\. Only project\.nexmap.* keeps everything/)).toBeTruthy();
+  });
+
+  it('the documentation follows the same choice', async () => {
+    render(<ExportDialog onClose={() => {}} />);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Documentation (Markdown)' })));
+    const text = () => screen.getByLabelText('Documentation preview').textContent!;
+    expect(text()).toContain('Seen');
+    expect(text()).not.toContain('Unseen');
+    expect(text()).toContain('Left out: 1 device and 1 connection on hidden layers');
+    expect(screen.getByText('Leaves out 2 items on hidden layers and says so in the document.')).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByLabelText(/Include what is on them/)));
+    expect(text()).toContain('Unseen');
+    expect(text()).not.toContain('Left out');
   });
 
   it('nothing hidden, nothing asked', async () => {

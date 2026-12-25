@@ -6,6 +6,43 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
+### Vertical wall brackets
+
+- **A new kind of rack on a wall: the vertical bracket**, 1U to 6U, which holds gear upright against the wall. Choose it
+  when you add a rack, or under **How it is built** for one you have.
+- It is drawn from above, with every port to read and to cable, and below that from the front, as it hangs, to
+  scale: how far it stands off the wall and how far down its gear reaches. The same in the row, the single
+  rack, exports and prints. In 3D it hangs on the wall with its ports up.
+- Suggestions for gear that is longer than the bracket, too heavy for it, or mounted where it has no rails.
+- Changing a taller rack to a bracket moves gear to free units, or says what has no room. It is one step to undo.
+- A new example, **Behind the door (4U bracket)**.
+
+### Hidden layers in every export
+
+- The documentation, the lists and the ZIP package now leave out what is on hidden layers, as the pictures do, unless
+  you tick **Include what is on them**. They say what was left out, count the space and addresses it takes,
+  and name none of it: not in findings, rules, port lists or cables. Only `project.nexmap` in the package has everything.
+- The rules in HTML and PDF exports no longer name devices on hidden layers.
+
+### Firefox and Safari
+
+- NexMap is now tested in Firefox, in WebKit (the engine of Safari) and at phone size too. What that found is
+  fixed. The faults named for Safari were seen in that engine, and may not all have shown in Safari itself.
+- **Firefox** could lose the last change when the page was reloaded or closed within a second of it.
+- **Safari**: pasting on the canvas did nothing outside a text field.
+- **Safari**: after a drag was called off with <kbd>Escape</kbd>, the next one could select the lettering, and then
+  finish although it was called off.
+- **Safari**: NexMap could say that it is ready to work offline when only a few of its files were
+  stored, after a first visit with a bad connection.
+- **Safari**: pinching on a trackpad zooms racks and 3D now, not the whole page. On an iPhone or iPad a pinch on the network
+  diagram no longer counts twice.
+
+### Fixed
+
+- A safe copy keeps an open wall frame open.
+
 ## [0.10.0] - 2026-12-25
 
 ### Rooms

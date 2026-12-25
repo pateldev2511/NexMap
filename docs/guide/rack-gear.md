@@ -26,6 +26,12 @@ posts has no depth limit.
 | **15U · 19" wall-mount** | A floor with cameras and Wi-Fi · ~500 mm usable |
 | **18U · 19" wall-mount** | About the most that goes on a wall · ~550 mm usable |
 | **12U · 19" open wall frame** | Bare frame, for a room that is locked · ~450 mm usable |
+| **1U · 19" vertical bracket** | Gear upright, ports up · 4 cm off the wall |
+| **2U · 19" vertical bracket** | Gear upright, ports up · 9 cm off the wall |
+| **3U · 19" vertical bracket** | Gear upright, ports up · 13 cm off the wall |
+| **4U · 19" vertical bracket** | Gear upright, ports up · 18 cm off the wall |
+| **5U · 19" vertical bracket** | Gear upright, ports up · 22 cm off the wall |
+| **6U · 19" vertical bracket** | Gear upright, ports up · 27 cm off the wall |
 
 ## Gear in the library
 

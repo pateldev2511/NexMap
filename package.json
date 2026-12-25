@@ -1,6 +1,6 @@
 {
   "name": "nexmap-web",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Local-first browser app for designing and validating network infrastructure diagrams",
   "homepage": "https://nexmap.xyz/app/",
@@ -23,7 +23,8 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "e2e:preview": "playwright test -c playwright.preview.config.ts",
-    "e2e:install": "playwright install chromium",
+    "e2e:browsers": "playwright test -c playwright.browsers.config.ts",
+    "e2e:install": "playwright install chromium firefox webkit",
     "typecheck": "tsc -b --noEmit",
     "gen:readme-media": "vite-node scripts/gen-readme-media.ts",
     "docs:tables": "vite-node scripts/gen-guide-tables.ts",

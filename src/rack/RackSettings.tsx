@@ -7,12 +7,13 @@ import { positiveOrNone } from './numberField';
 import { slotOf, topU } from './rackModel';
 import { AreaPicker, StandChoice } from './AreaForms';
 import { areaIdOf, NO_AREA } from './areas';
-import { isOnWall, isOpenRack, rebuilt } from './wall';
+import { buildOf, isBracket, isOnWall, noRoomText, type Build } from './wall';
+import { BRACKET_MAX_U } from './rackTypes';
 import styles from './RackDesigner.module.css';
 
 /** The focused rack itself: its name, size, place and limits, and deleting it. Shown when no gear is selected. */
 export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => void }) {
-  const { updateRack, endEdit, setRackLocation, addArea, devicesAll, locationsAll } = useProjectStore.getState();
+  const { updateRack, rebuildRack, endEdit, setRackLocation, addArea, devicesAll, locationsAll } = useProjectStore.getState();
   /** The height being typed: applied when it is finished, so that "42" is never 4 on the way. */
   const [height, setHeight] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -28,9 +29,12 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
         .filter((d) => d.rackId === rack.id && d.ru != null && slotOf(d).mount !== 'rail')
         .map((d) => topU(slotOf(d))),
     );
-    const wanted = clampRackUnits(height);
+    const asked = clampRackUnits(height);
+    const wanted = isBracket(rack) ? Math.min(asked, Math.max(BRACKET_MAX_U, rack.ruHeight)) : asked;
     const next = Math.max(wanted, top);
-    const why = next > wanted ? `Gear reaches U${top}, so the rack can’t be lower than that.` : null;
+    const why = next > wanted
+      ? `Gear reaches U${top}, so the rack can’t be lower than that.`
+      : wanted < asked ? `A vertical bracket has ${BRACKET_MAX_U}U at most. For more, choose a wall cabinet or an open frame.` : null;
     setNote(why);
     if (why) announce(why);
     if (next !== rack.ruHeight) updateRack(rack.id, { ruHeight: rack.ruHeight }, { ruHeight: next });
@@ -41,13 +45,14 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
   const home = locationsAll().find((l) => l.id === areaIdOf(locationsAll(), rack.locationId));
   const within = home?.parentId;
 
-  /** Off the floor and onto a wall, or back; a cabinet, or an open frame. */
-  function rebuild(to: { wall: boolean; open: boolean }) {
-    const after = rebuilt(rack, to);
-    const before = Object.fromEntries(Object.keys(after).map((k) => [k, rack[k as keyof Rack]])) as Partial<Rack>;
-    if (Object.keys(after).length === 0) return;
-    updateRack(rack.id, before, after);
-    endEdit();
+  /** Off the floor and onto a wall, or back; a cabinet, an open frame, or a bracket. */
+  function rebuild(to: { wall: boolean; build: Build }) {
+    const { moves, left } = rebuildRack(rack.id, to);
+    const why = left.length > 0
+      ? noRoomText(left)
+      : moves.length > 0 ? `Moved ${moves.map((m) => `${m.device.name || 'gear'} to U${m.ru}`).join(', ')}, to fit.` : null;
+    setNote(why);
+    if (why) announce(why);
   }
 
   const amount = (key: 'depthMm' | 'maxWatts' | 'maxWeightKg', label: string) => (
@@ -75,13 +80,15 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
           onBlur={endEdit}
         />
       </div>
-      <StandChoice wall={isOnWall(rack)} onChange={(wall) => rebuild({ wall, open: isOpenRack(rack) })} label="Floor or wall" />
+      <StandChoice wall={isOnWall(rack)} onChange={(wall) => rebuild({ wall, build: isBracket(rack) ? 'closed' : buildOf(rack) })} label="Floor or wall" />
       <div className={styles.field}>
         <label htmlFor="rack-build">How it is built</label>
-        <select id="rack-build" value={isOpenRack(rack) ? 'open' : 'closed'} onChange={(e) => rebuild({ wall: isOnWall(rack), open: e.target.value === 'open' })}>
+        <select id="rack-build" value={buildOf(rack)} onChange={(e) => rebuild({ wall: isOnWall(rack), build: e.target.value as Build })}>
           <option value="closed">{isOnWall(rack) ? 'Wall cabinet' : 'Cabinet'}</option>
           <option value="open">{isOnWall(rack) ? 'Open wall frame' : 'Open two-post rack'}</option>
+          {isOnWall(rack) && <option value="bracket">Vertical bracket</option>}
         </select>
+        {isBracket(rack) && <small className={styles.note}>Holds gear upright against the wall, ports up. U1 is at the wall.</small>}
       </div>
       <div className={styles.field}>
         <label htmlFor="rack-area">Room</label>
@@ -95,7 +102,7 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
       </div>
       <div className={styles.limitPair}>
         <div className={styles.field}>
-          <label htmlFor="rack-height">Height (U)</label>
+          <label htmlFor="rack-height">{isBracket(rack) ? 'Units (U)' : 'Height (U)'}</label>
           <input
             id="rack-height"
             type="number"
@@ -108,7 +115,7 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
             }}
           />
         </div>
-        {amount('depthMm', 'Depth (mm)')}
+        {amount('depthMm', isBracket(rack) ? 'Length (mm)' : 'Depth (mm)')}
       </div>
       {note && <span className={styles.fieldError} role="status">{note}</span>}
       <div className={styles.limitPair}>

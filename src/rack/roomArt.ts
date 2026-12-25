@@ -5,7 +5,7 @@
  */
 import { AREA_TOP, FLOOR_H, frontOnly, TRAY_Y, type RackSpan, type RackPlacement, type RowLayout } from './rackLayout';
 import type { CablePoint } from './cablePath';
-import { isOnWall } from './wall';
+import { isBracket, isOnWall } from './wall';
 
 export interface RoomPaint {
   wall: string;
@@ -53,7 +53,7 @@ function breakPart(x: number, y: number, w: number, p: RoomPaint, behind: string
 }
 
 /** The plates a cabinet hangs from, seen at both of its sides. */
-function bracketParts(x: number, y: number, w: number, h: number, p: RoomPaint): string {
+function mountParts(x: number, y: number, w: number, h: number, p: RoomPaint): string {
   return [y + Math.min(26, h * 0.14), y + h - Math.min(26, h * 0.14) - 30].flatMap((by) =>
     [x - 10, x + w - 2].map(
       (bx) =>
@@ -94,7 +94,8 @@ export function roomParts(layout: RowLayout, paint: RoomPaint, background: strin
   if (zones.length > 0) for (const z of zones) out.push(floorPart(z.x, height, z.w, paint));
   else if (placements.length > 0) out.push(floorPart(-WALL_MARGIN, height, layout.width + WALL_MARGIN * 2, paint));
   if (cut) for (const w of walls) if (zones.length === 0 || hung.length > 0) out.push(breakPart(w.x, height - 74, w.w, paint, background));
-  for (const c of hung) out.push(bracketParts(c.offsetX, c.y, span(c.rack, c.size.width), c.size.height, paint));
+  // A vertical bracket is its own mounting: see bracketArt.ts.
+  for (const c of hung.filter((h) => !isBracket(h.rack))) out.push(mountParts(c.offsetX, c.y, span(c.rack, c.size.width), c.size.height, paint));
   return out.join('');
 }
 

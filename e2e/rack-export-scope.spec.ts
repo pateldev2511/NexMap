@@ -61,7 +61,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: /Rack designer/i }).first().click();
 });
 
-test('a focused rack exports its own runs and names the far rack; the fleet is its own export', async ({ page }) => {
+test('a focused rack exports its own runs and names the far rack; the fleet is its own export', { tag: '@desktop' }, async ({ page }) => {
   const { a, b } = await twoRacks(page);
 
   // Opened from the row view, the drawer covers every rack.
@@ -93,7 +93,7 @@ test('a focused rack exports its own runs and names the far rack; the fleet is i
   expect(await readFile((await fleet.path())!, 'utf8')).toContain('B-LOCAL');
 });
 
-test('a render that fails says why and retries to a download', async ({ page }) => {
+test('a render that fails says why and retries to a download', { tag: '@desktop' }, async ({ page }) => {
   const { a } = await twoRacks(page);
   const drawer = await openFromRackA(page);
 

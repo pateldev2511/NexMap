@@ -52,10 +52,11 @@ export function createCabinetKit(shared: { shell: THREE.Material; paint: THREE.M
   const labels: THREE.Texture[] = [];
   const plates: THREE.Material[] = [];
 
+  /** For so many units; below 0, those of a bracket, which count the other way. */
   const railMat = (u: number) => {
     let m = railMats.get(u);
     if (!m) {
-      const map = railTexture(u);
+      const map = railTexture(Math.abs(u), u < 0);
       railMats.set(u, (m = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 1, roughness: 0.42, metalness: 0.6 })));
     }
     return m;
@@ -92,6 +93,14 @@ export function createCabinetKit(shared: { shell: THREE.Material; paint: THREE.M
 
       racks.forEach((r, i) => {
         const spot = spots[i]!;
+        if (spot.bracket) {
+          const strip = rails.get(-r.ruHeight) ?? new Batch();
+          rails.set(-r.ruHeight, strip);
+          for (const b of [skin, metal, strip]) b.at.copy(spot.frame);
+          bracket(skin, metal, strip, r.ruHeight * U_PX, spot.faceZ);
+          add(plateMesh(r, labels, plates)).position.set(spot.x, spot.base + spot.faceZ * 2 - 34, spot.z + (r.ruHeight * U_PX) / 2 + 9);
+          return;
+        }
         const { x: cx, z: cz, depth: D, faceZ: F, wall } = spot;
         const H = r.ruHeight * U_PX;
         const open = isOpenRack(r);
@@ -175,10 +184,7 @@ export function createCabinetKit(shared: { shell: THREE.Material; paint: THREE.M
         pool.poly([[-px, 0.6, -pz], [px, 0.6, -pz], [px, 0.6, pz], [-px, 0.6, pz]], [0, 1, 0], '#ffffff', [[0, 0], [1, 0], [1, 1], [0, 1]]);
         }
 
-        const label = nameplate(r.name, r.ruHeight);
-        labels.push(label);
-        const plate = new THREE.MeshStandardMaterial({ map: label, roughness: 0.6, metalness: 0 });
-        plates.push(plate);
+        const plate = plateMesh(r, labels, plates).material;
         for (const s of wall ? [1] : [1, -1]) {
           const m = add(new THREE.Mesh(new THREE.PlaneGeometry(250, 22), plate));
           m.position.set(cx, ry, cz + s * (D / 2 + 0.5));
@@ -212,6 +218,34 @@ export function createCabinetKit(shared: { shell: THREE.Material; paint: THREE.M
       contactMap.dispose();
     },
   };
+}
+
+/** The rack's name on a strip; its picture and material are put with those to let go of later. */
+function plateMesh(r: Rack, labels: THREE.Texture[], plates: THREE.Material[]) {
+  const label = nameplate(r.name, r.ruHeight);
+  labels.push(label);
+  const plate = new THREE.MeshStandardMaterial({ map: label, roughness: 0.6, metalness: 0 });
+  plates.push(plate);
+  return new THREE.Mesh(new THREE.PlaneGeometry(250, 22), plate);
+}
+
+/**
+ * A vertical wall bracket, in the rack's own space: two steel sides with rails at the front, a
+ * plate at the wall (up, here) and a bar that ties the sides together at the far end.
+ */
+function bracket(skin: Batch, metal: Batch, strip: Batch, H: number, F: number) {
+  const steel = '#7b8692';
+  const x = RAIL_IN + RAIL_W + 4;
+  for (const sx of [-1, 1]) {
+    mountingRail(strip, metal, sx, 1, 0, H, F);
+    // The side gets narrower towards the end, where there is less to hold.
+    skin.prism([[sx * x, F - 2], [sx * (x + 5), F - 2], [sx * (x + 5), F - 150], [sx * x, F - 150]], 0, H + 6, steel);
+    skin.box(sx * (x + 2.5), H - 16, -75, 5, 44, F * 2 - 150, steel, 1);
+    // The foot on the wall, with its bolts.
+    skin.box(sx * (x + 20), H + 4, 0, 40, 5, F * 2, steel, 1);
+    for (const z of [F - 40, 0, -F + 40]) metal.box(sx * (x + 24), H, z, 13, 6, 13, '#c2c8ce', 2);
+  }
+  skin.box(0, H - 2, -F + 14, x * 2, 14, 26, steel, 1);
 }
 
 /** Roll-formed corner post: chamfered shoulders and the channel folded into two faces. */
@@ -270,7 +304,7 @@ function roof(skin: Batch, perf: Batch, y: number) {
 }
 
 /** Both rails of one rack height, side by side: square holes at EIA spacing + U numbers. */
-function railTexture(u: number): THREE.CanvasTexture {
+function railTexture(u: number, down: boolean): THREE.CanvasTexture {
   const K = Math.min(4, 4096 / (u * U_PX));
   const t = canvasTexture(Math.round(RAIL_W * 2 * K), Math.round(u * U_PX * K), (g) => {
     g.scale(K, K);
@@ -291,7 +325,7 @@ function railTexture(u: number): THREE.CanvasTexture {
           g.fillRect(x - 2.8, y + dy - 2.8, 5.6, 5.6);
         }
         g.fillStyle = '#15191e';
-        g.fillText(String(u - i), RAIL_W + side * (RAIL_W - 5.6), y + 15.4);
+        g.fillText(String(down ? i + 1 : u - i), RAIL_W + side * (RAIL_W - 5.6), y + 15.4);
       }
       g.fillRect(0, y - 0.3, 4, 0.6);
       g.fillRect(RAIL_W * 2 - 4, y - 0.3, 4, 0.6);

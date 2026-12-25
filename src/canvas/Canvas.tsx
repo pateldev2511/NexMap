@@ -21,6 +21,7 @@ import { QuickCreateMenu } from './QuickCreateMenu';
 import { placeToolbar } from '@/ui/toolbarPlace';
 import { normalizeWheel, resolveWheel, MomentumGuard } from '@/input/wheel';
 import { useGestureLayer } from '@/input/useGestureLayer';
+import { followSafariPinch } from '@/input/safariPinch';
 import { keyboardRouter } from '@/input/router';
 import { markGestureComplete } from '@/input/quiet';
 import {
@@ -727,36 +728,13 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
 
-    // Safari emits proprietary gesture events for trackpad pinch (no
-    // ctrlKey-wheel synthesis); map the scale ratio onto cursor-anchored zoom.
-    type GestureEvt = Event & { scale?: number; clientX?: number; clientY?: number };
-    let lastScale = 1;
-    const gestureStart = (e: GestureEvt) => {
-      e.preventDefault();
-      lastScale = e.scale ?? 1;
-    };
-    const gestureChange = (e: GestureEvt) => {
-      e.preventDefault();
-      const scale = e.scale ?? 1;
+    const stopPinch = followSafariPinch(el, (factor, x, y) => {
       const rect = el.getBoundingClientRect();
-      const sx = (e.clientX ?? rect.left + rect.width / 2) - rect.left;
-      const sy = (e.clientY ?? rect.top + rect.height / 2) - rect.top;
-      const factor = scale / (lastScale || 1);
-      lastScale = scale;
-      setViewport((v) => zoomAt(v, factor, sx, sy));
-    };
-    const gestureEnd = (e: GestureEvt) => {
-      e.preventDefault();
-      lastScale = 1;
-    };
-    el.addEventListener('gesturestart', gestureStart as EventListener);
-    el.addEventListener('gesturechange', gestureChange as EventListener);
-    el.addEventListener('gestureend', gestureEnd as EventListener);
+      setViewport((v) => zoomAt(v, factor, x - rect.left, y - rect.top));
+    });
     return () => {
       el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('gesturestart', gestureStart as EventListener);
-      el.removeEventListener('gesturechange', gestureChange as EventListener);
-      el.removeEventListener('gestureend', gestureEnd as EventListener);
+      stopPinch();
     };
   }, []);
 
