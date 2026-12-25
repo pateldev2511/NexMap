@@ -154,7 +154,8 @@
   color: var(--chrome-fg-muted);
 }
 
-.mapGrid select {
+.mapGrid select,
+.mapGrid input:not([type]) {
   padding: 5px 7px;
   border: 1px solid var(--chrome-border);
   border-radius: var(--r-sm);

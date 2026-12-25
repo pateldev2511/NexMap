@@ -32,7 +32,9 @@ export function releaseCable(
   nameOf: (p: PortTarget) => string,
 ): void {
   const { replug } = grip;
-  if (snap && !snap.free) {
+  if (snap?.why) {
+    host.reject(snap.why);
+  } else if (snap && !snap.free) {
     host.reject(`${nameOf(snap.port)} is already in use`);
   } else if (!snap) {
     if (replug && !overDevice) host.unplug(replug.cableId);

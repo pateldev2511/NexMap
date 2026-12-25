@@ -35,6 +35,7 @@ import type {
   Vlan,
 } from './types';
 import { isParked } from './parked';
+import { cableMisfit, linkMisfit } from './portFit';
 import { expectsLogicalLinks } from './topologyRole';
 import { depthProblems, slotOf, slotsCollide } from '@/rack/rackModel';
 
@@ -832,6 +833,38 @@ function checkInterfaces(devices: Device[], links: Link[]): ValidationIssue[] {
   return issues;
 }
 
+/**
+ * Rule: a link or a cable between ports whose plugs don't fit. The app refuses to make one,
+ * so these come from an import, from a project saved before it did, or from a port edited later.
+ */
+function checkPortFit(devices: Device[], links: Link[], rackCables: RackCable[]): ValidationIssue[] {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const deviceOf = (id: string) => byId.get(id);
+  const at = (id: string, ifaceId?: string, text?: string) => {
+    const d = byId.get(id);
+    return `${d?.name ?? ''} ${d?.interfaces?.find((i) => i.id === ifaceId)?.name ?? text ?? ''}`.trim();
+  };
+  const issue = (message: string, objectIds: string[]): ValidationIssue => ({
+    id: issueId(),
+    severity: 'warn',
+    code: 'port-misfit',
+    message,
+    objectIds,
+  });
+  return [
+    ...links.flatMap((l) => {
+      const why = linkMisfit(deviceOf, l);
+      const ends = `${at(l.sourceId, l.sourceIfaceId, l.sourceInterface)} to ${at(l.targetId, l.targetIfaceId, l.targetInterface)}`;
+      return why ? [issue(`The link ${ends} joins ports that don't fit. ${why}`, [l.id])] : [];
+    }),
+    ...rackCables.flatMap((c) => {
+      const why = cableMisfit(deviceOf, c.aEnd, c.bEnd);
+      const ends = `${at(c.aEnd.deviceId, c.aEnd.ifaceId)} to ${at(c.bEnd.deviceId, c.bEnd.ifaceId)}`;
+      return why ? [issue(`The cable ${ends} joins ports that don't fit. ${why}`, [c.aEnd.deviceId, c.bEnd.deviceId])] : [];
+    }),
+  ];
+}
+
 /** Run all validations. Deterministic order: errors-worthy checks first. */
 export function validate({
   devices,
@@ -860,6 +893,7 @@ export function validate({
     ...checkRacks(devices, racks),
     ...checkTrunkAccess(links),
     ...checkInterfaces(devices, links),
+    ...checkPortFit(devices, links, rackCables),
     ...checkDuplicateNames(devices),
     ...checkDeviceNames(devices),
     ...checkOrphanedDevices(devices, links, rackCables),

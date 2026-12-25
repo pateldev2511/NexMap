@@ -448,6 +448,8 @@ describe('recovery', () => {
     });
     expect(s().getDocument().schemaVersion).toBe(SCHEMA_VERSION);
     expect(s().racksAll()).toHaveLength(1);
+    // No file holds it, so New and Open must ask before replacing it.
+    expect(s().dirty).toBe(true);
   });
 });
 

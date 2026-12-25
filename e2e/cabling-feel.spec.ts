@@ -108,3 +108,38 @@ test('one button turns every effect off, and it stays off', async ({ page }) => 
   await page.reload();
   await expect(html).toHaveAttribute('data-fx', 'off');
 });
+
+test('a data cable is refused by a power inlet: dimmed, blocked, with the reason', async ({ page }) => {
+  await page.getByRole('button', { name: /^Single rack$/ }).click();
+  const jacks = page.locator('[data-port]');
+  await expect(jacks.first()).toBeVisible();
+  const ids = await jacks.evaluateAll((els) => els.map((e) => e.getAttribute('data-port')!));
+  const from = ids[0]!;
+  const to = ids.find((i) => i.split(':')[0] !== from.split(':')[0])!;
+  await page.evaluate(
+    ([a, b]) => {
+      const st = (window as unknown as { __nexmap: { getState(): { updateInterface(d: string, i: string, p: object): void } } }).__nexmap.getState();
+      const [ad, ai] = a!.split(':');
+      const [bd, bi] = b!.split(':');
+      st.updateInterface(ad!, ai!, { name: 'Gi1/0/1', kind: 'RJ45' });
+      st.updateInterface(bd!, bi!, { name: 'PSU-A' });
+    },
+    [from, to],
+  );
+  const centre = async (id: string) => {
+    const b = (await page.locator(`[data-port="${id}"]`).boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  await drag(page, await centre(from), await centre(to));
+  await expect(page.getByTestId('cable-drag')).toHaveAttribute('data-state', 'blocked');
+  await expect(page.getByTestId('port-misfit').first()).toBeAttached();
+  await page.mouse.up();
+  await expect(page.getByText('PSU-A is a power inlet. It takes a power cord, not a network cable.').first()).toBeVisible();
+  await schedule(page, 0);
+});
+
+test('Ctrl+E exports the racks', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+e');
+  await expect(page.getByText('Nothing to preview')).toHaveCount(0);
+  await expect(page.getByText(/All racks/i).first()).toBeVisible();
+});

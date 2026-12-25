@@ -151,4 +151,25 @@ describe('planPatches', () => {
     expect(plan.notRacked).toBe(1);
     expect(plan.noFreePort.map((s) => [s.device.name, s.links])).toEqual([['a', 1]]);
   });
+
+  it('picks ports that fit each other, and reports a link that has none', () => {
+    const a = dev('a', 1);
+    const b = dev('b', 2);
+    a.interfaces![0]!.name = 'PSU-A';
+    a.interfaces![1]!.kind = 'RJ45';
+    b.interfaces = [{ id: 'b-0', name: 'x', kind: 'LC' }, { id: 'b-1', name: 'y', kind: 'RJ45' }];
+    const first = planPatches([a, b], [link('a', 'b')], [], racks);
+    expect(first.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId])).toEqual([['a-1', 'b-1']]);
+
+    b.interfaces.pop();
+    a.interfaces!.length = 2;
+    const none = planPatches([a, b], [link('a', 'b')], [], racks);
+    expect(none.items).toEqual([]);
+    expect(none.misfits[0]!.why).toBe('No free ports of a and b fit each other.');
+    expect(none.noFreePort).toEqual([]);
+
+    const named = planPatches([a, b], [link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-0' })], [], racks);
+    expect(named.items).toEqual([]);
+    expect(named.misfits[0]!.why).toContain('takes an RJ45 plug');
+  });
 });

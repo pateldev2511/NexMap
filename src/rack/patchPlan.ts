@@ -10,6 +10,7 @@
  * port already held by another cable is reported as a conflict, never patched around.
  */
 import type { Device, Link, Rack, RackCable, RackCableEnd } from '@/model/types';
+import { carriesPower, misfit } from '@/model/portFit';
 import { estimateCableLengthFt } from './cableLength';
 
 /** The Connect dialog's default swatch (CABLE_COLORS[0]). */
@@ -33,6 +34,8 @@ export interface PatchPlan {
   noFreePort: { device: Device; links: number }[];
   /** Ports a link names that another cable (drawn, or earlier in this plan) already holds. */
   portConflicts: PortConflict[];
+  /** Links whose cable has no pair of ports it would fit, and why. */
+  misfits: { linkId: string; why: string }[];
 }
 
 export interface PortConflict {
@@ -90,7 +93,7 @@ export function planPatches(devices: Device[], links: Link[], cables: RackCable[
     openByPair.set(k, [...(openByPair.get(k) ?? []), c]);
   }
 
-  const plan: PatchPlan = { items: [], alreadyPatched: 0, notRacked: 0, noFreePort: [], portConflicts: [] };
+  const plan: PatchPlan = { items: [], alreadyPatched: 0, notRacked: 0, noFreePort: [], portConflicts: [], misfits: [] };
   const wants: Want[] = [];
   for (const l of links) {
     if (l.sourceId === l.targetId) continue;
@@ -123,12 +126,11 @@ export function planPatches(devices: Device[], links: Link[], cables: RackCable[
     if (w.pa) reserved.add(portKey(w.a.id, w.pa));
     if (w.pb) reserved.add(portKey(w.b.id, w.pb));
   }
-  const pick = (device: Device): string | null => {
-    const free = (device.interfaces ?? []).find(
-      (i) => !used.has(portKey(device.id, i.id)) && !reserved.has(portKey(device.id, i.id)),
+  /** The ports a link may use on one end: the one it names, else every free one. */
+  const candidates = (device: Device, wanted: string | undefined) =>
+    (device.interfaces ?? []).filter((i) =>
+      wanted ? i.id === wanted : !used.has(portKey(device.id, i.id)) && !reserved.has(portKey(device.id, i.id)),
     );
-    return free?.id ?? null;
-  };
 
   const nextLabel = labelCounter(cables);
   const short = new Map<string, number>();
@@ -151,12 +153,31 @@ export function planPatches(devices: Device[], links: Link[], cables: RackCable[
       }
       continue;
     }
-    const pa = w.pa ?? pick(a);
-    const pb = w.pb ?? pick(b);
-    if (!pa || !pb) {
-      for (const [d, p] of [[a, pa], [b, pb]] as const) if (!p) short.set(d.id, (short.get(d.id) ?? 0) + 1);
+    const as = candidates(a, w.pa);
+    const bs = candidates(b, w.pb);
+    if (!as.length || !bs.length) {
+      for (const [d, ps] of [[a, as], [b, bs]] as const) if (!ps.length) short.set(d.id, (short.get(d.id) ?? 0) + 1);
       continue;
     }
+    // The first two that go together. A port that can't be told apart is not guessed onto mains.
+    let pair: [string, string] | undefined;
+    for (const x of as) {
+      const from = { device: a, iface: x };
+      const to = bs.find((y) => {
+        const at = { device: b, iface: y };
+        return !misfit(from, at) && ((w.pa && w.pb) || carriesPower(from) === carriesPower(at));
+      });
+      if (to) {
+        pair = [x.id, to.id];
+        break;
+      }
+    }
+    if (!pair) {
+      const why = w.pa && w.pb && misfit({ device: a, iface: as[0]! }, { device: b, iface: bs[0]! });
+      plan.misfits.push({ linkId: l.id, why: why || `No free ports of ${a.name} and ${b.name} fit each other.` });
+      continue;
+    }
+    const [pa, pb] = pair;
     const label = nextLabel();
     used.set(portKey(a.id, pa), label);
     used.set(portKey(b.id, pb), label);

@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://nexmap.xyz/app/"><b>▶ Open NexMap</b></a> ·
   <a href="https://nexmap.xyz/">Website</a> ·
-  <a href="docs/guide/getting-started.md">Getting started</a> ·
+  <a href="docs/guide/first-project.md">Getting started</a> ·
   <a href="docs/README.md">User guide</a> ·
   <a href="docs/guide/faq.md">FAQ</a>
 </p>
@@ -31,8 +31,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/network-dark.jpg">
-    <img src="docs/assets/screens/network.jpg" alt="The NexMap Network Designer: a device library on the left, a branch-office network of routers, switches, computers and a printer in the middle, and the project panel on the right" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/network-dark.webp">
+    <img src="docs/guide/images/network-light.webp" alt="The NexMap Network Designer: a device library on the left, a branch-office network of routers, switches, computers and a printer in the middle, and the project panel on the right" width="100%">
   </picture>
 </p>
 
@@ -81,7 +81,7 @@ take the load.
 That's it: no account, nothing to install. NexMap saves your work in your
 browser as you go, and you can save a copy to your computer at any time.
 
-➡️ The **[Getting started guide](docs/guide/getting-started.md)** walks
+➡️ The **[Getting started guide](docs/guide/first-project.md)** walks
 through your first diagram with pictures.
 
 ## A quick tour
@@ -93,7 +93,10 @@ NexMap takes you straight to the field that needs fixing, explains what's
 wrong, and suggests the right value. Many problems can be fixed in one click.
 
 <p align="center">
-  <img src="docs/assets/screens/validation-fix-crop.jpg" alt="A validation finding opened in the IP Plan: the gateway field is outlined in red with a note saying the address is outside the subnet and which addresses would work" width="90%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/finding-fix-dark.webp">
+    <img src="docs/guide/images/finding-fix-light.webp" alt="A validation finding opened in the IP Plan: the gateway field is outlined in red with a note saying the address is outside the subnet and which addresses would work" width="90%">
+  </picture>
 </p>
 
 ### Stress-test it: what if something breaks?
@@ -103,7 +106,10 @@ instantly what loses its connection, and what keeps working through a
 backup path. Click it again to plug it back in.
 
 <p align="center">
-  <img src="docs/assets/screens/stress-test-crop.jpg" alt="Stress-test mode: the core switch is failed and seven devices below it turn red, with a message saying seven devices are isolated" width="80%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/stress-test-dark.webp">
+    <img src="docs/guide/images/stress-test-light.webp" alt="Stress-test mode: the core switch is failed and seven devices below it turn red, with a message saying seven devices are isolated" width="80%">
+  </picture>
 </p>
 
 ### See it flat or in 3D
@@ -121,7 +127,10 @@ click: same design, two ways to present it.
 color in the legend to pick out one group. The colors can go into your exports.
 
 <p align="center">
-  <img src="docs/assets/screens/color-by-vlan-crop.jpg" alt="A network colored by VLAN: devices sit on red, blue and pink plates with VLAN labels, switches that carry several VLANs have striped outlines, and a legend counts the devices in each" width="80%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/color-by-vlan-dark.webp">
+    <img src="docs/guide/images/color-by-vlan-light.webp" alt="A network colored by VLAN: devices sit on tinted plates with VLAN labels, switches that carry several VLANs have striped outlines, and a legend counts the devices in each" width="80%">
+  </picture>
 </p>
 
 ### Plan the server rack too
@@ -131,14 +140,20 @@ at any height, plug cables port to port, check that power and space add up,
 and export an installation packet for whoever does the work.
 
 <p align="center">
-  <img src="docs/assets/screens/rack-crop.jpg" alt="A 42U rack in the Rack Designer filled with switches, firewalls, servers, storage and UPS units drawn like the real hardware, with its health score, space and power totals" width="70%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/rack-dark.webp">
+    <img src="docs/guide/images/rack-light.webp" alt="The Rack Designer: a 42U rack filled with cabled switches, firewalls, servers, storage and UPS units drawn like the real hardware, with the gear library beside it" width="100%">
+  </picture>
 </p>
 
 Then walk around it. In **3D** you can turn the rack, move gear between slots
 and pull cables from port to port, front and back.
 
 <p align="center">
-  <img src="docs/assets/screens/rack-3d-crop.jpg" alt="The same rack in 3D, seen from the front left, with bundles of blue and orange patch cables running from the patch panels to the switches" width="70%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/rack-3d-dark.webp">
+    <img src="docs/guide/images/rack-3d-light.webp" alt="The same rack in 3D, seen from the front left, with bundles of blue and orange patch cables running from the patch panels to the switches" width="70%">
+  </picture>
 </p>
 
 ### Bring your data in, take results out
@@ -184,15 +199,17 @@ NexMap is built to be private by design:
 
 | | |
 | --- | --- |
-| 🚀 [Getting started](docs/guide/getting-started.md) | Your first diagram, step by step |
-| 🗺️ [The Network Designer](docs/guide/network-designer.md) | Every part of the screen, explained |
-| ✅ [Checking your design](docs/guide/checking-your-design.md) | Validation, health, rules and stress-testing |
-| 🗄️ [The Rack Designer](docs/guide/rack-designer.md) | Racks, gear, cables and power |
-| 🔁 [Import and export](docs/guide/import-export.md) | Every file type NexMap reads and writes |
-| 💾 [Saving, privacy and offline](docs/guide/saving-and-privacy.md) | Where your work lives and how to keep it safe |
+| 🚀 [Getting started](docs/guide/first-project.md) | Your first diagram, step by step |
+| 🌐 [Your projects live in your browser](docs/guide/your-browser.md) | Where your work is kept, and how to keep it safe |
+| 🗺️ [The Network Designer](docs/guide/the-screen.md) | Every part of the screen, explained |
+| ✅ [Checking your design](docs/guide/checks.md) | Validation, health, rules and stress-testing |
+| 🗄️ [The Rack Designer](docs/guide/racks.md) | Racks, gear, cables and power |
+| 🔁 [Import](docs/guide/import.md) and [export](docs/guide/export.md) | Every file type NexMap reads and writes |
+| 💾 [Save and open projects](docs/guide/saving.md) | Files, autosave, passwords and two tabs |
 | ⌨️ [Keyboard shortcuts](docs/guide/shortcuts.md) | Work faster |
 | 📖 [Glossary](docs/guide/glossary.md) | Networking words in plain English |
 | ❓ [FAQ](docs/guide/faq.md) | Quick answers |
+| 📚 [All pages](docs/README.md) | The whole guide, also at [nexmap.xyz/docs/web](https://nexmap.xyz/docs/web/) |
 
 ## For developers
 

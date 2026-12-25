@@ -33,6 +33,7 @@ import { ConnectPortsDialog, CABLE_COLORS, type CableSeedEnd } from './ConnectPo
 import { cableScheduleCsv, type ExportMode } from './buildRackSvg';
 import { buildHandoffSvg, cableCountLabel, exportFailureMessage, handoffFileName, handoffScope, type ExportScopeKind, type HandoffSvgOptions } from './rackExport';
 import { analyzeCabling } from './rackHealth';
+import { cableMisfit } from '@/model/portFit';
 import { rackBudget, fleetBudget } from './rackBudget';
 import { cordsIntoPdu, isPdu, isRackUps, nextPduFeed, powerFeedAnalysis } from './rackPower';
 import { analyzeRackPower, feedFailure, feedFailureSummary, kw, powerCordCsv, powerStripCsv, unitFate } from './powerCords';
@@ -626,7 +627,10 @@ export function RackDesigner() {
 
   function runRackAction(action: RackAction) {
     if (action === 'add-rack') return createRack();
-    if (!rack) return;
+    if (!rack) {
+      if (action === 'export') s().setFlash('There is no rack to export yet. Add one first.');
+      return;
+    }
     switch (action) {
       case 'templates': return setShowTemplates(true);
       case 'parts-list': return setShowParts(true);
@@ -1072,6 +1076,8 @@ export function RackDesigner() {
     return da && db ? estimateCableLengthFt(da, db, racks) ?? undefined : undefined;
   }
 
+  const misfitOf = (a: RackCableEnd, b: RackCableEnd) => cableMisfit((id) => devices.find((d) => d.id === id), a, b);
+
   function portLabel(end: RackCableEnd): string {
     const d = devices.find((x) => x.id === end.deviceId);
     return `${d?.name ?? '?'} ${d?.interfaces?.find((i) => i.id === end.ifaceId)?.name ?? ''}`.trim();
@@ -1095,7 +1101,7 @@ export function RackDesigner() {
     const lengthFt = lengthBetween(a, b);
     const id = s().connectRackCable(a, b, color, undefined, lengthFt);
     if (!id) {
-      rejectCable('Those two ports can’t be connected');
+      rejectCable(misfitOf(a, b) ?? 'Those two ports can’t be connected');
       return false;
     }
     // Leave nothing selected: the edit bar would open right over the next ports to be
@@ -1116,7 +1122,7 @@ export function RackDesigner() {
     if (!c) return false;
     const fixed = end === 'a' ? c.bEnd : c.aEnd;
     if (!s().moveRackCableEnd(id, end, to, lengthBetween(fixed, to))) {
-      rejectCable('That port can’t take this cable');
+      rejectCable(misfitOf(fixed, to) ?? 'That port can’t take this cable');
       return false;
     }
     setSelCable(null);

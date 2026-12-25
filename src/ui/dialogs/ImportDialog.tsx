@@ -380,11 +380,11 @@ export function ImportDialog({
   }, [parsed, mapping, kind]);
 
   function commitResult(r: ImportResult) {
-    store().importObjects(r.devices, r.links);
+    const misfits = store().importObjects(r.devices, r.links);
     store().runValidation();
     setDone({
       count: r.devices.length + r.links.length,
-      warnings: r.warnings,
+      warnings: [...r.warnings, ...misfits],
       skipped: r.skipped,
       noun: 'object',
     });
@@ -413,14 +413,14 @@ export function ImportDialog({
 
   function commitMerge() {
     const edits = review.edits();
-    store().applyMerge(edits);
+    const warnings = store().applyMerge(edits);
     store().revealObjects(edits.devices.map((d) => d.id));
-    setDone({ count: review.picked.length, warnings: [], skipped: 0, noun: 'change' });
+    setDone({ count: review.picked.length, warnings, skipped: 0, noun: 'change' });
     clearPending();
   }
 
   function commitVisio(p: VisioPlan) {
-    store().applyMerge({
+    const warnings = store().applyMerge({
       label: 'Import Visio drawing',
       devices: p.devices,
       links: p.links,
@@ -431,7 +431,7 @@ export function ImportDialog({
       vlanPatches: [],
     });
     store().revealObjects([...p.devices, ...p.objects].map((o) => o.id));
-    setDone({ count: p.devices.length + p.links.length + p.objects.length, warnings: [], skipped: 0, noun: 'object' });
+    setDone({ count: p.devices.length + p.links.length + p.objects.length, warnings, skipped: 0, noun: 'object' });
     clearPending();
   }
 
@@ -753,8 +753,8 @@ export function ImportDialog({
               <div className={styles.messageLine}>
                 <NexIcon name="check" />
                 <span>
-                  Imported <strong>{done.count}</strong> {done.noun}
-                  {done.count === 1 ? '' : 's'}
+                  Imported <strong>{done.count}</strong>{' '}
+                  {done.count === 1 ? done.noun : done.noun === 'entry' ? 'entries' : `${done.noun}s`}
                   {done.skipped > 0 && `, skipped ${done.skipped} row(s)`}. Undo (Ctrl+Z)
                   reverts the whole import.
                 </span>

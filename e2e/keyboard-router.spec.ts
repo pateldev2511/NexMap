@@ -124,3 +124,13 @@ test('Cmd+Z mid-drag reverts the drag and leaves history for a second press', as
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('g[data-id][role="button"]')).toHaveCount(count);
 });
+
+test('? and Ctrl+E on the launch screen do not open a window in the designer later', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('dialog', { name: 'Choose a designer' })).toBeVisible();
+  await page.keyboard.press('?');
+  await page.keyboard.press('ControlOrMeta+e');
+  await page.getByRole('button', { name: /Rack designer/i }).first().click();
+  await expect(page.getByText('No racks yet.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

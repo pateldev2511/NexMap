@@ -19,6 +19,7 @@ import {
   AIM_SCALE,
   SNAP_REACH_PX,
   deviceBoxAt,
+  fitCheck,
   portKey,
   powerPortKeys,
   resolveGrip,
@@ -70,11 +71,17 @@ export function useCabling({
   };
 
   const power = useMemo(() => powerPortKeys(devices), [devices]);
+  const misfit = useMemo(() => fitCheck(devices), [devices]);
   const usedAll = useMemo(() => usedPorts(cables), [cables]);
   const heldCableId = held?.grip.replug?.cableId;
   const used = useMemo(
     () => (heldCableId ? usedPorts(cables, heldCableId) : usedAll),
     [cables, heldCableId, usedAll],
+  );
+  const heldFrom = (held?.grip ?? armed)?.source;
+  const misfits = useMemo(
+    () => (heldFrom ? ports.filter((p) => portKey(p) !== portKey(heldFrom) && misfit(heldFrom, p)) : []),
+    [heldFrom, ports, misfit],
   );
   const byKey = useMemo(() => new Map(ports.map((p) => [portKey(p), p])), [ports]);
 
@@ -87,7 +94,7 @@ export function useCabling({
   /** Resolve against the cables as they'd be with the held one out. */
   const snapAt = (grip: CableGrip, x: number, y: number): PortSnap | null =>
     snapPort(
-      { ports, boxes, power, used: usedPorts(cables, grip.replug?.cableId) },
+      { ports, boxes, power, misfit, used: usedPorts(cables, grip.replug?.cableId) },
       grip.source,
       x,
       y,
@@ -99,7 +106,7 @@ export function useCabling({
   const gripAt = (x: number, y: number, jacksHittable: boolean): CableGrip | null =>
     host
       ? resolveGrip(
-          { ports, boxes, power, used: usedAll, cables },
+          { ports, boxes, power, misfit, used: usedAll, cables },
           { jacksHittable, tool: host.tool, aimable: aimable(), x, y },
         )
       : null;
@@ -139,7 +146,7 @@ export function useCabling({
           ? 'unplug'
           : 'loose';
       out.push(
-        <PortDots key="dots" ports={dots} used={used} />,
+        <PortDots key="dots" ports={dots} used={used} misfits={misfits} />,
         <LiveCable
           key="live"
           testId="cable-drag"
@@ -154,7 +161,9 @@ export function useCabling({
               : snap
                 ? snap.free
                   ? nameOf(snap.port)
-                  : `${nameOf(snap.port)} · taken`
+                  : snap.why
+                    ? `Does not fit · ${nameOf(snap.port)}`
+                    : `${nameOf(snap.port)} · taken`
                 : null
           }
         />,

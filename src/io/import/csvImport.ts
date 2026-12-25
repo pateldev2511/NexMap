@@ -150,7 +150,7 @@ function normalize(h: string): string {
     .replace(/^_|_$/g, '');
 }
 
-const SUBNET_FIELDS: FieldDef[] = [
+export const SUBNET_FIELDS: FieldDef[] = [
   { key: 'cidr', aliases: ['cidr', 'subnet', 'prefix', 'network'] },
   { key: 'name', aliases: ['name', 'description'] },
   { key: 'gateway', aliases: ['gateway', 'gw'] },
@@ -158,7 +158,7 @@ const SUBNET_FIELDS: FieldDef[] = [
   { key: 'zone', aliases: ['zone', 'site'] },
   { key: 'notes', aliases: ['notes', 'comment'] },
 ];
-const VLAN_FIELDS: FieldDef[] = [
+export const VLAN_FIELDS: FieldDef[] = [
   { key: 'vlanId', aliases: ['vlan_id', 'vlan', 'vlanid', 'id'] },
   { key: 'name', aliases: ['name', 'vlan_name', 'description'] },
   { key: 'zone', aliases: ['zone', 'site'] },

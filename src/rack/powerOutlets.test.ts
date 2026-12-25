@@ -15,10 +15,10 @@ import { isTransitive } from './cableTrace';
 import {
   DEFAULT_OUTLET_MEDIA,
   isPowerDevice,
-  isPowerDataMismatch,
   isPowerMedia,
   isPowerPort,
 } from '@/model/powerPorts';
+import { misfit } from '@/model/portFit';
 import type { Device, DeviceType, Interface, Rack } from '@/model/types';
 
 const RACK: Rack = { id: 'rk', name: 'RK', ruHeight: 42 };
@@ -108,19 +108,19 @@ describe('classifying a power port', () => {
     const sw = mk('switch', 1, 1, {}, 'RJ45');
     const a = { device: u, iface: u.interfaces![0]! };
     const b = { device: sw, iface: sw.interfaces![0]! };
-    expect(isPowerDataMismatch(a, b)).toBe(true);
-    expect(isPowerDataMismatch(b, a)).toBe(true);
+    expect(!!misfit(a, b)).toBe(true);
+    expect(!!misfit(b, a)).toBe(true);
   });
 
-  it('does not flag power-to-power or data-to-data', () => {
+  it('does not flag an outlet with an inlet, or data with data', () => {
     const u = mk('ups', 1, 2);
-    const u2 = mk('ups', 1, 2);
+    const u2 = mk('server', 1, 1, {}, 'C14');
     const a = { device: u, iface: u.interfaces![0]! };
-    expect(isPowerDataMismatch(a, { device: u2, iface: u2.interfaces![0]! })).toBe(false);
+    expect(!!misfit(a, { device: u2, iface: u2.interfaces![0]! })).toBe(false);
     const sw = mk('switch', 1, 1, {}, 'RJ45');
     const sw2 = mk('switch', 1, 1, {}, 'RJ45');
     expect(
-      isPowerDataMismatch(
+      !!misfit(
         { device: sw, iface: sw.interfaces![0]! },
         { device: sw2, iface: sw2.interfaces![0]! },
       ),

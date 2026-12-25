@@ -1,0 +1,115 @@
+# The command palette
+
+The quickest way to do almost anything: press <kbd>Ctrl</kbd>+<kbd>K</kbd>
+(<kbd>Cmd</kbd>+<kbd>K</kbd> on a Mac), or **Command** in the top bar, and type a few
+letters of what you want.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/palette-dark.webp"><img src="images/palette-light.webp" alt="The command palette with the word address typed, listing commands that assign addresses"></picture>
+
+- <kbd>↑</kbd> and <kbd>↓</kbd> move, <kbd>Enter</kbd> runs, <kbd>Esc</kbd> closes.
+- With nothing typed, the commands are listed in groups. **Suggested** comes first when
+  NexMap sees something it can fix, with the number of changes it would make.
+- Grey commands need something first, such as a selection. The text beside them says what.
+- Every command that changes the design is one step to undo.
+
+On the launch screen the same keys open a smaller list: the two designers, opening a file
+and the examples.
+
+## Build and connect
+
+| Command | What it does |
+| --- | --- |
+| **Add Router**, **Add Switch**… | Adds a common device. With one device selected, the new one is connected to it |
+| **Insert: Home Wi-Fi**… | Adds an [example](templates.md) to the design |
+| **NexText (describe in text)…** | [Type a network](nextext.md) |
+| **Add rack gear to the diagram** | [Brings in devices from your racks](racks.md#from-rack-to-network-diagram) |
+| **Weave selection into a fabric (auto-connect)** | [Joins the selected devices](links.md#connect-many-at-once) |
+| **Wire selection to its hub (star)** | Connects them all to one switch or router |
+| **Connect to the internet (uplink)** | Links your firewall or router to an ISP |
+
+## Address
+
+| Command | What it does |
+| --- | --- |
+| **Auto-assign IP addresses** | [Gives every device without an address one](addresses.md#give-every-device-an-address) |
+| **Segment selection into a subnet** | Makes a new subnet for the selected devices |
+| **Auto-address interfaces** | Gives each port an address from its device's subnet |
+| **Subnet calculator (split, VLSM)…** | [Works out ranges](addresses.md#the-subnet-calculator) |
+
+## Resilience
+
+| Command | What it does |
+| --- | --- |
+| **Add a redundant twin (fix a single point of failure)** | Copies the selected device, with the same neighbours |
+| **Scan for single points of failure** | Selects every device whose loss would cut others off |
+| **Harden the design (twin every single point of failure)** | Adds a twin for each of them |
+| **Check a path: can A reach B?** | Opens [Path check](failures.md#path-check-can-a-reach-b) |
+
+## Repair
+
+These fix [findings](findings.md) in one go. When one has something to do, it moves up to
+**Suggested** and its name shows how many changes it would make.
+
+| Command | What it does |
+| --- | --- |
+| **Assign gateways to subnets** | Uses a router or firewall inside each subnet as its gateway |
+| **Resolve duplicate IP addresses** | Gives new addresses to devices that share one |
+| **Draw subnets to cover orphan addresses** | Adds a `/24` for addresses outside every subnet |
+| **Resolve duplicate device names** | Renames devices that share a name |
+| **Resolve duplicate VLAN IDs** | Renumbers VLANs that share a number |
+| **Name unnamed devices** | Names them after their type |
+| **Prune dangling links** | Removes links to a device that doesn't exist |
+| **Clear dangling interface references** | Clears ports that no longer exist from links |
+| **Fix all safe issues** | Runs all of these |
+
+## Rules
+
+| Command | What it does |
+| --- | --- |
+| **Declare rule: …** or **Retract rule: …** | Turns a [rule](rules.md) on or off |
+| **Lock in rule: …** | Declares something that is already true in your design |
+| **Restore … declared rules** | Repairs every broken rule that has an automatic fix |
+| **Connect … to …**, **Cut …** | The single fix for one device that breaks a rule. **Apply all … rule fixes** does them all |
+| **Save rules as file…**, **Load rules from a file…** | Carry rules between projects |
+
+You can also **type a rule as a sentence**, such as `every camera lives in CCTV`, and
+NexMap offers to declare it. See
+[Say it in words](rules.md#say-it-in-words).
+
+## Edit, view and file
+
+| Command | What it does |
+| --- | --- |
+| **Select all**, **Deselect**, **Undo**, **Redo** | As their names say |
+| **Tidy up** | [Straightens the layout](arrange.md#tidy-up) |
+| **Toggle 2D / isometric view**, **Blueprint view** | [Change the view](views.md) |
+| **Color by VLAN**, **Color by Subnet**, **Color by Site**, **Color by Location**, **Color by Status**, **Color by Vendor** | [Colour the diagram](views.md#colour-the-diagram). **Turn colors off** ends it |
+| **Route selected link(s) around obstacles** | Bends the selected links around devices |
+| **Presentation mode**, **Topology outline (accessible list)** | [Present](present.md#present-your-design), or read the design as a list |
+| **Open in Rack designer**, **Open in Network designer** | Change designer |
+| **Toggle theme**, **Settings**, **Turn sounds and effects off** | Change the app |
+| **Keyboard shortcuts**, **About & privacy** | Help |
+| **New project**, **Open .nexmap…**, **Save** | [Files](saving.md) |
+| **Import…**, **Export…** | [Import](import.md) and [export](export.md) |
+| **Share a safe copy…** | [Without names and addresses](present.md#share-a-safe-copy) |
+| **Protect with a password…** | [Encrypt the file](saving.md#protect-a-file-with-a-password). Later: **Change the project password…** |
+| **Version history…**, **Compare with another version…** | [Versions](versions.md) |
+| **Print labels…** | [Labels](labels.md) for cables, devices and panels |
+| **Device configs (Cisco, Arista, Junos, Aruba, MikroTik, netplan)…** | [Starter configurations](configurations.md) |
+
+## In the Rack Designer
+
+| Command | What it does |
+| --- | --- |
+| **Add a rack**, **Clone this rack**, **Insert a rack template…** | [Start a rack](racks.md#start-with-a-rack) |
+| **Paste a parts list into the rack…** | [Mounts gear from a list](racks.md#mount-a-parts-list) |
+| **Connect ports…**, **Cable tool** | [Cable it](cabling.md) |
+| **Find a device in the racks** | Goes to the search box |
+| **Rack row view**, **Single rack view**, **3D rack view**, **Show the other face of the rack (front / rear)** | Change the view |
+| **Show or hide device names on the rack**, **Annotate all devices in the rack**, **Add a title block to the rack**, **Add a cable legend to the rack** | [Finish the drawing](rack-lists.md#finish-the-drawing) |
+| **Export handoff (install packet, cable schedule, BOM, rack elevation)…** | [Hand it over](rack-lists.md) |
+
+The file, view and help commands above are there too.
+
+In a [view-only tab](saving.md#two-tabs) the palette offers only what doesn't change the
+project.

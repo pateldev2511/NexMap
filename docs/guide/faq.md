@@ -1,104 +1,128 @@
 # Frequently asked questions
 
-<details>
-<summary><b>Is NexMap free?</b></summary>
+## The basics
 
-Yes. NexMap is free and open source under the [MIT license](../../LICENSE).
-You can use it for personal or commercial work.
-</details>
+### Is NexMap free?
 
-<details>
-<summary><b>Do I need an account?</b></summary>
+Yes. It is free and open source under the
+[MIT license](https://github.com/NetBlueprints/nexmap-web/blob/main/LICENSE), for private
+and for commercial use. There is no paid version.
 
-No. There's no sign-up and no login. Open [nexmap.xyz/app](https://nexmap.xyz/app/)
-and start.
-</details>
+### Do I need an account?
 
-<details>
-<summary><b>Where is my work saved? Can anyone else see it?</b></summary>
+No. There is nothing to sign up for. Open [nexmap.xyz/app](https://nexmap.xyz/app/) and
+start.
 
-Only on your computer: as an autosaved draft in your browser, and in any
-`.nexmap` files you save. Nothing is uploaded, and nobody else can see it.
-See [Saving, privacy and offline](saving-and-privacy.md).
-</details>
+### Do I have to know about networks?
 
-<details>
-<summary><b>I closed the tab. Is my work gone?</b></summary>
+No. Start from one of the [home examples](templates.md) and let the checks guide you. Every
+finding says what is wrong, and most offer a fix. The [glossary](glossary.md) explains the
+words.
 
-Almost certainly not. Open NexMap again in the same browser and it offers to
-**Recover your work**. To be safe in future, use **Save** to keep a file.
-</details>
+### Which browsers does it work in?
 
-<details>
-<summary><b>Does it work offline?</b></summary>
+Current versions of Chrome, Edge, Firefox and Safari. In Chrome and Edge, **Save** writes to
+the same file each time. See [What you need](install.md#what-you-need).
 
-Yes. After your first visit, NexMap works without an internet connection. It
-tells you when it's ready.
-</details>
+### Can I use it on a phone or tablet?
 
-<details>
-<summary><b>Which browsers does it work in?</b></summary>
+Yes. Looking around and small changes work well. For drawing a large network, use a bigger
+screen.
 
-Current versions of Chrome, Edge, Firefox and Safari, on desktop, tablet and
-phone. Chrome and Edge can save straight back to the same file; the others
-download a fresh copy each time you save.
-</details>
+## My work
 
-<details>
-<summary><b>Can I use it on a phone or tablet?</b></summary>
+### Where is my work saved?
 
-Yes: pinch to zoom, drag with two fingers to move around, and tap to select.
-On a phone the toolbar buttons move to their own row, and the canvas tools
-scroll sideways. A bigger screen is more comfortable for large designs.
+In your browser on this computer, and in the files you save. Not on a server.
+[Your projects live in your browser](your-browser.md) explains what follows from that.
 
-<p align="center">
-  <img src="../assets/screens/phone.jpg" alt="NexMap on a phone, showing a home Wi-Fi network with the toolbar on its own row" width="280">
-</p>
-</details>
+### Can the makers of NexMap see my network?
 
-<details>
-<summary><b>I don't know much about networking. Can I still use it?</b></summary>
+No. Nothing is sent anywhere. See [Privacy and network use](privacy.md).
 
-Yes. Start from one of the home examples, and let NexMap's checks guide you:
-every finding explains the problem in plain words and usually offers a fix.
-The [glossary](glossary.md) explains the terms.
-</details>
+### I closed the tab. Is my work gone?
 
-<details>
-<summary><b>Can I import my existing diagrams or inventory?</b></summary>
+Almost certainly not. Open NexMap again in the same browser, and it offers to recover it.
 
-Yes: spreadsheets (CSV), Visio (`.vsdx`), draw.io and GraphML diagrams, Nmap scans and NetBox
-exports. See [Import and export](import-export.md).
-</details>
+### Where is my list of projects?
 
-<details>
-<summary><b>How do I share a diagram with someone who doesn't use NexMap?</b></summary>
+There isn't one. Your files are the list: save each project as a `.nexmap` file in a folder
+of your choice. NexMap shows one project at a time.
 
-Export it as a PDF or picture, or as **HTML (viewer)**: a single web page
-anyone can open and zoom around. To let them edit it, send the `.nexmap` file.
-</details>
+### How do I use my project on another computer?
 
-<details>
-<summary><b>Can two people edit the same project?</b></summary>
+Save it to a file, bring the file across, and open it there. See
+[Move to another computer](your-browser.md#move-to-another-computer-or-browser).
 
-Not at the same time; NexMap has no server to sync through. Share the
-`.nexmap` file instead. Within one browser, a second tab on the same project
-is view-only so the two can't overwrite each other.
-</details>
+### Can several people work on it together?
 
-<details>
-<summary><b>Is there a desktop app? Can I use its files here?</b></summary>
+Not at the same time. Pass the file around, and [compare](versions.md#compare-with-another-file)
+the copies. See [Work together](present.md#work-together).
 
-Yes, there is one: get it at [nexmap.xyz](https://nexmap.xyz/). It is a separate program, and
-its projects are separate too: a project file made in the desktop app doesn't
-open in the web app, or the other way round. NexMap tells you when you try, and
-nothing happens to the file or to the project you have open.
-</details>
+### I forgot the password of a file. Can you open it?
 
-<details>
-<summary><b>I found a bug or have an idea.</b></summary>
+No one can. That is the point of the encryption. If you worked on the project in this
+browser, its autosave and [versions](versions.md) are not encrypted, so look there.
 
-Please [open an issue on GitHub](https://github.com/NetBlueprints/nexmap-web/issues).
-I can't test every browser and system myself, so please say which ones you use.
-For a security problem, follow [SECURITY.md](../../SECURITY.md) to report it privately.
-</details>
+### I used NexMap at nexmap.xyz before. Where is it now?
+
+At [nexmap.xyz/app](https://nexmap.xyz/app/), with your projects, in the same browser as
+before. See [The old address](your-browser.md#the-old-address).
+
+## What it can do
+
+### Does NexMap scan my network?
+
+No. A web page can't do that, and NexMap never contacts your devices. But you can
+[paste what your switches print](import-output.md), or
+[import an Nmap scan](import.md#nmap).
+
+### Is it a simulator?
+
+No. It checks the design you drew: addresses, subnets, VLANs, connections and power. It
+doesn't run routing protocols or firewall rules, and doesn't know how much traffic you have.
+
+### Can I import my Visio or draw.io diagram?
+
+Yes, both. See [Import](import.md#visio).
+
+### Can it make the configuration for my switch?
+
+It writes a [starter configuration](configurations.md) from the diagram, with a TODO for
+everything the diagram doesn't say.
+
+### Can I add my own device pictures?
+
+In the Rack Designer you can give a device a [photo](racks.md#the-details-of-a-device).
+On the network diagram the pictures are fixed. Use a **Node** with a clear name for unusual
+things.
+
+### Can I use feet and metres?
+
+Cable lengths are in feet, and depth is in millimetres. The units can't be changed.
+
+### In which languages is it available?
+
+In English only. You can write names and notes in any language.
+
+## The other NexMap
+
+### Is there a desktop app?
+
+Yes, for Windows, macOS and Linux, from [nexmap.xyz](https://nexmap.xyz/). It is a separate
+program.
+
+### Can I open desktop projects here, or the other way round?
+
+No. The two have separate files. See
+[Web and desktop projects](limits.md#web-and-desktop-projects).
+
+### Which one should I use?
+
+If you want to start right away, or use several computers without installing anything, use
+the web app. If you prefer a program on your computer with a library of projects, look at the
+desktop app. Decide before you start a big project, because you can't move it across.
+
+### Can my company run its own copy?
+
+Yes. See [Run your own copy](install.md#run-your-own-copy).

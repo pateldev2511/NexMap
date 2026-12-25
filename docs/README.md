@@ -6,19 +6,20 @@
 
 ## Using NexMap
 
-Start here if you want to design a network: no technical background needed.
+The **[user guide](guide/index.md)** is for everyone who uses the app. Read it here, or at
+[nexmap.xyz/docs/web](https://nexmap.xyz/docs/web/).
 
-| Guide | What you'll learn |
+| Part | Pages |
 | --- | --- |
-| [Getting started](guide/getting-started.md) | Your first diagram, from a blank screen to a checked design |
-| [The Network Designer](guide/network-designer.md) | Every button, panel and tool on the screen |
-| [Checking your design](guide/checking-your-design.md) | Validation, health, rules and the stress-test |
-| [The Rack Designer](guide/rack-designer.md) | Racks, equipment, cabling, power and installation handoff |
-| [Import and export](guide/import-export.md) | Every file NexMap reads and writes |
-| [Saving, privacy and offline](guide/saving-and-privacy.md) | Where your work lives and how to keep it safe |
-| [Keyboard shortcuts](guide/shortcuts.md) | Work faster |
-| [Glossary](guide/glossary.md) | Networking words in plain English |
-| [FAQ](guide/faq.md) | Quick answers |
+| Start here | [Getting started](guide/first-project.md) · [Ready-made examples](guide/templates.md) · [Your projects live in your browser](guide/your-browser.md) · [Install it and use it offline](guide/install.md) |
+| Draw a network | [The screen](guide/the-screen.md) · [Devices](guide/devices.md) · [Connections](guide/links.md) · [Arrange](guide/arrange.md) · [Notes and zones](guide/notes.md) · [Views and colours](guide/views.md) · [Layers and places](guide/places.md) · [Command palette](guide/command-palette.md) · [NexText](guide/nextext.md) · [Addresses and VLANs](guide/addresses.md) |
+| Check it | [Checking your design](guide/checks.md) · [Every finding](guide/findings.md) · [Rules](guide/rules.md) · [Health, path check and stress test](guide/failures.md) |
+| Plan racks | [The Rack Designer](guide/racks.md) · [Gear and models](guide/rack-gear.md) · [Cabling](guide/cabling.md) · [Power and health](guide/power.md) · [Hand it over](guide/rack-lists.md) · [Labels](guide/labels.md) |
+| Files and sharing | [Save and open](guide/saving.md) · [Versions](guide/versions.md) · [Import](guide/import.md) · [Spreadsheets](guide/import-tables.md) · [Command output](guide/import-output.md) · [Export](guide/export.md) · [Device configurations](guide/configurations.md) · [Share and present](guide/present.md) |
+| Reference | [Settings](guide/settings.md) · [Shortcuts](guide/shortcuts.md) · [Accessibility](guide/accessibility.md) · [Privacy](guide/privacy.md) · [File types and limits](guide/limits.md) · [Troubleshooting](guide/troubleshooting.md) · [FAQ](guide/faq.md) · [Glossary](guide/glossary.md) · [Help](guide/help.md) |
+
+`guide/nav.json` holds the order of the pages for the website. How the guide is kept complete
+is in [CONTRIBUTING.md](../CONTRIBUTING.md#the-user-guide).
 
 ## Building NexMap
 

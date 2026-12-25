@@ -198,6 +198,12 @@
 .ifaceRow input {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-sm);
+  background: var(--chrome-bg-2);
+  color: var(--chrome-fg);
+  font: inherit;
 }
 
 /* Drills from the Device scope into the Port scope (schema v5). */

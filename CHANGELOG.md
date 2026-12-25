@@ -6,6 +6,37 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
+### Fixed
+
+- **Ports whose plugs don't fit can't be joined any more.** Power with network, two outlets, a C13
+  with a C20, RJ45 with a fibre socket or a QSFP port: dragging, moving a plug, filling a run, the
+  connect window, patching from the topology and the ports named on a link all refuse them and say
+  why. Ports that don't fit are dimmed while you hold a cable. A port NexMap can't tell apart fits
+  everything.
+- Projects and imports that hold such a cable open unchanged. The checks and the import's report
+  point it out. SFP ports no longer give a "Media mismatch" beside RJ45 or fibre.
+- After **Recover**, New and Open ask before they replace the recovered work.
+- <kbd>Ctrl</kbd>+<kbd>E</kbd> in the Rack Designer opens the export of the racks.
+- <kbd>?</kbd> and <kbd>Ctrl</kbd>+<kbd>E</kbd> on the launch screen no longer open a window later,
+  inside the designer.
+- Converting racks to sites again uses the site of that name instead of making a second one.
+- The library's search finds devices by their full name too, such as "access point".
+- The shortcuts window lists the tools, grouping, order and arrow keys, and the command palette
+  shows Alt instead of a Mac symbol on Windows and Linux.
+- Port fields in the Inspector and the export's file name follow the dark theme.
+
+### Added
+
+- **Read the guide**: the shortcuts window and About link to the user guide at
+  [nexmap.xyz/docs/web](https://nexmap.xyz/docs/web/).
+
+### Documentation
+
+- The user guide is rewritten and covers the whole app: every device, command, setting, check,
+  rule, import and export, with pictures in light and dark. A test keeps it complete.
+
 ## [0.7.0] - 2026-12-24
 
 NexMap for the web has a new address, **[nexmap.xyz/app](https://nexmap.xyz/app/)**, and a new

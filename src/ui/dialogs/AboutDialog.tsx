@@ -1,4 +1,4 @@
-import { REPOSITORY, WEBSITE } from '@/lib/links';
+import { GUIDE, REPOSITORY, WEBSITE } from '@/lib/links';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { VideoReel } from '@/ui/deck/VideoReel';
 import { useModalDialog } from './useModalDialog';
@@ -56,6 +56,9 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           </div>
 
           <div style={{ display: 'flex', gap: 16, fontSize: 13, flexWrap: 'wrap' }}>
+            <a href={GUIDE} target="_blank" rel="noreferrer noopener">
+              Read the guide
+            </a>
             <a href={WEBSITE} target="_blank" rel="noreferrer noopener">
               NexMap website
             </a>

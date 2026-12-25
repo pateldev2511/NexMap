@@ -1,0 +1,78 @@
+{
+  "title": "NexMap for the web",
+  "version": "0.7.1",
+  "sections": [
+    {
+      "title": "Start here",
+      "pages": [
+        { "file": "index.md", "title": "NexMap for the web", "summary": "What the web app is, and where to find what you need." },
+        { "file": "first-project.md", "title": "Getting started", "summary": "Your first diagram, from a blank screen to a checked design." },
+        { "file": "templates.md", "title": "Ready-made examples", "summary": "Start from a complete network or rack, or add one to your design." },
+        { "file": "your-browser.md", "title": "Your projects live in your browser", "summary": "Where your work is kept, how to back it up and how to move it." },
+        { "file": "install.md", "title": "Install it and use it offline", "summary": "What you need, installing NexMap as an app, updates and removing it." }
+      ]
+    },
+    {
+      "title": "Draw a network",
+      "pages": [
+        { "file": "the-screen.md", "title": "The screen, part by part", "summary": "Every button, menu and panel of the Network Designer." },
+        { "file": "devices.md", "title": "Devices", "summary": "Add, describe and copy devices, with a table of every kind." },
+        { "file": "links.md", "title": "Connections", "summary": "Draw links, choose ports and VLANs, and change how lines look." },
+        { "file": "arrange.md", "title": "Select, move and arrange", "summary": "Align, tidy, group, lock, copy and change several things at once." },
+        { "file": "notes.md", "title": "Notes, zones and pictures", "summary": "Explain a diagram with text, coloured areas and a floor plan." },
+        { "file": "views.md", "title": "Views and colours", "summary": "3D and blueprint views, colouring by VLAN or site, and saved views." },
+        { "file": "places.md", "title": "Layers and places", "summary": "Hide and lock parts of a design, and record the site of your racks." },
+        { "file": "command-palette.md", "title": "The command palette", "summary": "Every command you can type, and what it does." },
+        { "file": "nextext.md", "title": "NexText: type a network", "summary": "Describe a network as text, with a full reference of the language." },
+        { "file": "addresses.md", "title": "Addresses, subnets and VLANs", "summary": "Plan address ranges, give out addresses and use the subnet calculator." }
+      ]
+    },
+    {
+      "title": "Check it",
+      "pages": [
+        { "file": "checks.md", "title": "Checking your design", "summary": "How NexMap finds mistakes while you draw, and fixes many of them." },
+        { "file": "findings.md", "title": "Every finding explained", "summary": "Each message of the checks, how serious it is and what to do." },
+        { "file": "rules.md", "title": "Rules", "summary": "Say what must always be true in your design, and keep it that way." },
+        { "file": "failures.md", "title": "Health, path check and stress test", "summary": "Find weak points, check whether two devices can talk, and see what breaks." }
+      ]
+    },
+    {
+      "title": "Plan racks",
+      "pages": [
+        { "file": "racks.md", "title": "The Rack Designer", "summary": "Set up racks, mount gear and look at them in a row or in 3D." },
+        { "file": "rack-gear.md", "title": "Rack types, gear and models", "summary": "Everything in the rack library, with sizes, ports and power." },
+        { "file": "cabling.md", "title": "Cable a rack", "summary": "Plan every patch cable and compare the cabling with the diagram." },
+        { "file": "power.md", "title": "Power, space and health", "summary": "Two power feeds, what happens when one fails, and the health score." },
+        { "file": "rack-lists.md", "title": "Hand over a rack", "summary": "Drawings, cable schedules, power lists and a bill of materials." },
+        { "file": "labels.md", "title": "Print labels", "summary": "Labels for cables, devices and patch panels, on sheets or tape." }
+      ]
+    },
+    {
+      "title": "Files and sharing",
+      "pages": [
+        { "file": "saving.md", "title": "Save and open projects", "summary": "Files, autosave, recovery, two tabs and password protection." },
+        { "file": "versions.md", "title": "Earlier versions", "summary": "Go back to an earlier state, or compare with another file." },
+        { "file": "import.md", "title": "Import", "summary": "Every file NexMap reads, with what it takes from each and a sample." },
+        { "file": "import-tables.md", "title": "Import a spreadsheet", "summary": "Devices, connections, subnets and VLANs from CSV files." },
+        { "file": "import-output.md", "title": "Paste command output", "summary": "Let your switches fill in ports, VLANs and links." },
+        { "file": "export.md", "title": "Export", "summary": "Pictures, PDF, documentation, lists and packages, with every option." },
+        { "file": "configurations.md", "title": "Device configurations", "summary": "Starter configurations for six kinds of devices, from the diagram." },
+        { "file": "present.md", "title": "Share and present", "summary": "A copy without names and addresses, presentations and working together." }
+      ]
+    },
+    {
+      "title": "Reference",
+      "pages": [
+        { "file": "settings.md", "title": "Settings", "summary": "Every setting, its choices and what it does." },
+        { "file": "shortcuts.md", "title": "Keyboard shortcuts", "summary": "All keys, for both designers." },
+        { "file": "accessibility.md", "title": "Accessibility", "summary": "Keyboard, screen reader, larger text, colours and less movement." },
+        { "file": "privacy.md", "title": "Privacy and network use", "summary": "What is stored, what is loaded, and why nothing is sent." },
+        { "file": "limits.md", "title": "File types, compatibility and limits", "summary": "Which files work where, and how large things can be." },
+        { "file": "troubleshooting.md", "title": "Troubleshooting", "summary": "What to do, sorted by what you see." },
+        { "file": "faq.md", "title": "Frequently asked questions", "summary": "Short answers to common questions." },
+        { "file": "glossary.md", "title": "Glossary", "summary": "Networking and NexMap words in plain English." },
+        { "file": "help.md", "title": "Get help and report a problem", "summary": "Where to ask, and what to put in a report." }
+      ]
+    }
+  ]
+}

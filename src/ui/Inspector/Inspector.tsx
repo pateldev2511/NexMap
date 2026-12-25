@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '@/store/projectStore';
 import type { CanvasObject, Device, DeviceType, Interface, Link } from '@/model/types';
 import { coupledPartner } from '@/model/coupling';
+import { linkMisfit } from '@/model/portFit';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { isConfigurable } from '@/io/deviceConfig/syntax';
 import { requestDialog } from '@/ui/appEvents';
@@ -608,11 +609,14 @@ function IfacePicker({
   device,
   value,
   fallbackLabel,
+  misfit,
   onChange,
 }: {
   device: Device | undefined;
   value: string | undefined;
   fallbackLabel: string | undefined;
+  /** Why this port can't meet the one at the other end; the text is for a port still to be added. */
+  misfit: (port: { id?: string; name: string }) => string | null;
   onChange: (value: string) => void;
 }) {
   const interfaces = device?.interfaces ?? [];
@@ -620,11 +624,12 @@ function IfacePicker({
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={!device}>
       <option value="">{fallbackLabel ? `(none — was "${fallbackLabel}")` : '(none)'}</option>
       {interfaces.map((i) => (
-        <option key={i.id} value={i.id}>
+        <option key={i.id} value={i.id} disabled={i.id !== value && misfit(i) !== null}>
           {i.name}
+          {misfit(i) ? ' (does not fit)' : ''}
         </option>
       ))}
-      <option value="__add">+ Add interface…</option>
+      <option value="__add" disabled={misfit({ name: `eth${interfaces.length}` }) !== null}>+ Add interface…</option>
     </select>
   );
 }
@@ -737,6 +742,14 @@ function LinkInspector({ link }: { link: Link }) {
     );
     endEdit();
   }
+
+  const misfitAt = (end: 'source' | 'target') => (p: { id?: string; name: string }) =>
+    linkMisfit((id) => (id === link.sourceId ? source : target), {
+      ...link,
+      ...(end === 'source'
+        ? { sourceIfaceId: p.id, sourceInterface: p.name }
+        : { targetIfaceId: p.id, targetInterface: p.name }),
+    });
 
   return (
     <>
@@ -931,6 +944,7 @@ function LinkInspector({ link }: { link: Link }) {
             device={source}
             value={link.sourceIfaceId}
             fallbackLabel={link.sourceInterface}
+            misfit={misfitAt('source')}
             onChange={(v) => setEndpointIface('source', v)}
           />
         </Field>
@@ -942,6 +956,7 @@ function LinkInspector({ link }: { link: Link }) {
             device={target}
             value={link.targetIfaceId}
             fallbackLabel={link.targetInterface}
+            misfit={misfitAt('target')}
             onChange={(v) => setEndpointIface('target', v)}
           />
         </Field>

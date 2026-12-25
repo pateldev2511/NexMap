@@ -11,11 +11,15 @@
  *                                       "plug it into that" means port 1, then port 2, …
  *   3. in open space, near a jack     → that jack, if free
  *
+ * 2 and 3 only pick ports the cable fits (see model/portFit.ts). Aiming at one it doesn't
+ * fit answers with the reason.
+ *
  * The device the cable starts from is only reachable by (1): its neighbouring jacks are
  * always within reach, and snapping to them would loop every short drag back on itself.
  */
 import type { Device, RackCable } from '@/model/types';
 import { isPowerPort } from '@/model/powerPorts';
+import { cableMisfit, misfit } from '@/model/portFit';
 import { portAt, portCenter, type PortTarget } from './portHit';
 
 /** How far the magnet reaches, in SCREEN px — it should feel the same at every zoom. */
@@ -36,6 +40,8 @@ export interface PortSnap {
   port: PortTarget;
   /** False → already cabled; the drop will be refused, and the UI says so up front. */
   free: boolean;
+  /** The plug doesn't fit this port: why, in words for the user. Then `free` is false. */
+  why?: string;
 }
 
 export const portKey = (p: { deviceId: string; ifaceId: string }): string =>
@@ -59,6 +65,14 @@ export function powerPortKeys(devices: readonly Device[]): Set<string> {
     for (const i of d.interfaces ?? [])
       if (isPowerPort(d, i)) out.add(portKey({ deviceId: d.id, ifaceId: i.id }));
   return out;
+}
+
+/** Why a cable from `a` can't land on `b`, or null when it can. */
+export type FitCheck = (a: PortTarget, b: PortTarget) => string | null;
+
+export function fitCheck(devices: readonly Device[]): FitCheck {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  return (a, b) => cableMisfit((id) => byId.get(id), a, b);
 }
 
 export function deviceBoxAt(
@@ -92,6 +106,7 @@ export interface SnapScene {
   boxes: readonly DeviceBox[];
   used: ReadonlyMap<string, string>;
   power: ReadonlySet<string>;
+  misfit: FitCheck;
 }
 
 export function snapPort(
@@ -106,32 +121,41 @@ export function snapPort(
 ): PortSnap | null {
   const { ports, boxes, used, power } = scene;
   const isFree = (p: PortTarget) => !used.has(portKey(p));
+  const whyNot = (p: PortTarget) => (source ? scene.misfit(source, p) : null);
 
   const direct = aimable ? portAt(ports, x, y) : null;
   if (direct) {
     if (source && portKey(direct) === portKey(source)) return null;
-    return { port: direct, free: isFree(direct) };
+    const why = whyNot(direct);
+    return why ? { port: direct, free: false, why } : { port: direct, free: isFree(direct) };
   }
 
   const sameKind = (p: PortTarget) =>
     !source || power.has(portKey(p)) === power.has(portKey(source));
   const usable = (p: PortTarget) =>
-    p.deviceId !== source?.deviceId && sameKind(p) && isFree(p);
+    p.deviceId !== source?.deviceId && sameKind(p) && isFree(p) && !whyNot(p);
 
   const over = deviceBoxAt(boxes, x, y);
   if (over) {
     if (over.id === source?.deviceId) return null;
-    const own = ports.filter((p) => p.deviceId === over.id && sameKind(p));
-    const free = own.find(isFree);
+    const own = ports.filter((p) => p.deviceId === over.id);
+    const fitting = own.filter((p) => sameKind(p) && !whyNot(p));
+    const free = fitting.find(isFree);
     if (free) return { port: free, free: true };
-    const full = nearest(own, x, y);
-    return full && { port: full, free: false };
+    const full = nearest(fitting, x, y);
+    if (full) return { port: full, free: false };
+    const other = nearest(own, x, y);
+    const why = other && whyNot(other);
+    return why ? { port: other, free: false, why } : null;
   }
 
-  const near = nearest(ports.filter(usable), x, y);
-  if (!near) return null;
-  const c = portCenter(near);
-  return Math.hypot(c.x - x, c.y - y) <= reach ? { port: near, free: true } : null;
+  // Distance first: this runs on every pointer move, over every port in view.
+  const inReach = ports.filter((p) => {
+    const c = portCenter(p);
+    return Math.hypot(c.x - x, c.y - y) <= reach;
+  });
+  const near = nearest(inReach.filter(usable), x, y);
+  return near && { port: near, free: true };
 }
 
 export interface PortPair {
@@ -141,8 +165,8 @@ export interface PortPair {
 
 /**
  * The runs that would follow the cable just made: port 1→1 suggests 2→2, 3→3… Stops at
- * the end of either device, and skips (never overwrites) ports already in use on either
- * side, keeping the two devices in step.
+ * the end of either device, and skips ports that are in use or don't fit each other,
+ * keeping the two devices in step.
  */
 export function followingPairs(
   a: Device,
@@ -167,7 +191,8 @@ export function followingPairs(
       a: { deviceId: a.id, ifaceId: as[i]!.id },
       b: { deviceId: b.id, ifaceId: bs[i]!.id },
     };
-    if (!used.has(portKey(pair.a)) && !used.has(portKey(pair.b))) out.push(pair);
+    const fits = !misfit({ device: a, iface: as[i]! }, { device: b, iface: bs[i]! });
+    if (fits && !used.has(portKey(pair.a)) && !used.has(portKey(pair.b))) out.push(pair);
   }
   return out;
 }

@@ -6,54 +6,8 @@ import { useProjectStore, type Projection } from '@/store/projectStore';
 import { playFx } from '@/fx/fx';
 import { defaultDeviceName } from '@/model/schema';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { GROUPS } from './libraryGroups';
 import styles from './Library.module.css';
-
-/**
- * Object library (design review DA-DES-1.2). Category accordions with a "Common"
- * group expanded by default so a new user isn't hit with ~45 items at once. Items
- * drag onto the canvas (HTML5 DnD); the canvas creates a snapped, selected device.
- */
-interface Group {
-  name: string;
-  types: DeviceType[];
-  defaultOpen?: boolean;
-}
-
-const GROUPS: Group[] = [
-  {
-    name: 'Common',
-    defaultOpen: true,
-    types: [
-      'router',
-      'switch',
-      'firewall',
-      'access-point',
-      'server',
-      'cloud',
-      'end-user',
-      'generic',
-    ],
-  },
-  { name: 'Network', types: ['wireless-controller', 'load-balancer', 'modem', 'isp'] },
-  { name: 'Compute & Storage', types: ['vm', 'container', 'storage', 'nas'] },
-  { name: 'Endpoints', types: ['laptop', 'mobile', 'ip-phone', 'printer', 'iot', 'camera'] },
-  { name: 'Physical', types: ['rack', 'patch-panel', 'ups'] },
-  {
-    name: 'Cloud',
-    types: [
-      'vpc',
-      'cloud-subnet',
-      'internet-gateway',
-      'nat-gateway',
-      'route-table',
-      'security-group',
-      'vpn-gateway',
-      'k8s',
-      'managed-db',
-      'object-storage',
-    ],
-  },
-];
 
 /** Put one in the middle of what's on screen, connected to nothing. */
 function addToView(type: DeviceType) {
@@ -99,6 +53,11 @@ function LibraryItem({ type, projection }: { type: DeviceType; projection: Proje
   );
 }
 
+/**
+ * Object library (design review DA-DES-1.2). Category accordions with a "Common"
+ * group expanded by default so a new user isn't hit with ~45 items at once. Items
+ * drag onto the canvas (HTML5 DnD); the canvas creates a snapped, selected device.
+ */
 export function Library() {
   const projection = useProjectStore((s) => s.projection);
   const [query, setQuery] = useState('');
@@ -111,7 +70,7 @@ export function Library() {
     if (!q) return GROUPS;
     return GROUPS.map((g) => ({
       ...g,
-      types: g.types.filter((t) => defaultDeviceName(t).toLowerCase().includes(q)),
+      types: g.types.filter((t) => `${defaultDeviceName(t)}|${t.replace(/-/g, ' ')}|${t}`.toLowerCase().includes(q)),
     })).filter((g) => g.types.length > 0);
   }, [q]);
 

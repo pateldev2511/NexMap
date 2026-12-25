@@ -1,6 +1,6 @@
 {
   "name": "nexmap-web",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "Local-first browser app for designing and validating network infrastructure diagrams",
   "homepage": "https://nexmap.xyz/app/",
@@ -26,6 +26,7 @@
     "e2e:install": "playwright install chromium",
     "typecheck": "tsc -b --noEmit",
     "gen:readme-media": "vite-node scripts/gen-readme-media.ts",
+    "docs:tables": "vite-node scripts/gen-guide-tables.ts",
     "docs:screenshots": "node scripts/docs-screenshots.mjs",
     "deploy:pages": "npm run build && wrangler pages deploy dist --project-name=nexmap-web",
     "deploy:workers": "npm run build && wrangler deploy",

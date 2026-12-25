@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import type { Device } from '@/model/types';
+import { cableMisfit } from '@/model/portFit';
 import { isPortCabled } from './rackCables';
 import { estimateCableLengthFt } from './cableLength';
 import styles from './RackDesigner.module.css';
@@ -62,6 +63,14 @@ export function ConnectPortsDialog({
   const [lengthFt, setLengthFt] = useState('');
   const [err, setErr] = useState('');
 
+  const misfit = (from: string, devId: string, ifaceId: string) =>
+    aDev && from ? cableMisfit((id) => devices.find((d) => d.id === id), { deviceId: aDev, ifaceId: from }, { deviceId: devId, ifaceId }) : null;
+  /** The first port decides: a second one it doesn't fit is let go of. */
+  const pickA = (v: string) => {
+    setAPort(v);
+    if (bPort && misfit(v, bDev, bPort)) setBPort('');
+  };
+
   const portsOf = (devId: string): { id: string; name: string; used: boolean }[] => {
     const dev: Device | undefined = devices.find((d) => d.id === devId);
     return (dev?.interfaces ?? []).map((i) => ({
@@ -96,7 +105,7 @@ export function ConnectPortsDialog({
       lengthFt.trim() && Number.isFinite(Number(lengthFt)) && Number(lengthFt) > 0 ? Number(lengthFt) : undefined,
     );
     if (id == null) {
-      setErr('That connection is invalid (same port, or a port is already cabled).');
+      setErr(misfit(aPort, bDev, bPort) ?? 'That connection is invalid (same port, or a port is already cabled).');
       return;
     }
     onClose();
@@ -108,12 +117,14 @@ export function ConnectPortsDialog({
     port,
     setPort,
     title,
+    fits = () => true,
   }: {
     dev: string;
     setDev: (v: string) => void;
     port: string;
     setPort: (v: string) => void;
     title: string;
+    fits?: (ifaceId: string) => boolean;
   }) => (
     <div className={styles.field}>
       <label>{title}</label>
@@ -129,8 +140,8 @@ export function ConnectPortsDialog({
       <select value={port} onChange={(e) => setPort(e.target.value)}>
         <option value="">Select port…</option>
         {portsOf(dev).map((p) => (
-          <option key={p.id} value={p.id} disabled={p.used}>
-            {p.name}{p.used ? ' (cabled)' : ' (available)'}
+          <option key={p.id} value={p.id} disabled={p.used || !fits(p.id)}>
+            {p.name}{p.used ? ' (cabled)' : fits(p.id) ? ' (available)' : ' (does not fit)'}
           </option>
         ))}
       </select>
@@ -146,8 +157,8 @@ export function ConnectPortsDialog({
             <div className={styles.err}>Add at least two devices with ports to the rack first.</div>
           ) : (
             <>
-              <PortSelect dev={aDev} setDev={setADev} port={aPort} setPort={setAPort} title="From" />
-              <PortSelect dev={bDev} setDev={setBDev} port={bPort} setPort={setBPort} title="To" />
+              <PortSelect dev={aDev} setDev={setADev} port={aPort} setPort={pickA} title="From" />
+              <PortSelect dev={bDev} setDev={setBDev} port={bPort} setPort={setBPort} title="To" fits={(id) => !misfit(aPort, bDev, id)} />
               <div className={styles.field}>
                 <label>Cable color</label>
                 <div className={styles.swatches}>

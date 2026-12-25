@@ -96,7 +96,7 @@ export interface BuiltModel {
 // ── Type aliases ──────────────────────────────────────────────────────────────
 
 /** Tokens (lowercased) the parser accepts for each device type. */
-const TYPE_ALIASES: Record<string, DeviceType> = {
+export const TYPE_ALIASES: Record<string, DeviceType> = {
   router: 'router', r: 'router', rtr: 'router',
   switch: 'switch', sw: 'switch',
   firewall: 'firewall', fw: 'firewall',

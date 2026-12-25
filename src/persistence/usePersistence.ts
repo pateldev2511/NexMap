@@ -553,6 +553,8 @@ export function usePersistence(): Persistence {
       return false;
     }
     store().loadDoc(result.doc);
+    // No file holds this work yet. A view-only tab has nothing of its own to save.
+    if (!store().readOnly) store().markUnsaved();
     bindLock(recoverable.protected ? 'ask' : null);
     baselineRef.current = recoverable.updatedAt;
     setRecoverable(null);

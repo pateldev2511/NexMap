@@ -33,8 +33,13 @@ export function rackPaletteCommands(hasRacks: boolean) {
     label,
     group,
     ...(id === 'cable-tool' ? { hint: 'C' } : {}),
-    run: () => listeners.forEach((l) => l(id)),
+    run: () => runRackAction(id),
   }));
+}
+
+/** Ask the open Rack Designer to do one of these. */
+export function runRackAction(action: RackAction): void {
+  listeners.forEach((l) => l(action));
 }
 
 export function onRackAction(listener: Listener): () => void {

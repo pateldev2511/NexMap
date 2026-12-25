@@ -50,6 +50,7 @@ import {
 } from '@/rack/cableTrace';
 import { reconcile, type Reconciliation } from '@/rack/reconcile';
 import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
+import { cableMisfit, linkMisfit } from '@/model/portFit';
 import { cordsIntoPdu, isPdu, nextPduFeed, proposePowerBalance } from '@/rack/rackPower';
 import { pickBulkPatch } from '@/rack/rackBulk';
 import { rackFieldsFromPreset, rackPresetById, DEFAULT_RACK_PRESET } from '@/rack/rackTypes';
@@ -740,9 +741,10 @@ export interface ProjectStore {
    */
   fixAllSafeIssues(): number;
   /** Apply imported devices+links as ONE atomic, undoable transaction (DA-T2). */
-  importObjects(devices: Device[], links: Link[]): void;
+  /** Returns what to tell about links whose ports don't fit: they are brought in all the same. */
+  importObjects(devices: Device[], links: Link[]): string[];
   /** Apply a reviewed import (adds and edits) as one undo step. */
-  applyMerge(edits: MergeEdits): void;
+  applyMerge(edits: MergeEdits): string[];
   /** Apply imported VLANs/subnets as one atomic, undoable transaction. */
   importSemantics(subnets: Subnet[], vlans: Vlan[]): void;
   /**
@@ -1182,6 +1184,17 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
   }
 
   /** Is this a real port on a real device? */
+  const deviceOf = (id: string) => model.devices.get(id);
+
+  /** For an import's report: which of these links name ports whose plugs don't fit. */
+  function misfitsAmong(links: Link[]): string[] {
+    return links.flatMap((l) => {
+      const why = linkMisfit(deviceOf, l);
+      const ends = [l.sourceId, l.targetId].map((id) => deviceOf(id)?.name).join(' to ');
+      return why ? [`The link ${ends} joins ports that don't fit. It is imported all the same. ${why}`] : [];
+    });
+  }
+
   function portExists(end: RackCableEnd): boolean {
     return (model.devices.get(end.deviceId)?.interfaces ?? []).some((i) => i.id === end.ifaceId);
   }
@@ -2994,7 +3007,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     importObjects(devices, links) {
-      if (devices.length === 0 && links.length === 0) return;
+      if (devices.length === 0 && links.length === 0) return [];
       beforeBigEdit('before-import');
       const cmds: Command[] = [
         ...devices.map((d) => new AddDeviceCommand(d)),
@@ -3013,6 +3026,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         dirty: true,
       });
       get().runValidation();
+      return misfitsAmong(links);
     },
 
     applyMerge(edits) {
@@ -3036,7 +3050,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         }),
         ...edits.links.map((l) => new AddLinkCommand(l)),
       ];
-      if (cmds.length === 0) return;
+      if (cmds.length === 0) return [];
       beforeBigEdit('before-import');
       history.dispatch(transaction(edits.label ?? 'Import command output', cmds), model);
       for (const d of edits.devices) index.insert(d.id, deviceBox(d));
@@ -3049,6 +3063,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         dirty: true,
       });
       get().runValidation();
+      const touched = new Set([...edits.links, ...edits.linkPatches].map((l) => l.id));
+      return misfitsAmong([...model.links.values()].filter((l) => touched.has(l.id)));
     },
 
     importSemantics(subnets, vlans) {
@@ -3644,6 +3660,14 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     updateLink(id, before, after) {
+      const link = model.links.get(id);
+      if (link && (after.sourceIfaceId || after.targetIfaceId)) {
+        const why = linkMisfit(deviceOf, { ...link, ...after });
+        if (why) {
+          set({ flash: why });
+          return;
+        }
+      }
       commit(new UpdateLinkCommand(id, before, after));
     },
 
@@ -4820,7 +4844,13 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
       // Mint the sites first so their ids are known, then point the racks at them —
       // all inside ONE transaction, so undo restores the exact prior state.
-      const created = plan.names.map((name) => createLocation(name, 'site'));
+      // A site of that name from an earlier conversion takes the new racks too.
+      const token = (name: string) => name.trim().toLowerCase();
+      const roots = [...model.locations.values()].filter((l) => l.kind === 'site' && !l.parentId);
+      const sites = plan.names.map(
+        (name) => roots.find((l) => token(l.name) === token(name)) ?? createLocation(name, 'site'),
+      );
+      const created = sites.filter((l) => !model.locations.has(l.id));
       const cmds: Command[] = created.map((l) => new AddLocationCommand(l));
       for (const [rackId, nameIdx] of plan.assign) {
         const rack = model.racks.get(rackId);
@@ -4829,7 +4859,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           new UpdateRackCommand(
             rackId,
             { locationId: rack.locationId },
-            { locationId: created[nameIdx]!.id },
+            { locationId: sites[nameIdx]!.id },
           ),
         );
       }
@@ -5131,7 +5161,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     connectRackCable(aEnd, bEnd, color, label, lengthFt) {
       const existing = [...model.rackCables.values()];
       if (!portExists(aEnd) || !portExists(bEnd)) return null;
-      if (!checkConnect(existing, aEnd, bEnd).ok) return null;
+      if (!checkConnect(existing, aEnd, bEnd).ok || cableMisfit(deviceOf, aEnd, bEnd)) return null;
       const cable = createRackCable(aEnd, bEnd, color, {
         ...(label ? { label } : {}),
         ...(lengthFt != null && Number.isFinite(lengthFt) && lengthFt > 0 ? { lengthFt } : {}),
@@ -5145,7 +5175,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const cmds: Command[] = [];
       for (const r of runs) {
         if (!portExists(r.aEnd) || !portExists(r.bEnd)) continue;
-        if (!checkConnect(planned, r.aEnd, r.bEnd).ok) continue;
+        if (!checkConnect(planned, r.aEnd, r.bEnd).ok || cableMisfit(deviceOf, r.aEnd, r.bEnd)) continue;
         const cable = createRackCable(
           r.aEnd,
           r.bEnd,
@@ -5165,7 +5195,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       if (!cable || !portExists(to)) return false;
       const others = [...model.rackCables.values()].filter((c) => c.id !== id);
       const fixed = end === 'a' ? cable.bEnd : cable.aEnd;
-      if (!checkConnect(others, fixed, to).ok) return false;
+      if (!checkConnect(others, fixed, to).ok || cableMisfit(deviceOf, fixed, to)) return false;
       const key = end === 'a' ? 'aEnd' : 'bEnd';
       history.commitCoalesceBoundary(); // two re-plugs in a row are two undos
       commit(
@@ -5215,9 +5245,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         ...plan.portConflicts.map(
           (p) => `${p.device.name}:${p.port} is already cabled${p.cableLabel ? ` (${p.cableLabel})` : ''} — free it or rename the link's port`,
         ),
+        ...plan.misfits.map((m) => m.why.replace(/\.$/, '')),
       ].filter(Boolean);
       if (!plan.items.length) {
-        const why = plan.portConflicts.length > 0
+        const why = plan.portConflicts.length + plan.misfits.length > 0
           ? 'Nothing patched'
           : plan.alreadyPatched > 0 ? 'Every link between racked gear already has a cable' : 'No links between racked gear to patch';
         set({ flash: `${why}${tail.length ? ` — ${tail.join(', ')}` : ''}.` });

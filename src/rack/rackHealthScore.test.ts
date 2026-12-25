@@ -112,7 +112,8 @@ describe('rackHealthScore', () => {
 
     it.each([
       ['rack-speed-mismatch', { speed: '10G' }, { speed: '1G' }],
-      ['rack-media-mismatch', { kind: 'sfp+' }, { kind: 'rj45' }],
+      ['rack-port-misfit', { kind: 'lc' }, { kind: 'rj45' }],
+      ['rack-media-mismatch', { kind: 'lc' }, { kind: 'sc' }],
       ['rack-vlan-mismatch', { vlan: 10 }, { vlan: 20 }],
     ] as const)('%s counts against both racks of a cross-rack run, once each', (code, pa, pb) => {
       const devices = [sw('a', 'r1', 1, [pa]), sw('b', 'r2', 1, [pb]), sw('c', 'r2', 2, [pb]), sw('d', 'r2', 3, [pb])];

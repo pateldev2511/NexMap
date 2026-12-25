@@ -1,0 +1,119 @@
+# Export
+
+Make something you can send, print or hand over. Press **Export** or
+<kbd>Ctrl</kbd>+<kbd>E</kbd> (<kbd>Cmd</kbd>+<kbd>E</kbd> on a Mac), pick a format at the
+top, and check the preview: the file looks the same.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/export-dark.webp"><img src="images/export-light.webp" alt="The Export window: a row of formats, a preview of the diagram, and choices for scope, scale, background, labels, projection, color, style and risks"></picture>
+
+For racks, use **Export handoff** in the [Rack Designer](rack-lists.md) instead.
+
+## Formats
+
+| Format | Good for |
+| --- | --- |
+| **PNG** | A picture for a document, a chat or a slide. Can have a transparent background |
+| **JPG** | The same, as a smaller file, always with a background |
+| **SVG** | A drawing that stays sharp at any size, for print and for designers |
+| **HTML (viewer)** | One web page that anyone can open, move around in and zoom. No NexMap needed, and it works offline |
+| **Documentation (HTML)** | [The as-built document](#the-documentation), to read, print or send |
+| **Documentation (Markdown)** | The same as text, for a wiki or a repository. Without the picture |
+| **PDF** | Printing, on [one page or many](#pdf-pages) |
+| **ZIP package** | [Everything in one file](#the-zip-package) |
+| **CSV · Inventory** | A spreadsheet of your devices |
+| **CSV · Links** | A spreadsheet of your connections, with ports and VLANs |
+| **CSV · Rules** | Your [rules](rules.md), whether each holds, and what breaks it |
+
+To let someone **edit** the design, send the `.nexmap` file that **Save** makes. To send it
+to an outsider, [make a safe copy](present.md#share-a-safe-copy) first.
+
+## Options
+
+You only see the options that apply to the format.
+
+| Option | What it does |
+| --- | --- |
+| **Scope** | **Entire diagram**, or **Selection only**: select something before you open the window |
+| **Scale / DPI** | From 0.5× to 4×. Higher is sharper and makes a larger file. 2× is good for documents, 3× or 4× for print |
+| **Background** | **Transparent**, or a colour |
+| **Quality** | JPG only: smaller file or better picture |
+| **Labels** | **Include device names**, or leave them out |
+| **Projection** | **Flat (2D)**, **Isometric**, or **Blueprint sheet** with a title block |
+| **Color by** | Colour the diagram by VLAN, subnet, site, location, status or vendor, with a legend. Starts with what the canvas shows |
+| **Style** | **Modern (cards, shadows, dot grid)**, or plain |
+| **Risks** | **Highlight risks (SPOF / conflicts)** marks single points of failure |
+| **Pages**, **Paper** | PDF only, see below |
+| **Filename** | The project's name, if you leave it empty |
+
+An **Entire diagram** contains everything, also what is on
+[hidden layers](places.md#layers). Lists and documents always cover the whole
+design.
+
+## PDF pages
+
+A large design on one sheet has names too small to read. NexMap works out how large they
+would print, and suggests the best of these under **Pages**:
+
+- **Everything on one page.** If the names would be tiny, it says how many points.
+- **Readable size**, over several sheets with an index. The first page shows which sheet is
+  where, and the sheets overlap a little so that every device is whole on one of them.
+- **A page for each area**: one for each [zone](notes.md#zones), or each site if
+  you drew no zones, with an overview in front. Each page lists the connections that leave
+  it and the page where they continue.
+
+**Paper** can be A4, Letter or A3, **Landscape** or **Portrait**. If you have
+[rules](rules.md), they follow after the drawing.
+
+## The documentation
+
+**Documentation (HTML)** and **Documentation (Markdown)** write the document that is
+usually forgotten. It has these chapters, as far as your design has something for them:
+
+| Chapter | What is in it |
+| --- | --- |
+| **Summary** | Counts and the most important results |
+| **Health and risks** | Weak points, with what depends on them |
+| **Device inventory** | Every device with its details |
+| **IP plan** | Subnets, who has which address, and addresses **Outside any subnet** |
+| **VLANs** | Each VLAN and where it is used |
+| **Connections** | Every link |
+| **Port map** | What is on each port of each device |
+| **Racks** | What is mounted where |
+| **Validation findings** | What NexMap found |
+| **Declared rules** | Your rules and whether they hold |
+| **Document notes** | How to read the document |
+
+The HTML version has the diagram in it, opens in any browser and prints cleanly. Print it to
+PDF if you need one file for a client.
+
+> [!TIP]
+> Fill in roles, serial numbers and notes before you make it. Export it again after a
+> change: it takes a second, and it is never out of date.
+
+## The ZIP package
+
+One file with the whole project, for an archive or a handover:
+
+| File | What it is |
+| --- | --- |
+| `project.nexmap` | The project, to open in NexMap. Keeps its password if it has one |
+| `diagram.svg`, `diagram.png`, `diagram.pdf` | The picture as previewed |
+| `inventory.csv`, `links.csv` | Devices and connections |
+| `validation-report.txt` | Every finding |
+| `documentation.html`, `documentation.md` | The document above |
+| `rules.csv` | Your rules, if you have any |
+
+Everything except `project.nexmap` can be read by anyone, also when the project has a
+password.
+
+## If something goes wrong
+
+- **"Export failed" or "scaled down".** Browsers can't draw pictures of any size. NexMap
+  reduces a very large one and tells you. Lower the scale, export a selection, or use SVG,
+  which has no limit.
+- **Export is grey.** There is nothing to export: the canvas is empty, or **Selection only**
+  is chosen without a selection.
+- **The file doesn't appear.** Look in your browser's downloads. Some browsers ask first
+  whether a page may download several files.
+- **A spreadsheet shows a quote mark before a value.** Values that begin with `=`, `+`, `-`
+  or `@` get one, so that a spreadsheet program can't run them as a formula.

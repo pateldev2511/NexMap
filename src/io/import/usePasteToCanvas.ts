@@ -137,7 +137,7 @@ export function usePasteToCanvas(): void {
             return;
           }
           if (res.devices.length || res.links.length) {
-            store.importObjects(res.devices, res.links);
+            res.warnings.push(...store.importObjects(res.devices, res.links));
             store.select(res.devices.map((d) => d.id));
             store.runValidation();
           }
@@ -166,7 +166,7 @@ export function usePasteToCanvas(): void {
           if (internal) pasteInternal(e); // plain text isn't an import: paste the canvas copy
           return;
         }
-        if (res.devices.length || res.links.length) store.importObjects(res.devices, res.links);
+        if (res.devices.length || res.links.length) res.warnings.push(...store.importObjects(res.devices, res.links));
         if (res.subnets.length || res.vlans.length) store.importSemantics(res.subnets, res.vlans);
         if (res.devices.length) store.select(res.devices.map((d) => d.id));
         store.runValidation();

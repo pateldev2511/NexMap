@@ -1,0 +1,67 @@
+# Hand over a rack
+
+Everything an installer, a buyer or an auditor needs, from the drawing to the list of power
+cords. Press **Export handoff** in the [Rack Designer](racks.md).
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-export-dark.webp"><img src="images/rack-export-light.webp" alt="The Export handoff panel: a choice between this rack and all racks, and cards for the install packet, cable schedule, inventory audit, labels and rack elevation"></picture>
+
+## Choose what it covers
+
+- **This rack** or **All racks**. Cables that lead to another rack are included, with the
+  name of the rack they go to.
+- **Diagram content**: **Diagram**, **Diagram + cable table** or **Cable table only**.
+
+Each file is named after what it covers, such as `all-racks-cables.csv`.
+
+## What you can export
+
+| Card | Buttons | What you get |
+| --- | --- | --- |
+| **Install packet** | **PDF**, **PNG** | The drawing, and tables of every cable, power cord and power strip. The PDF puts each face on a page of its own, and the tables at a size you can read on site |
+| **Cable schedule** | **CSV** | Every cable: rack, U and port at both ends, colour, label and length |
+| | **Power cords** | Which outlet each cord goes into (CSV) |
+| | **Power strips** | The rating and load of each strip and UPS, now and if the other feed fails (CSV) |
+| | **Auto-length** | Not an export: fills in missing cable lengths first |
+| **Inventory audit** | **BOM** | A bill of materials (CSV): how many of each model, with power and weight. Always for the whole project, whatever you chose above |
+| **Labels** | **Print labels…** | See [Print labels](labels.md) |
+| **Rack elevation** | **PDF**, **PNG** | The drawing on its own, as you see it |
+
+The bill of materials has a price column, but the app has no field for prices, so it is
+empty unless your file came with them. Add prices in your spreadsheet.
+
+> [!TIP]
+> Before you export, look at the **Inventory** part of the
+> [health score](power.md#the-health-score), and give everything a name, a model and an
+> asset tag. The lists are only as good as what you typed.
+
+## Finish the drawing
+
+In **Single rack**, three buttons add things that also appear in the PDF and PNG:
+
+- **Annotate all** puts a label beside the rack for every device on this face, in one neat
+  column with lines to the devices. Devices that have a label already are skipped.
+- **Title block** adds the project, the rack and the date.
+- **Legend** adds a key for the colours of the cables.
+- **Hide names** takes the names off the devices, so that they are only read from the
+  column beside the rack. **Show names** brings them back.
+
+The labels are ordinary [notes](notes.md#text-notes): select one to change its
+text or its line.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-callouts-dark.webp"><img src="images/rack-callouts-light.webp" alt="A rack with a tidy column of name labels beside it, each with a line to its device, and a title block below"></picture>
+
+## As part of a larger document
+
+- **Documentation (HTML)** and **Documentation (Markdown)** in the
+  [Network Designer's export](export.md#the-documentation) have a chapter for each rack,
+  with what is mounted at which U.
+- The [ZIP package](export.md#the-zip-package) holds the whole project, with its racks.
+
+In the Rack Designer, <kbd>Ctrl</kbd>+<kbd>E</kbd> (<kbd>Cmd</kbd>+<kbd>E</kbd> on a Mac) opens
+**Export handoff** too.
+
+## If an export fails
+
+A drawing of many tall racks can be too large for the browser. NexMap then says why and
+offers **Retry**. Export one rack at a time, or choose the PDF, which splits the work into
+pages.

@@ -28,6 +28,7 @@ import {
   AIM_SCALE,
   SNAP_REACH_PX,
   portKey,
+  fitCheck,
   powerPortKeys,
   snapPort,
   usedPorts,
@@ -161,6 +162,9 @@ export function createRackScene(container: HTMLElement): RackScene {
   const gear = new THREE.Group();
   const cords = new THREE.Group();
   const live = new THREE.Group();
+  /** Shades the ports the cable in hand doesn't fit. */
+  const shades = new THREE.Group();
+  const shadeMat = new THREE.MeshBasicMaterial({ color: '#0b1220', transparent: true, opacity: 0.66, depthWrite: false, toneMapped: false });
   const slotGhost = new THREE.Mesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false }),
@@ -172,7 +176,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   const gearKit = createGearKit(envMap);
   const cabinetKit = createCabinetKit(gearKit.materials);
   const plugKit = createPlugKit();
-  world.add(cabinetKit.group, gearKit.group, faces, gear, outlines, cords, live, slotGhost);
+  world.add(cabinetKit.group, gearKit.group, faces, gear, outlines, cords, live, shades, slotGhost);
   scene.add(world);
 
   const floorTex = tileFloor();
@@ -602,6 +606,7 @@ export function createRackScene(container: HTMLElement): RackScene {
         boxes: [{ id: hit.id, box: { x: 0, y: 0, w: e.w, h: e.h } }],
         used: usedPorts(props.cables, grip?.replug?.cableId),
         power: powerPortKeys(props.devices),
+        misfit: fitCheck(props.devices),
       },
       source,
       hit.x,
@@ -640,9 +645,28 @@ export function createRackScene(container: HTMLElement): RackScene {
   function setGrip(g: CableGrip | null) {
     const rebuild = !!(g?.replug || grip?.replug);
     grip = g;
+    shadeMisfits();
     if (!g) dropLive();
     if (rebuild) buildCables();
     invalidate();
+  }
+  function shadeMisfits() {
+    clearGroup(shades);
+    if (!grip || !props) return;
+    const from = grip.source;
+    const why = fitCheck(props.devices);
+    const out = [...places.values()].filter((p) => portKey(p.port) !== portKey(from) && why(from, p.port));
+    if (!out.length) return;
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), shadeMat, out.length);
+    const at = new THREE.Object3D();
+    out.forEach((p, i) => {
+      at.position.copy(p.pos).addScaledVector(p.normal, 5);
+      at.rotation.y = p.normal.z < 0 ? Math.PI : 0;
+      at.scale.set(p.w, p.h, 1);
+      at.updateMatrix();
+      mesh.setMatrixAt(i, at.matrix);
+    });
+    shades.add(mesh);
   }
   const local = (e: { clientX: number; clientY: number }) => {
     const r = container.getBoundingClientRect();
@@ -688,7 +712,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     props.onHint({
       ...local(e),
       text: snap
-        ? `${nameOf(snap.port)}${snap.free ? '' : ' · taken'}`
+        ? `${snap.why ? 'Does not fit · ' : ''}${nameOf(snap.port)}${snap.free || snap.why ? '' : ' · taken'}`
         : unplugging
           ? 'Release to unplug'
           : 'Drop on any device',
@@ -788,6 +812,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     }
     if (g) {
       grip = g; // claimed: this press is a cable, not an orbit
+      shadeMisfits();
       controls.enabled = false;
       canvas.setPointerCapture(e.pointerId);
     }
@@ -851,6 +876,7 @@ export function createRackScene(container: HTMLElement): RackScene {
       if (grip!.replug) {
         const id = grip!.replug.cableId;
         grip = null;
+        shadeMisfits();
         props.onSelectCable(id);
       } else {
         playFx('pick'); // tapped a jack: it now follows the pointer
@@ -1023,7 +1049,7 @@ export function createRackScene(container: HTMLElement): RackScene {
       slotGhost.geometry.dispose();
       slotGhost.material.dispose();
       sun.shadow.map?.dispose();
-      for (const m of [ghost, accent, jacket, jacketFaint]) m.dispose();
+      for (const m of [ghost, accent, jacket, jacketFaint, shadeMat]) m.dispose();
       floorTex.dispose();
       envMap.dispose();
       pmrem.dispose();

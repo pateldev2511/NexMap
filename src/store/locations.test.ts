@@ -225,6 +225,16 @@ describe('convertSitesToLocations (SD-10 / OQ-1)', () => {
     expect(nameFor(r3)).toBe('DR');
   });
 
+  it('puts a later rack into the site that is already there', () => {
+    s().updateRack(s().addRack('RK001'), {}, { site: 'HQ' });
+    s().convertSitesToLocations();
+    const later = s().addRack('RK002');
+    s().updateRack(later, {}, { site: ' hq ' });
+    expect(s().convertSitesToLocations()).toEqual({ created: 0, assigned: 1 });
+    expect(s().locationsAll()).toHaveLength(1);
+    expect(s().racksAll().find((r) => r.id === later)!.locationId).toBe(s().locationsAll()[0]!.id);
+  });
+
   it('NEVER clears the legacy site text', () => {
     const r1 = s().addRack('RK001');
     s().updateRack(r1, {}, { site: 'HQ' });

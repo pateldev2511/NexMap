@@ -4,7 +4,7 @@ import { PasswordPrompt } from './ui/dialogs/PasswordDialog';
 import { askNewLock, unlock } from './persistence/passwordPrompt';
 import { canProtect } from './persistence/vault';
 import { MoreMenu } from './ui/shell/MoreMenu';
-import { rackPaletteCommands } from '@/rack/rackCommands';
+import { rackPaletteCommands, runRackAction } from '@/rack/rackCommands';
 import { onDialogRequest, requestDialog } from './ui/appEvents';
 import { FirstRun, shouldShowFirstRun } from './ui/firstrun/FirstRun';
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
@@ -730,7 +730,8 @@ export function App() {
         }
         if (k === 'e') {
           e.preventDefault();
-          setExporting(true);
+          if (mode === 'rack') runRackAction('export');
+          else if (mode) setExporting(true);
           return true;
         }
         if (k === ',') {
@@ -738,21 +739,22 @@ export function App() {
           setShowSettings(true);
           return true;
         }
-        if (k === 'k') {
+        // The launch screen has a list of its own on this key.
+        if (k === 'k' && mode) {
           e.preventDefault();
           setShowPalette((p) => !p);
           return true;
         }
         return false;
       }
-      if (e.key === '?') {
+      if (e.key === '?' && mode) {
         e.preventDefault();
         setShowHelp(true);
         return true;
       }
       return false;
     });
-    const onHelpEvent = () => setShowHelp(true);
+    const onHelpEvent = () => { if (mode) setShowHelp(true); };
     window.addEventListener('nexmap:help', onHelpEvent);
     return () => {
       unregister();
@@ -969,7 +971,7 @@ export function App() {
               const st = useProjectStore.getState;
               // Commands relevant in both designers.
               const generic: PaletteCommand[] = [
-                { id: 'new', label: 'New project', hint: '⌥N', group: 'File', run: () => void handleNew() },
+                { id: 'new', label: 'New project', hint: keys('⌥N'), group: 'File', run: () => void handleNew() },
                 { id: 'open', label: 'Open .nexmap…', hint: keys('⌘O'), group: 'File', run: () => void handleOpen() },
                 { id: 'save', label: 'Save', hint: keys('⌘S'), group: 'File', run: () => void persistence.save() },
                 {
@@ -990,7 +992,7 @@ export function App() {
                       },
                     ]
                   : []),
-                { id: 'history', label: 'Version history…', hint: '⌥H', group: 'File', run: () => setShowHistory(true) },
+                { id: 'history', label: 'Version history…', hint: keys('⌥H'), group: 'File', run: () => setShowHistory(true) },
                 { id: 'undo', label: 'Undo', hint: keys('⌘Z'), group: 'Edit', run: doUndo },
                 { id: 'redo', label: 'Redo', hint: keys('⌘⇧Z'), group: 'Edit', run: doRedo },
                 {

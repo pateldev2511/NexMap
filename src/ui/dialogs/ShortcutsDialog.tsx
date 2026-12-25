@@ -1,56 +1,10 @@
 import { useState } from 'react';
 import { getConnectMode, setConnectMode, type ConnectMode } from '@/lib/prefs';
+import { GUIDE } from '@/lib/links';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
+import { SHORTCUTS } from './shortcuts';
 import styles from './ImportDialog.module.css';
-
-const GROUPS: { title: string; items: [string, string][] }[] = [
-  {
-    title: 'File',
-    items: [
-      ['Alt/Option + N', 'New project'],
-      ['Ctrl/Cmd + O', 'Open .nexmap'],
-      ['Ctrl/Cmd + S', 'Save'],
-      ['Ctrl/Cmd + E', 'Export'],
-      ['Alt/Option + H', 'Version history'],
-    ],
-  },
-  {
-    title: 'Edit',
-    items: [
-      ['Ctrl/Cmd + Z', 'Undo'],
-      ['Ctrl/Cmd + Shift + Z', 'Redo'],
-      ['Ctrl/Cmd + A', 'Select all'],
-      ['Ctrl/Cmd + D', 'Duplicate selection'],
-      ['Ctrl/Cmd + C / X', 'Copy / cut selection'],
-      ['Ctrl/Cmd + V', 'Paste devices, CSV rows or an image'],
-      ['Double-click text', 'Edit text on canvas'],
-      ['Delete / Backspace', 'Delete selection'],
-    ],
-  },
-  {
-    title: 'Canvas',
-    items: [
-      ['Ctrl/Cmd + K', 'Command palette'],
-      ['Tab', 'Focus next device'],
-      ['Enter / Space', 'Select focused device'],
-      ['V', 'Select tool'],
-      ['C', 'Connect tool (network) / Cable tool (rack)'],
-      ['Ctrl/Cmd + F', 'Find device'],
-      ['Ctrl/Cmd + Shift + L', 'Tidy up (keeps your arrangement)'],
-      ['Scroll / two-finger', 'Pan'],
-      ['Ctrl/Cmd + Scroll', 'Zoom'],
-      ['Space + drag', 'Pan'],
-      ['Right / Middle-drag', 'Pan'],
-      ['Ctrl/Cmd + 0', 'Fit to screen'],
-      ['2', 'Zoom to selection'],
-      ['Ctrl/Cmd + ,', 'Settings'],
-      ['Ctrl/Cmd + +/-', 'Zoom in / out'],
-      ['Alt (hold)', 'Suspend grid snap'],
-      ['Esc', 'Deselect / cancel'],
-    ],
-  },
-];
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const [connect, setConnect] = useState<ConnectMode>(() => getConnectMode());
@@ -66,7 +20,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div className={styles.body}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
-            {GROUPS.map((g) => (
+            {SHORTCUTS.map((g) => (
               <div key={g.title}>
                 <div
                   style={{
@@ -134,6 +88,9 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <div className={styles.foot}>
+          <a href={GUIDE} target="_blank" rel="noreferrer noopener" style={{ marginRight: 'auto', fontSize: 13 }}>
+            Read the guide
+          </a>
           <button className={`${styles.btn} ${styles.primary}`} onClick={onClose}>
             Got it
           </button>

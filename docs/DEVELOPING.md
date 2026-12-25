@@ -23,6 +23,7 @@ busy, Vite picks the next free one.
 | `npm run dev` | Development server with hot reload |
 | `npm run build` | Type-check and build to `dist/` |
 | `npm run build:app` | The same, for a site that serves the app at `/app/` |
+| `npm run docs:tables` | Write the user guide's reference tables from the code |
 | `npm run package:app` | `build:app`, then pack it into `release/` as a release does |
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Unit tests (Vitest) |
@@ -141,7 +142,10 @@ worker. Names in IndexedDB and localStorage don't depend on it.
 [nexmap.xyz/app/](https://nexmap.xyz/app/) from a release:
 
 1. Set the version in `package.json` (`npm version --no-git-tag-version`) and give it a
-   section in `CHANGELOG.md`.
+   section in `CHANGELOG.md`. Check that the user guide covers everything in that section, put
+   the version in `docs/guide/nav.json` and `docs/guide/index.md`, and take the pictures again
+   (`npm run docs:tables`, `npm run docs:screenshots`; see
+   [the user guide](../CONTRIBUTING.md#the-user-guide)). `npm test` checks the rest.
 2. Push a tag with that version, such as `v0.7.0`. `.github/workflows/release.yml` checks it,
    builds for `/app/` and publishes a release with `nexmap-web-app.tar.gz` and `SHA256SUMS`.
 3. The website takes that version by its checksum.

@@ -1,0 +1,90 @@
+# Ready-made examples
+
+NexMap comes with complete example designs. Each is an ordinary project: move, rename or
+delete anything in it.
+
+## Start a project from an example
+
+1. On the launch screen, scroll down to **Start from one that is already drawn** (or press
+   **Start from a template**), and click an example.
+2. Or choose **Network Designer**. The **New project** window lists the same examples.
+3. Pick one. It opens as a new project with the example's name.
+
+If you have work that is not saved to a file, NexMap asks first whether to save it.
+
+**Blank project** starts with an empty canvas. So does closing the window with the cross
+or <kbd>Esc</kbd>.
+
+## Add an example to the project you have open
+
+You can put an example inside a design you have already started:
+
+1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd> (<kbd>Cmd</kbd>+<kbd>K</kbd> on a Mac) to open the
+   [command palette](command-palette.md).
+2. Type `insert` and pick, for example, **Insert: Small office**.
+
+The devices and links land in the part of the canvas you are looking at, and nothing you
+had changes. One undo takes them away again.
+
+> [!TIP]
+> This is a quick way to plan several sites: insert **Branch office** a few times, then
+> join the pieces.
+
+## Which one to choose
+
+- **At home**, start with *Home Wi-Fi* or *Apartment / dorm*. If you have a server or a
+  storage box, *Home lab* is closer.
+- **For one office**, use *Small office* (one switch) or *Branch office* (a core switch
+  with two access switches).
+- **For several buildings or floors**, use *Three-tier campus*.
+- **For several sites**, use *WAN hub & spoke*.
+- **To see what a design without weak points looks like**, open *Redundant core (HA)* and
+  look at the **Health** tab. Then compare it with *Branch office*.
+- **For cloud**, use *Hybrid cloud* or *App tier (3-tier)*.
+
+The addresses in the examples are only there to show how it looks. Replace them with your
+own, or clear them and let
+[NexMap assign new ones](addresses.md#give-every-device-an-address).
+
+## Network examples
+
+| Example | What is in it |
+| --- | --- |
+| **Home Wi-Fi** (home) | Internet → Wi-Fi router + AP serving laptop, phone, TV, printer. |
+| **Mesh Wi-Fi** (home) | Gateway with three mesh nodes blanketing the house. |
+| **Smart home / IoT** (home) | Router + switch tying together cameras, sensors, and a hub. |
+| **Home office** (home) | Workstation, NAS, printer and a VoIP phone behind a router. |
+| **Gaming & streaming** (home) | Wired PC, console and TV plus a media NAS for low-latency play. |
+| **Advanced home lab** (home) | Firewall, managed switch, hypervisor with VMs/containers, NAS, UPS. |
+| **Home lab** (home) | Router, switch, a NAS and a couple of VMs. |
+| **Apartment / dorm** (home) | The simplest setup: modem, Wi-Fi router, a laptop and a phone. |
+| **Small office** (business) | ISP → firewall → switch → a few endpoints. |
+| **Branch office** (business) | Edge firewall, core + two access switches, AP, printer, endpoints. |
+| **Three-tier campus** (business) | Core → distribution → access switches → per-floor endpoints. |
+| **DMZ / perimeter** (business) | Edge firewall fronting a DMZ (web + proxy) and an internal LAN. |
+| **Data center rack** (business) | Redundant top-of-rack switches feeding servers, SAN and UPS. |
+| **WAN hub & spoke** (business) | HQ router linked to three branch routers over the WAN. |
+| **Redundant core (HA)** (business) | Dual firewalls and dual core switches in a high-availability pair. |
+| **Hybrid cloud** (business) | On-prem LAN to a cloud VPC over VPN, with managed DB and Kubernetes. |
+| **Wireless campus** (business) | WLAN controller + PoE switch driving multiple access points. |
+| **App tier (3-tier)** (business) | Load balancer → web → app → database, HA-meshed — the classic application stack. |
+
+## Rack examples
+
+These are complete cabinets for the [Rack Designer](racks.md). Find them on its
+start page, or under **Templates** once you have a rack. Adding one never replaces a rack
+you already have: it goes to the end of the row.
+
+*Enterprise core* and *Enterprise compute* come with two power strips and two UPS units, so
+you can see how [power that survives a failure](power.md) is set up. None of them has cables yet:
+see [Cable a rack](cabling.md).
+
+| Example | What is in it |
+| --- | --- |
+| **Home lab (6U)** | Shallow wall cabinet: patch, switch, router, short-depth server, UPS |
+| **Home media + NAS (12U)** | Wall cabinet with firewall, Wi-Fi controller, NAS, media server |
+| **Small office IDF (12U)** | Wall IDF: dual access switches, firewall, Wi-Fi, PDU |
+| **Office server room (24U)** | 24U: core switch, virtualization hosts, SAN, dual UPS |
+| **Enterprise core (42U)** | Redundant core + distribution, routers, firewalls, LBs |
+| **Enterprise compute (42U)** | Top-of-rack switching, blade chassis, hosts, dual SAN |
+| **Enterprise edge (42U open)** | Open 2-post: border routers, firewalls, fiber, VPN/IDS |

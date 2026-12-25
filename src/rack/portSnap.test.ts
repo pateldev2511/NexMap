@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Device, DeviceType, RackCable } from '@/model/types';
 import type { PortTarget } from './portHit';
 import {
+  fitCheck,
   followingPairs,
   portKey,
   powerPortKeys,
@@ -36,6 +37,7 @@ const scene = (cables: RackCable[] = [], devices = [device('a'), device('b')]) =
   boxes: [boxOf('a', 0), boxOf('b', 1)],
   used: usedPorts(cables),
   power: powerPortKeys(devices),
+  misfit: fitCheck(devices),
   cables,
 });
 const src = portsOf('a', 0)[0]!;
@@ -72,9 +74,23 @@ describe('snapPort', () => {
     expect(snapPort(scene(), src, 125, 10, REACH)?.port.ifaceId).toBe('a2'); // deliberate loop
   });
 
-  it('will not offer a mains outlet to a data cable', () => {
+  it('refuses a mains outlet for a data cable, and says why', () => {
     const s = scene([], [device('a'), device('b', 'ups')]);
-    expect(snapPort(s, src, 20, 40, REACH)).toBeNull();
+    for (const x of [20, 145]) {
+      const snap = snapPort(s, src, x, 40, REACH);
+      expect(snap?.free).toBe(false);
+      expect(snap?.why).toContain('is a power outlet');
+    }
+    expect(snapPort(s, src, 105, 60, REACH)).toBeNull(); // the magnet leaves it alone
+  });
+
+  it('over a device body, takes the first port that fits', () => {
+    const b = device('b');
+    b.interfaces![0]!.name = 'PSU-A';
+    b.interfaces![1]!.kind = 'LC';
+    const a = device('a');
+    a.interfaces![0]!.kind = 'RJ45';
+    expect(snapPort(scene([], [a, b]), src, 20, 40, REACH)).toMatchObject({ port: { ifaceId: 'b3' }, free: true });
   });
 
   it('when jacks are too small to aim at, a landing on one means the device', () => {
@@ -120,6 +136,12 @@ describe('followingPairs', () => {
   });
   it('skips a taken pair without shifting the rest out of line', () => {
     expect(names([cable('c', 'a3', 'x1')])).toEqual(['a2-b2', 'a4-b4']);
+  });
+  it('skips a pair that does not fit', () => {
+    const b = device('b');
+    b.interfaces![2]!.name = 'PSU-A';
+    b.interfaces![2]!.kind = 'C14';
+    expect(names([], b)).toEqual(['a2-b2', 'a3-b4']);
   });
   it('stops at the shorter device', () => {
     expect(names([], device('b', 'switch', 2))).toEqual(['a2-b2']);
