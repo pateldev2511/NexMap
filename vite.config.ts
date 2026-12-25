@@ -96,6 +96,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Build machines can be several times slower. Tests of speed measure it themselves.
+    testTimeout: 20_000,
     setupFiles: './src/test/setup.ts',
     // Unit tests live under src/. The e2e/ Playwright specs run separately
     // (`npm run e2e`) and must not be picked up by Vitest.
