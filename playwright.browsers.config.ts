@@ -23,6 +23,9 @@ const onPhone = { grepInvert: /@desktop/ };
 export default defineConfig({
   ...base,
   outputDir: 'test-results-browsers',
+  // These engines take 7 to 17 seconds to open the dev server's page on GitHub's machines, and
+  // some tests open it four times.
+  ...(process.env.CI ? { timeout: 120_000, expect: { timeout: 15_000 } } : {}),
   reporter: process.env.CI ? [['github'], ['html', { open: 'never', outputFolder: 'playwright-report-browsers' }]] : 'list',
   ...(process.env.E2E_CORE ? { testMatch: CORE } : {}),
   projects: [
