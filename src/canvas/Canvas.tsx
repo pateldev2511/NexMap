@@ -61,6 +61,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import {
   canvasToScreen,
   fitToBox,
+  revealBox,
   GRID_SIZE,
   initialViewport,
   pan,
@@ -1180,6 +1181,22 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     if (arrived || turned || opened) frameContent();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceCount, projection, size.w > 0, docIdentity]);
+
+  // Gear that was just put on the diagram may stand far from what is on screen.
+  const revealTick = useProjectStore((s) => s.revealTick);
+  useEffect(() => {
+    if (revealTick === 0 || size.w === 0) return;
+    const at = store().revealIds.flatMap((id) => store().getDevice(id) ?? []).filter((d) => !isParked(d) && store().isShown(d.id));
+    if (at.length === 0) return;
+    const x = Math.min(...at.map((d) => d.x));
+    const y = Math.min(...at.map((d) => d.y));
+    const flat = { x, y, width: Math.max(...at.map((d) => d.x + d.width)) - x, height: Math.max(...at.map((d) => d.y + d.height)) - y };
+    const box = projection === 'iso' ? projectFlatBox(flat) : flat;
+    const seen = visibleBox(viewportRef.current, size.w, size.h);
+    const inside = box.x >= seen.x && box.y >= seen.y && box.x + box.width <= seen.x + seen.width && box.y + box.height <= seen.y + seen.height;
+    if (!inside) setViewport(revealBox(viewportRef.current, box, size.w, size.h));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick]);
 
   const zoomToSelection = useCallback(() => {
     const b = selectionBounds(useProjectStore.getState());

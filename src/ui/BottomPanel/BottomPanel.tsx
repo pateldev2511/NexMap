@@ -103,6 +103,10 @@ function focusAddressField(deviceId: string, key: string): void {
   addressFocusFrame = requestAnimationFrame(attempt);
 }
 
+
+/** The open tab, also one that a finding or the palette opened, is in sight in its row. */
+const showTab = (tab: HTMLButtonElement | null) => tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+
 export function BottomPanel() {
   // Open/closed survives reloads (M3c). Collapsed, the tab strip stays as a
   // rail whose per-tab counts ARE the validation badge — issues never hide.
@@ -206,6 +210,7 @@ export function BottomPanel() {
           <button
             key={t.key}
             className={`${styles.tab} ${open && tab === t.key ? styles.active : ''}`}
+            ref={open && tab === t.key ? showTab : undefined}
             onClick={() => {
               setReveal(null); // a finding's focus request is spent once you move on
               setFocusFinding(false);

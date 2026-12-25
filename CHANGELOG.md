@@ -48,6 +48,11 @@ minor/patch semantics are not yet enforced.
 
 ### Fixed
 
+- **On a phone, the tabs under the diagram scroll by themselves.** Those to the right, such as Validation, could not be reached with a
+  finger, and what they showed was pushed out of sight.
+- Gear from the racks that is put on the diagram comes into view when it stands elsewhere.
+- File pickers are emptied before they open and no longer while the file is read, and the picker for rules files stays in the page until it answers. Safari
+  could do nothing after a file was chosen.
 - Long PDF exports give back the memory of each page at once.
 - Build machines keep the report of failed tests in Firefox, WebKit and on phones. They looked for it in the wrong folder.
 

@@ -1,3 +1,4 @@
+import { emptyPicker } from '@/lib/emptyPicker';
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { NexMapLogo } from '@/ui/deck/NexMapLogo';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -162,10 +163,10 @@ export function FirstRun({
             type="file"
             accept=".nexmap,.json,application/json"
             style={{ display: 'none' }}
+            onClick={emptyPicker}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) onOpenFile(file);
-              e.target.value = '';
             }}
           />
         </div>

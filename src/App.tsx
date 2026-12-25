@@ -1,3 +1,4 @@
+import { emptyPicker } from '@/lib/emptyPicker';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './ui/shell/AppShell';
 import { PasswordPrompt } from './ui/dialogs/PasswordDialog';
@@ -503,9 +504,9 @@ export function App() {
       accept=".nexmap,.json,application/json"
       style={{ display: 'none' }}
       data-testid="open-file-input"
+      onClick={emptyPicker}
       onChange={async (e) => {
         const file = e.target.files?.[0];
-        e.target.value = '';
         if (file) await openFromInput(file);
       }}
     />

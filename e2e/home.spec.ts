@@ -198,6 +198,15 @@ test('a template from the home screen opens in the editor, ready to edit', async
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Start from a template/ }).click();
+  // The page glides there. A press in the middle of that lets go over something else.
+  let at = -1;
+  await expect
+    .poll(async () => {
+      const was = at;
+      at = await home(page).evaluate((el) => Math.round(el.scrollTop));
+      return at > 0 && at === was;
+    }, { intervals: [150] })
+    .toBe(true);
   await page.getByRole('button', { name: /Branch office/ }).click();
   await expect(home(page)).toHaveCount(0);
   await expect(page.getByPlaceholder('Search components')).toBeVisible();

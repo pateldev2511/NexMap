@@ -1,3 +1,4 @@
+import { emptyPicker } from '@/lib/emptyPicker';
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { parseCsv } from '@/lib/csv';
@@ -776,10 +777,10 @@ export function ImportDialog({
             type="file"
             accept=".vsdx,.vsdm,.vstx,.vsd,.csv,.graphml,.drawio,.xml,.json,.txt,.log,.cfg,.svg,.png,.jpg,.jpeg,.webp,.gif,text/csv,text/plain,application/xml,application/json,image/*"
             style={{ display: 'none' }}
+            onClick={emptyPicker}
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (file) await pickFile(file);
-              e.target.value = '';
             }}
           />
           {done ? (

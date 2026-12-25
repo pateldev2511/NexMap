@@ -97,3 +97,13 @@ export function fitToBox(
   const cy = content.y + content.height / 2;
   return { scale, tx: screenW / 2 - cx * scale, ty: screenH / 2 - cy * scale };
 }
+
+/** Bring a box into the middle of the screen at the zoom there is, or further out when it is larger. */
+export function revealBox(v: Viewport, box: Box, screenW: number, screenH: number): Viewport {
+  const scale = Math.min(v.scale, fitToBox(box, screenW, screenH).scale);
+  return {
+    scale,
+    tx: screenW / 2 - (box.x + box.width / 2) * scale,
+    ty: screenH / 2 - (box.y + box.height / 2) * scale,
+  };
+}

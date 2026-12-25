@@ -1,3 +1,4 @@
+import { emptyPicker } from '@/lib/emptyPicker';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { loadDocument } from '@/model/migrate';
@@ -152,7 +153,6 @@ export function CompareDialog({
   function chooseAnother() {
     setOther(null);
     setError(null);
-    if (inputRef.current) inputRef.current.value = '';
     inputRef.current?.click();
   }
 
@@ -243,6 +243,7 @@ export function CompareDialog({
             accept=".nexmap,.json,application/json"
             className={styles.hidden}
             aria-label="Choose a .nexmap file to compare"
+            onClick={emptyPicker}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void pick(f);

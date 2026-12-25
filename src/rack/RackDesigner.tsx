@@ -1,3 +1,4 @@
+import { emptyPicker } from '@/lib/emptyPicker';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { keys } from '@/lib/platform';
@@ -2827,7 +2828,8 @@ export function RackDesigner() {
                               type="file"
                               accept={PHOTO_ACCEPT}
                               hidden
-                              onChange={(e) => { onPhotoFile(e.target.files?.[0]); e.target.value = ''; }}
+                              onClick={emptyPicker}
+                              onChange={(e) => onPhotoFile(e.target.files?.[0])}
                             />
                           </label>
                         )}

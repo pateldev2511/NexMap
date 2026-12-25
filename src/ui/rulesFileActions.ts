@@ -30,8 +30,13 @@ export function loadRulesFile(): void {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = `${RULES_EXTENSION},.nexmap,.json,application/json`;
+  // In the page until it answers: Safari may drop one that is not, and then nothing happens.
+  input.hidden = true;
+  document.body.append(input);
+  input.oncancel = () => input.remove();
   input.onchange = async () => {
     const file = input.files?.[0];
+    input.remove();
     if (!file) return;
     try {
       const opened = await unlock(await file.text(), file.name);

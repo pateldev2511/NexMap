@@ -1,3 +1,4 @@
+import { emptyPicker } from '@/lib/emptyPicker';
 import { isStorageKept, keepStorage } from '@/persistence/keepStorage';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { clearPrefs, prefsPersistent } from '@/lib/prefs';
@@ -527,9 +528,9 @@ function SettingsFile() {
           accept=".json,application/json"
           hidden
           aria-label="Settings file to import"
+          onClick={emptyPicker}
           onChange={(e) => {
             const file = e.target.files?.[0];
-            e.target.value = ''; // so the same file can be picked again
             if (file) void load(file);
           }}
         />

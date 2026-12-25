@@ -555,6 +555,9 @@ export interface ProjectStore {
   /** Bumped to ask the canvas to center on `focusTarget` (jump-to-object). */
   focusTarget: string | null;
   focusTick: number;
+  /** Bumped to ask the canvas to show all of these, moving only when some are out of sight. */
+  revealIds: readonly string[];
+  revealTick: number;
   /** Transient one-line result banner for Conductor moves (null = hidden). */
   flash: string | null;
 
@@ -2160,6 +2163,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     siteLevel: null,
     focusTarget: null,
     focusTick: 0,
+    revealIds: [],
+    revealTick: 0,
     flash: null,
 
     setFlash(message) {
@@ -5661,6 +5666,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canRedo: history.canRedo,
         dirty: true,
         selection: ids ? new Set(ids) : new Set(),
+        revealIds: plan.moves.map((m) => m.id),
+        revealTick: get().revealTick + 1,
         flash: `Added ${n} device${n === 1 ? '' : 's'}${k ? ` and the ${k === 1 ? 'connection' : `${k} connections`} cabled between them` : ''}. ${keys('⌘Z')} undoes it.`,
       });
       get().runValidation();
