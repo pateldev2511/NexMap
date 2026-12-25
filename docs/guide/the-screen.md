@@ -74,6 +74,7 @@ Below the devices are **Locations** and **Layers**: see
 | **3D** | | See the diagram [in 3D](views.md#flat-3d-and-blueprint), and back |
 | **Blueprint view** | | Show it as a technical drawing |
 | **Tidy up** | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | [Straighten rows, columns and gaps](arrange.md#tidy-up) |
+| **Sites overview** | | [One card for each site](sites.md), with the links between them |
 | **Color by** | | [Colour by VLAN, subnet, site and more](views.md#colour-the-diagram) |
 | **TEST** | | [Stress-test](failures.md#stress-test-what-breaks) the design |
 | **Undo**, **Redo** | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Step back and forward |

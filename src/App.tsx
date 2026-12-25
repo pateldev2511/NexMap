@@ -34,6 +34,7 @@ import { loadRulesFile, saveRulesFile } from '@/ui/rulesFileActions';
 import { ruleFixes } from '@/model/ruleStakes';
 import type { CustomRuleSpec } from '@/model/types';
 import { keyboardRouter } from './input/router';
+import { useGuided } from './ui/guided';
 import { useQuietChrome } from './ui/useQuietChrome';
 import { ValidationAnnouncer } from './ui/ValidationAnnouncer';
 import { setFx, useFx } from './fx/fx';
@@ -60,6 +61,7 @@ import { startAutoSnapshots } from './persistence/autoSnapshot';
 import { canOpenPicker } from './persistence/fsaccess';
 import { severityRank } from './model/validate';
 import { defaultDeviceName } from './model/schema';
+import { NO_SITE, sitesOf, usefulLevel } from './model/sites';
 import { QUICK_CREATE_TYPES } from './canvas/QuickCreateMenu';
 import { colourCommands } from './canvas/colour/colourCommands';
 import { TEMPLATES } from './model/templates';
@@ -117,6 +119,9 @@ const SafeCopyDialog = lazy(() =>
   import('./ui/dialogs/SafeCopyDialog').then((m) => ({ default: m.SafeCopyDialog })),
 );
 const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
+const SitesOverview = lazy(() => import('./ui/sites/SitesOverview').then((m) => ({ default: m.SitesOverview })));
+const TidySitesDialog = lazy(() => import('./ui/sites/TidySitesDialog').then((m) => ({ default: m.TidySitesDialog })));
+const RackGearDialog = lazy(() => import('./ui/sites/RackGearDialog').then((m) => ({ default: m.RackGearDialog })));
 const DeviceConfigsDialog = lazy(() =>
   import('./ui/dialogs/DeviceConfigsDialog').then((m) => ({ default: m.DeviceConfigsDialog })),
 );
@@ -235,6 +240,7 @@ export function App() {
   const [showCompare, setShowCompare] = useState(false);
   const [labels, setLabels] = useState<{ rackId?: string; areaId?: string } | null>(null);
   const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
+  const [siteDialog, setSiteDialog] = useState<'tidy-sites' | 'rack-gear' | null>(null);
   const [safeCopy, setSafeCopy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
@@ -247,6 +253,8 @@ export function App() {
         else if (r.dialog === 'labels') setLabels({ rackId: r.rackId, areaId: r.areaId });
         else if (r.dialog === 'configs') setConfigs({ deviceId: r.deviceId });
         else if (r.dialog === 'history') setShowHistory(true);
+        else if (r.dialog === 'new') setNewAsk('network');
+        else if (r.dialog === 'tidy-sites' || r.dialog === 'rack-gear') setSiteDialog(r.dialog);
         else if (r.dialog === 'import') setImporting({ text: r.text });
       }),
     [],
@@ -257,6 +265,7 @@ export function App() {
   const redo = useProjectStore((s) => s.redo);
   const runValidation = useProjectStore((s) => s.runValidation);
   const flash = useProjectStore((s) => s.flash);
+  const siteLevel = useProjectStore((s) => s.siteLevel);
   const docRevision = useProjectStore((s) => s.docRevision);
 
   const persistence = usePersistence();
@@ -409,6 +418,7 @@ export function App() {
     setFirstRunDone(true);
     setNewAsk(null);
     enter(designer);
+    if (start.what === 'network' && TEMPLATES.find((t) => t.key === start.template)?.guided) useGuided.getState().start();
   }
 
   /** Ask for the password of a protected file. Null when the user gives up or it is damaged. */
@@ -966,7 +976,14 @@ export function App() {
                 <RackDesigner />
               </ReadOnlyGate>
             ) : (
-              <Canvas showPages={showPages} readOnly={readOnly} />
+              <>
+                <Canvas showPages={showPages} readOnly={readOnly} />
+                {siteLevel && (
+                  <Suspense fallback={null}>
+                    <SitesOverview readOnly={readOnly} />
+                  </Suspense>
+                )}
+              </>
             )}
           </Suspense>
           {(newAsk || showFirstRun) && !recoverable && (
@@ -1000,6 +1017,8 @@ export function App() {
           )}
           <PasswordPrompt />
           <Suspense fallback={null}>
+            {siteDialog === 'tidy-sites' && <TidySitesDialog onClose={() => setSiteDialog(null)} />}
+            {siteDialog === 'rack-gear' && <RackGearDialog onClose={() => setSiteDialog(null)} />}
             {safeCopy && <SafeCopyDialog onClose={() => setSafeCopy(false)} />}
             {nexText && <NexTextDialog onClose={() => setNexText(false)} />}
             {importing && (
@@ -1119,7 +1138,7 @@ export function App() {
               // Conductor: scaffold a whole topology into the current diagram, at the
               // viewport, reusing the curated starter registry (blank is just "new").
               const templateInserts: PaletteCommand[] = TEMPLATES.filter(
-                (tpl) => tpl.key !== 'blank',
+                (tpl) => tpl.key !== 'blank' && !tpl.guided,
               ).map((tpl) => ({
                 id: `template-${tpl.key}`,
                 label: `Insert: ${tpl.name}`,
@@ -1241,6 +1260,21 @@ export function App() {
                   run: () => st().restoreAllInvariants(),
                 });
               }
+              // Every site by name, to jump to one.
+              const siteAt = st().openedSite?.level ?? usefulLevel({ devices: st().devicesAll(), racks: st().racksAll(), locations: st().locationsAll() });
+              const siteCommands: PaletteCommand[] = [
+                { id: 'sites', label: 'Sites overview', hint: 'one card for each site', group: 'View', run: () => st().showSites(siteAt) },
+                ...(st().openedSite ? [{ id: 'site-all', label: 'Show the whole design', group: 'View', run: () => st().closeSite() }] : []),
+                ...sitesOf({ devices: st().devicesAll(), racks: st().racksAll(), locations: st().locationsAll() }, siteAt)
+                  .sites.filter((s) => s.key !== NO_SITE && s.devices.length > 0)
+                  .map((s) => ({
+                    id: `site-${s.key}`,
+                    label: `Go to ${s.name}`,
+                    hint: `${s.devices.length} device${s.devices.length === 1 ? '' : 's'}`,
+                    group: 'Sites',
+                    run: () => void st().openSite(siteAt, s.key),
+                  })),
+              ];
               const networkOnly: PaletteCommand[] = [
                 ...deviceSummon,
                 ...templateInserts,
@@ -1404,6 +1438,28 @@ export function App() {
                   run: () => void st().addRackGearToDiagram(),
                 },
                 {
+                  id: 'rack-gear-choose',
+                  label: 'Choose rack gear for the diagram…',
+                  hint: 'the same devices, on both',
+                  group: 'Build',
+                  run: () => setSiteDialog('rack-gear'),
+                },
+                {
+                  id: 'rack-only',
+                  label: st().hideRackOnly ? 'Show gear that is only in the rack' : 'Hide gear that is only in the rack',
+                  hint: 'on the diagram; nothing is deleted',
+                  group: 'View',
+                  run: () => st().setHideRackOnly(!st().hideRackOnly),
+                },
+                ...siteCommands,
+                {
+                  id: 'tidy-sites',
+                  label: 'Tidy up by site…',
+                  hint: 'sites, buildings, floors or rooms together',
+                  group: 'View',
+                  run: () => setSiteDialog('tidy-sites'),
+                },
+                {
                   id: 'tidy',
                   label: 'Tidy up',
                   hint: 'align rows, columns and gaps; keeps your layout',
@@ -1453,7 +1509,7 @@ export function App() {
               // A view-only tab (#24) offers only what doesn't edit the project.
               const VIEW_SAFE = new Set(['new', 'open', 'recover', 'save', 'switch', 'theme', 'settings', 'shortcuts', 'about', 'compare', 'labels', 'configs', 'history']);
               const cmds: PaletteCommand[] = readOnly
-                ? generic.filter((c) => VIEW_SAFE.has(c.id))
+                ? [...generic.filter((c) => VIEW_SAFE.has(c.id)), ...(mode === 'network' ? siteCommands : [])]
                 : mode === 'rack'
                   ? [...rackPaletteCommands(st().racksAll().length > 0), ...generic]
                   : [...generic.slice(0, 7), ...networkOnly, ...generic.slice(7)];

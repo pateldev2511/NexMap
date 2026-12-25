@@ -1,0 +1,165 @@
+.handoff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-width: 100%;
+  height: min(300px, 40vh);
+  box-sizing: border-box;
+  padding: 10px 12px 8px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--chrome-border), var(--shadow-2);
+  color: #1c2733;
+}
+
+.sheet b {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet img {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.sheet .legend {
+  object-position: left top;
+}
+
+/* The list of links, as grey lines: too small to read here. */
+.links {
+  flex: none;
+  background: repeating-linear-gradient(#94a3b8 0 1px, transparent 1px 5px) 0 4px / 100% 100% no-repeat;
+  opacity: 0.6;
+}
+
+.preview figcaption {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 12px;
+  text-align: center;
+}
+
+.preview figcaption button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: 8px;
+  background: var(--chrome-bg-2);
+  color: var(--chrome-fg);
+  cursor: pointer;
+}
+
+.preview figcaption button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pages {
+  max-height: 350px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--chrome-border);
+  border-radius: 10px;
+  list-style: none;
+}
+
+.pages li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 8px;
+}
+
+.pages li.on {
+  background: var(--accent-soft);
+}
+
+.pages input {
+  flex: none;
+}
+
+.pages button {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--chrome-fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pages small {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--chrome-fg-muted);
+}
+
+.pages small.small {
+  color: var(--sev-warn);
+}
+
+@media (max-width: 720px) {
+  .handoff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sheet {
+    height: auto;
+    width: 100%;
+  }
+  .pages {
+    max-height: 190px;
+  }
+  .pages button {
+    min-height: 44px;
+  }
+  .pages input {
+    width: 20px;
+    height: 20px;
+  }
+  .preview figcaption button {
+    width: 44px;
+    height: 44px;
+  }
+}

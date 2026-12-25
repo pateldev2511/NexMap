@@ -6,6 +6,51 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+
+### Networks with several sites
+
+- **Sites overview**: each site as one card, with its number of devices, its worst finding and its links to the
+  others. Choose what counts: sites, buildings, floors or rooms. Find one by its name or by a device in it, on a map or
+  as a list, by mouse, touch or keyboard.
+- **Open one site** and the canvas shows its own drawing, as you drew it and where you left it, with a list of the links
+  that leave it. Looking changes nothing in the design.
+- **Tidy up by site** keeps the devices of each site together and leads the links between them round the others. Locked things
+  stay. After a small change it moves only what it must. One step to undo.
+- The **Place** of many devices can be set at once.
+
+### A handoff people can read
+
+- **A PDF with a page for each site**, building, floor, room, zone or saved view: an overview with page numbers in front,
+  a legend on each page, and where every link that leaves it goes on. Every device is on exactly one of them.
+- **Each page is shown before it is made**, with the size of its text on paper and a warning when that is too small to
+  read. Leave pages out with a tick, let pages turn to fit, or let NexMap arrange a crowded one anew, on paper only.
+- A long export says how far it is, and can be stopped.
+
+### Network, rack or both
+
+- **Belongs** says where a device has its place: on the network, only in the rack, or both, for one device or many, in
+  both designers. NexMap works it out until you say otherwise. A UPS with an address of its own now counts as on the network.
+- **Pick gear from the racks for the diagram**, power and panels too. It stays one device. **Take off the diagram** is the way back.
+- **Hide gear that is only in the rack** from the diagram, under the layers. Exports have it until you say otherwise there.
+- Findings say what is missing: no link, no link and no cable, or cabled and not on the diagram, with a button that puts it there.
+
+### Also new
+
+- **Guided example**: a small office with one mistake. Find it and fix it in two steps, by keyboard or touch, on a phone too.
+- **Vertical brackets can face down, left or right**, in the drawings, exports and in 3D.
+
+### Changed
+
+- The overview page of a PDF by zones is one card for each page, instead of the whole diagram too small to read. The whole diagram
+  is still there to tick.
+- A PDF turns its paper the way the drawing is largest, unless you choose.
+
+### Fixed
+
+- Long PDF exports give back the memory of each page at once.
+- Build machines keep the report of failed tests in Firefox, WebKit and on phones. They looked for it in the wrong folder.
+
 ## [0.11.0] - 2026-12-25
 
 ### Vertical wall brackets

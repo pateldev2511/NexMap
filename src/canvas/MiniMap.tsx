@@ -25,7 +25,7 @@ export function MiniMap({
 }) {
   const rev = useProjectStore((s) => s.rev); // re-render when the model changes
   // Stable array identity per model revision — MiniDots memoizes on it (M4f).
-  const devices = useMemo(() => useProjectStore.getState().devicesAll().filter((d) => !isParked(d)), [rev]);
+  const devices = useMemo(() => useProjectStore.getState().devicesAll().filter((d) => !isParked(d) && useProjectStore.getState().isShown(d.id)), [rev]);
   const svgRef = useRef<SVGSVGElement>(null);
 
   // Device-only bounds recompute per model change, NOT per pan frame. The

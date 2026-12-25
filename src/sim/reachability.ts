@@ -16,7 +16,7 @@
  */
 import { edgeDisjointPaths } from '@/lib/health';
 import { ipInCidr, parseCidr, parseIpv4, stripPrefix } from '@/lib/ipcidr';
-import { expectsLogicalLinks } from '@/model/topologyRole';
+import { chosen, expectsLogicalLinks } from '@/model/topologyRole';
 import type { Device, DeviceType, Link, Subnet } from '@/model/types';
 import { GATEWAY_TYPES } from './autoAddress';
 
@@ -105,6 +105,8 @@ export function isRoutingDevice(d: Pick<Device, 'type' | 'role'>): boolean {
  * still be an endpoint — the user asked about it, so we answer.
  */
 function carriesTraffic(d: Device): boolean {
+  // A UPS with an address is on the network, but nothing passes through it.
+  if (d.type === 'ups' && !chosen(d)) return false;
   return d.type === 'patch-panel' || expectsLogicalLinks(d);
 }
 

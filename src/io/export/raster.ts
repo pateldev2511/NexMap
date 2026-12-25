@@ -98,7 +98,11 @@ async function drawToBlob(
     ctx.fillRect(0, 0, width, height);
   }
   ctx.drawImage(img, 0, 0, width, height);
-  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, opts.mimeType, opts.quality));
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, opts.mimeType, opts.quality));
+  // Given back now, not when the browser gets round to it: Safari keeps the pixels of every
+  // canvas of a long export otherwise, and runs out.
+  canvas.width = canvas.height = 0;
+  return blob;
 }
 
 export async function rasterize(svg: string, opts: RasterOptions): Promise<RasterResult> {

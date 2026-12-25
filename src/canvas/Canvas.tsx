@@ -79,6 +79,9 @@ import { vlanLooks as lookUpVlans } from '@/model/vlanLook';
 import { drawnLine, linkExtent } from './linkScene';
 import { useVlanLooks } from './useVlanLooks';
 import { isParked } from '@/model/parked';
+import { frameOf } from '@/model/sites';
+import { SiteBar } from '@/ui/sites/SiteBar';
+import { openSitesOverview } from '@/ui/sites/openOverview';
 import { RackGearHint } from './RackGearHint';
 import { tidyDiagram } from './tidyUp';
 import type { Box } from '@/lib/spatial-index';
@@ -321,7 +324,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
   const focusTick = useProjectStore((s) => s.focusTick);
   const canUndo = useProjectStore((s) => s.canUndo);
   const canRedo = useProjectStore((s) => s.canRedo);
+  const openedSite = useProjectStore((s) => s.openedSite !== null);
   const cameraTick = useProjectStore((s) => s.cameraTick);
+  const frameTick = useProjectStore((s) => s.frameTick);
   const fullHealth = useProjectStore((s) => s.health);
   const showHealth = useProjectStore((s) => s.showHealth);
   // Conflicts are mistakes and always show red; single points of failure are advice.
@@ -1125,7 +1130,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     if (size.w === 0 || b.width <= 0 || b.height <= 0) return;
     if (projection === 'iso') {
       // Projecting the bounding BOX leaves big empty corners; frame what's really there.
-      const pts = [...store().devicesAll().filter((d) => !isParked(d)), ...store().objectsAll()].flatMap((o) =>
+      const pts = [...store().devicesAll().filter((d) => !isParked(d)), ...store().objectsAll()].filter((o) => store().isShown(o.id)).flatMap((o) =>
         [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) =>
           isoProjectPx(o.x + i! * o.width, o.y + j! * o.height, GRID_SIZE, ISO_TILE),
         ),
@@ -1135,7 +1140,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       b = { x, y, width: Math.max(...pts.map((p) => p.x)) - x, height: Math.max(...pts.map((p) => p.y)) - y };
     }
     // Labels beside a cable can reach past the outermost device.
-    const cables = linkExtent(store().linksAll(), (id) => store().getDevice(id), {
+    const cables = linkExtent(store().linksAll().filter((l) => store().isShown(l.id)), (id) => store().getDevice(id), {
       iso: projection === 'iso',
       vlans: vlanLooks,
     });
@@ -1158,6 +1163,9 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     setViewport({ scale, tx: size.w / 2 - mid.x * scale, ty: TOP + h / 2 - mid.y * scale });
   };
   frameContentRef.current = frameContent;
+  useEffect(() => {
+    if (frameTick > 0) frameContentRef.current();
+  }, [frameTick]);
   const deviceCount = store().devicesAll().filter((d) => !isParked(d)).length;
   const docIdentity = useProjectStore((s) => s.docIdentity);
   const framedRef = useRef({ count: deviceCount, projection, sized: false, doc: docIdentity });
@@ -2599,6 +2607,21 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         {lassoLen > 1 && lassoRef.current && (
           <polygon className={styles.marquee} points={lassoRef.current.str} />
         )}
+        {/* Zoomed far out, a site's own lettering is a speck: its name stands over its frame at one size. */}
+        {projection !== 'iso' && viewport.scale < 0.5 && (
+          <g aria-hidden="true" pointerEvents="none">
+            {shapes.flatMap((o) => {
+              const wide = o.width * viewport.scale;
+              if (o.kind !== 'shape' || frameOf(o) === null || !o.label || wide < 44) return [];
+              const most = Math.floor((wide + 20) / 7);
+              return (
+                <text key={o.id} className={styles.siteName} x={o.x * viewport.scale + viewport.tx + 2} y={o.y * viewport.scale + viewport.ty - 6}>
+                  {o.label.length > most ? `${o.label.slice(0, Math.max(1, most - 1))}…` : o.label}
+                </text>
+              );
+            })}
+          </g>
+        )}
       </svg>
 
       {/* Floating selection toolbar (M3): the PRIMARY quick-action path.
@@ -2665,6 +2688,7 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
             store().setProjection(projection === 'blueprint' ? 'flat' : 'blueprint')
           }
           onTidy={tidyDiagram}
+          onSites={openSitesOverview}
           flowMode={flowMode}
           onToggleFlow={() => store().setFlowMode(!flowMode)}
         />
@@ -2673,7 +2697,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
       {colour && <ColourLegend view={colour.view} />}
       <ColourMenu />
       <PathPickHint />
-      {!editLocked && <RackGearHint />}
+      <SiteBar readOnly={editLocked} />
+      {!editLocked && !openedSite && <RackGearHint />}
 
       {flowActive && (
         <FlowHud

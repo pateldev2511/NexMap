@@ -26,11 +26,13 @@ interface StubCanvas {
   height: number;
 }
 let canvases: StubCanvas[] = [];
+let live: StubCanvas[] = [];
 /** How many toBlob calls fail (null blob) before one succeeds. */
 let failures = 0;
 
 beforeEach(() => {
   canvases = [];
+  live = [];
   failures = 0;
   vi.stubGlobal(
     'Image',
@@ -50,13 +52,15 @@ beforeEach(() => {
       height: 0,
       getContext: () => ({ fillRect() {}, drawImage() {}, fillStyle: '' }),
       toBlob: (cb: (b: Blob | null) => void) => {
+        // As it was when it was drawn: it is emptied right after.
+        canvases.push({ ...c });
         if (failures > 0) {
           failures--;
           cb(null);
         } else cb(new Blob(['png'], { type: 'image/png' }));
       },
     };
-    canvases.push(c);
+    live.push(c);
     return c as unknown as HTMLCanvasElement;
   });
 });
@@ -75,6 +79,12 @@ const within = (r: { width: number; height: number }) => {
 };
 
 describe('rasterize — canvas-size guard', () => {
+  it('gives the pixels back at once, so that a long export does not pile them up', async () => {
+    await rasterize('<svg width="100" height="50"/>', { scale: 1, mimeType: 'image/png', background: null });
+    expect(canvases[0]).toMatchObject({ width: 100, height: 50 });
+    expect(live.map((c) => c.width * c.height)).toEqual([0]);
+  });
+
   it('keeps an ordinary diagram at the requested scale', async () => {
     const r = await rasterize(svgOf(800, 600), { scale: 2, mimeType: 'image/png', background: null });
     expect([r.width, r.height]).toEqual([1600, 1200]);

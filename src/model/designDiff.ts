@@ -23,6 +23,7 @@
 import { csvCell } from '@/io/export/csvExport';
 import { calloutPlainText } from './callout';
 import { customRuleLabel, getInvariant } from './invariants';
+import { BELONGS_LABEL, chosen } from './topologyRole';
 import type {
   CustomRuleSpec,
   Device,
@@ -300,7 +301,7 @@ const DEVICE_DEFS: readonly Def<Device>[] = [
   simple('depthMm', 'Depth (mm)', (d) => d.depthMm, true),
   simple('priceUsd', 'Price (USD)', (d) => d.priceUsd, true),
   simple('airflow', 'Airflow', (d) => d.airflow),
-  simple('topologyRole', 'Topology role', (d) => d.topologyRole),
+  simple('topologyRole', 'Belongs', (d) => { const b = chosen(d); return b ? BELONGS_LABEL[b] : undefined; }),
   simple('ratedAmps', 'Rated amps', (d) => d.ratedAmps, true),
   simple('ratedVolts', 'Rated volts', (d) => d.ratedVolts, true),
   simple('ratedPhases', 'Rated phases', (d) => d.ratedPhases, true),
@@ -462,6 +463,7 @@ const RACK_DEFS: readonly Def<Rack>[] = [
   simple('maxWeightKg', 'Max weight (kg)', (r) => r.maxWeightKg, true),
   simple('presetId', 'Preset', (r) => r.presetId),
   simple('postType', 'Post type', (r) => r.postType),
+  simple('portsFace', 'Ports face', (r) => r.portsFace),
   { field: 'locationId', label: 'Place', show: (r, c) => str(c.placeById.get(r.locationId ?? '')) },
   simple('widthIn', 'Width (in)', (r) => r.widthIn, true),
   simple('site', 'Site', (r) => r.site),

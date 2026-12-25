@@ -29,7 +29,8 @@ something is mounted there.
 ### Vertical brackets
 
 A vertical bracket holds gear upright and flat against the wall, where a cabinet would be in the
-way: in a corridor, a shop or at home. The ports point up, and the gear hangs down behind them.
+way: in a corridor, a shop or at home. Usually the ports point up, and the gear hangs down behind
+them. **Ports face** turns it: see [below](#the-way-the-ports-face).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-bracket-dark.webp"><img src="images/rack-bracket-light.webp" alt="A 4U bracket on a wall in two views, one over the other: on top the faces of four units from above, with the wall as a hatched bar, U1 beside it and cables between the ports; below it the same gear from the front, hanging down between two steel arms, each with its name and depth"></picture>
 
@@ -54,10 +55,22 @@ the room, and **Angle** and **Front** look down on the ports.
   start: enter what the maker says.
 - **From a taller rack**: gear above U6 moves to a free unit below, and NexMap says what it moved. If something has no
   room, nothing changes, and you read what to take out first.
-- **Ports that point down or sideways** are drawn as if they point up. The units, cables and
-  lists are the same. Write it in the note of the room.
 
 To try one, start from **Behind the door (4U bracket)**.
+
+### The way the ports face
+
+Under **Ports face**, choose **Up**, **Down**, **Left** or **Right**, as you stand in front of the
+wall. The top part is then seen from there: *From below*, *From the left* or *From the right*. The
+part under it shows the gear as it hangs, with a blue arrow for the way its ports face. To the left
+or right, the gear lies on its side and takes its 48 cm up the wall. Gear that is longer than the
+drawing ends with a wavy line.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/rack-bracket-left-dark.webp"><img src="images/rack-bracket-left-light.webp" alt="A bracket with its ports to the left: on top the faces as seen from the left, below it the gear on its side between two arms, with an arrow that points to the left"></picture>
+
+The units, cables and lists stay the same. In **3D** ports that face down are hard to see: cable
+those in the flat view. Older versions of NexMap show such a bracket with its ports up, and keep the
+choice.
 
 ### What NexMap checks
 
@@ -67,12 +80,11 @@ To try one, start from **Behind the door (4U bracket)**.
 | **Gear too heavy for the wall cabinet** | It weighs more than the **Weight cap (kg)** of the rack |
 | **What the wall can hold is not known** | There is no weight cap yet. The maker of the cabinet and the wall set it |
 | **Gear behind a wall cabinet** | Nobody can get at it there. Move it to the front |
-| **Gear longer than the bracket** | It hangs down further than the **Length (mm)** of the bracket. Hold its lower end too, or choose a longer bracket |
+| **Gear longer than the bracket** | It reaches further along the wall than the **Length (mm)** of the bracket. Hold its far end too, or choose a longer bracket |
 | **Gear too heavy for the wall bracket** | It weighs more than the **Weight cap (kg)** of the bracket |
 | **Gear a bracket has no place for** | A bracket has rails on its front only: nothing goes at its rear, or in the side like a power strip |
 
-NexMap doesn't say anything about fans that blow at the floor, or ports that are hard to reach. It doesn't know which
-way a bracket points in your room.
+NexMap doesn't say anything about fans that blow at the floor, or ports that are hard to reach.
 
 ## Rooms
 

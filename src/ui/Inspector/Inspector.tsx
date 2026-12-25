@@ -38,6 +38,7 @@ import { positiveOrNone } from '@/rack/numberField';
 import { PortTrace } from './PortTrace';
 import { deleteStakes, deviceStakes, ruleFixes, ruleFixLabel } from '@/model/ruleStakes';
 import { RichTextEditor } from './RichTextEditor';
+import { BelongsField } from './BelongsField';
 import { ComboBox } from './ComboBox';
 import { MultiInspector } from './MultiInspector';
 import { LinkVlans } from './LinkVlans';
@@ -368,16 +369,8 @@ function DeviceInspector({ device }: { device: Device }) {
             />
           </Field>
         )}
-        <Field label="Network role">
-          <select
-            value={device.topologyRole === 'logical' || device.topologyRole === 'physical-only' ? device.topologyRole : ''}
-            onChange={(e) => set('topologyRole', (e.target.value || undefined) as Device['topologyRole'])}
-            onBlur={endEdit}
-          >
-            <option value="">Auto</option>
-            <option value="logical">Network device</option>
-            <option value="physical-only">Physical-only asset</option>
-          </select>
+        <Field label="Belongs">
+          <BelongsField devices={[device]} className={styles.stack} buttonClass={styles.inlineBtn} />
         </Field>
         <Field label="Description">
           <RichTextEditor

@@ -1,12 +1,14 @@
 .chip {
   position: absolute;
   top: 72px;
-  left: 50%;
+  right: 12px;
+  left: 12px;
   z-index: 5;
   display: flex;
   gap: 8px;
   align-items: center;
-  max-width: calc(100% - 24px);
+  width: fit-content;
+  margin: 0 auto;
   padding: 5px 6px 5px 12px;
   border: 1px solid var(--chrome-border);
   border-radius: 999px;
@@ -14,7 +16,6 @@
   box-shadow: var(--float);
   color: var(--chrome-fg);
   font: 500 12px var(--font-ui);
-  transform: translateX(-50%);
 }
 
 .chip svg {
@@ -30,6 +31,11 @@
   color: var(--accent-fg);
   font: 600 12px var(--font-ui);
   cursor: pointer;
+}
+
+.chip .choose {
+  background: none;
+  color: var(--chrome-fg);
 }
 
 .chip .close {

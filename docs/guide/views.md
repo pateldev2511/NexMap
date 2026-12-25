@@ -58,7 +58,7 @@ every group is always named in text as well.
 ## Save a view
 
 A view remembers the zoom, the position, whether you are in 3D, and which
-[layers](places.md#layers) are visible.
+[layers](places.md#layers) are visible, and whether gear that is only in the rack is hidden.
 
 1. Zoom and move to what you want to show, and hide the layers you don't need.
 2. Press **+** beside **Views** in the top bar and type a name.

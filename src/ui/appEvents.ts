@@ -7,10 +7,10 @@
  * typed emitter keeps both free of prop-drilling and keeps the request out of the
  * project store, which holds the design and nothing about the chrome.
  *
- * 'subnet-calc', 'compare', 'labels', 'configs', 'history' and 'import' are answered by App;
+ * 'subnet-calc', 'compare', 'labels', 'configs', 'history', 'import', 'tidy-sites', 'rack-gear' and 'new' are answered by App;
  * 'path-check' by the bottom panel.
  */
-export type AppDialog = 'subnet-calc' | 'compare' | 'path-check' | 'labels' | 'configs' | 'history' | 'import';
+export type AppDialog = 'subnet-calc' | 'compare' | 'path-check' | 'labels' | 'configs' | 'history' | 'import' | 'tidy-sites' | 'rack-gear' | 'new';
 
 export interface AppDialogRequest {
   dialog: AppDialog;

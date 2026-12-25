@@ -660,7 +660,78 @@ picture('rack-areas-3d', async (page) => {
   return { ...b, height: b.height - 60 };
 }, { width: 1440, height: 900, scale: 1.7 });
 
+// ── Ten sites, the network the site features are measured on ─────────────────
+
+async function tenSites(page) {
+  await network(page, 'Blank project').catch(() => undefined);
+  await page.evaluate(async () => {
+    const { tenSites } = await import('/src/model/__fixtures__/tenSites.ts');
+    window.__nexmap.getState().loadDoc(tenSites());
+  });
+  await page.locator('g[data-id][role="button"]').first().waitFor();
+  await wait(page, 400);
+}
+const sitesOverview = async (page) => {
+  await page.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Sites overview' }).click();
+  await wait(page, 700);
+};
+const tidySites = async (page) => {
+  await sitesOverview(page);
+  await button(page, 'Tidy up by site…').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Tidy up', exact: true }).click();
+  await wait(page, 300);
+  await store(page, 's.setFlash(null)');
+};
+const noHint = (page) => page.getByRole('button', { name: 'Hide this note' }).click();
+
+picture('sites', async (page) => {
+  await tenSites(page);
+  await sitesOverview(page);
+}, { width: 1440, height: 860, scale: 1.1 });
+
+picture('tidy-sites', async (page) => {
+  await tenSites(page);
+  await tidySites(page);
+  await noHint(page);
+  await button(page, 'Library').click();
+  await button(page, 'Inspector').click();
+  await fit(page);
+}, { width: 1600, height: 1100, scale: 1 });
+
+picture('site', async (page) => {
+  await tenSites(page);
+  await tidySites(page);
+  await sitesOverview(page);
+  await page.getByRole('button', { name: /^Recovery site\. / }).click();
+  await wait(page, 700);
+}, { width: 1440, height: 860, scale: 1.1 });
+
+picture('handoff', async (page) => {
+  await tenSites(page);
+  await button(page, 'Export').first().click();
+  await button(page, 'PDF').click();
+  await page.getByTestId('page-preview').waitFor();
+  await page.getByRole('list', { name: 'Pages' }).getByRole('button', { name: /^Head office/ }).click();
+  await wait(page, 1500);
+  return around(page, [page.getByRole('dialog', { name: 'Export' })], 8);
+}, { width: 1280, height: 900, scale: 1.7 });
+
+picture('guided', async (page) => {
+  await page.getByRole('button', { name: /^Network Designer/ }).first().click();
+  await page.getByRole('button', { name: /^Guided example/ }).click();
+  await page.getByText('Step 1 of 2.').waitFor();
+  await wait(page, 700);
+});
+
 const BRACKET = 'Behind the door (4U bracket)';
+picture('rack-bracket-left', async (page) => {
+  await rack(page, 'Single rack', BRACKET);
+  await page.getByLabel('Ports face').selectOption('left');
+  await wait(page, 500);
+  const r = await around(page, [page.locator('[data-bracket-wall]')], 0);
+  const hung = await around(page, ['[data-hangs]'], 0);
+  return { x: r.x - 60, y: r.y - 24, width: r.width + 120, height: hung.y + hung.height - r.y + 60 };
+}, { width: 1440, height: 1000, scale: 1.7 });
 picture('rack-bracket', async (page) => {
   await rack(page, 'Single rack', BRACKET);
   await fit(page);

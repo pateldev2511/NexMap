@@ -1,6 +1,6 @@
 {
   "title": "NexMap for the web",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "sections": [
     {
       "title": "Start here",
@@ -22,6 +22,7 @@
         { "file": "notes.md", "title": "Notes, zones and pictures", "summary": "Explain a diagram with text, coloured areas and a floor plan." },
         { "file": "views.md", "title": "Views and colours", "summary": "3D and blueprint views, colouring by VLAN or site, and saved views." },
         { "file": "places.md", "title": "Layers and places", "summary": "Hide and lock parts of a design, and record the site of your racks." },
+        { "file": "sites.md", "title": "Several sites", "summary": "See a network site by site, open one at a time, and tidy up by site." },
         { "file": "command-palette.md", "title": "The command palette", "summary": "Every command you can type, and what it does." },
         { "file": "nextext.md", "title": "NexText: type a network", "summary": "Describe a network as text, with a full reference of the language." },
         { "file": "addresses.md", "title": "Addresses, subnets and VLANs", "summary": "Plan address ranges, give out addresses and use the subnet calculator." }

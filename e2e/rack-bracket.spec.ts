@@ -131,6 +131,23 @@ test('goes to another kind of rack and back, and says what does not fit', { tag:
   await expect.poll(async () => (await read(page)).racks[0]).toBe('Hallway 12 wall-6u');
 });
 
+test('its ports can point down, left or right, in one step to undo', { tag: '@desktop' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await example(page);
+  await single(page);
+  const faces = page.getByLabel('Ports face');
+  await expect(faces).toHaveValue('up');
+  const hung = () => page.getByTestId('rack-canvas').locator('[data-hangs]').first().boundingBox();
+  const up = (await hung())!;
+  await faces.selectOption('Left');
+  await expect(page.getByTestId('rack-canvas').locator('[data-ports-face="left"]')).toBeAttached();
+  const left = (await hung())!;
+  expect(up.width / up.height).toBeGreaterThan(1);
+  expect(left.width / left.height).toBeLessThan(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(faces).toHaveValue('up');
+});
+
 test('is exported as a picture', { tag: '@desktop' }, async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await example(page);

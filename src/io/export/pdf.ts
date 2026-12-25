@@ -72,6 +72,8 @@ export const PDF_MAX_PIXELS = 16e6;
 const PAGE_MARGIN = 24;
 /** Device label size in buildSvg, in scene px (1 scene px = 1 pt before fitting). */
 export const LABEL_PX = 11;
+/** Text this large is easy to read on paper. */
+const GOOD_PT = 7.5;
 /** Below this many printed points a label is hard to read. */
 export const MIN_LEGIBLE_PT = 6;
 
@@ -210,6 +212,14 @@ export function drawingArea(opts: Pick<PdfOptions, 'pageSize' | 'orientation'>):
   return { w: w - PAGE_MARGIN * 2, h: h - PAGE_MARGIN * 2 - HEAD - FOOT };
 }
 
+/** Where a page's drawing goes on: a small sign beside something in it (scene px). */
+export interface PageTag {
+  x: number;
+  y: number;
+  /** Titles of the pages it goes on on. */
+  pages: readonly string[];
+}
+
 export interface PdfPage {
   title: string;
   svg: string;
@@ -222,6 +232,11 @@ export interface PdfPage {
   orientation?: PdfOptions['orientation'];
   /** Listed under the drawing. */
   crossings?: readonly Crossing[];
+  /** What the signs and colours on this page mean: an SVG in points, as wide as the drawing area. */
+  legend?: string;
+  tags?: readonly PageTag[];
+  /** Printed for the whole picture, not to be read: small text on it is no news. */
+  picture?: boolean;
 }
 
 export const viewBoxOf = (svg: string): Box => {
@@ -236,6 +251,79 @@ export function cropSvg(svg: string, box: Box): string {
   );
 }
 
+type PagedOptions = Pick<PdfOptions, 'pageSize' | 'orientation'>;
+
+export interface PageFit {
+  orientation: PdfOptions['orientation'];
+  /** Printed points per scene px. */
+  ratio: number;
+  /** How large the names print (points). */
+  pt: number;
+  /** Rows of the list of links under the drawing; the rest goes on pages after it. */
+  rows: number;
+  perPage: number;
+  /** Pages it takes, its list included. */
+  pages: number;
+  listH: number;
+  legendH: number;
+  area: { w: number; h: number };
+}
+
+/** How a page comes out on paper: the preview says it, and `buildPagedPdf` does it. */
+export function pageFit(page: PdfPage, opts: PagedOptions): PageFit {
+  const orientation = page.orientation ?? opts.orientation;
+  const area = drawingArea({ ...opts, orientation });
+  // The list under a drawing may take a third of the page; the rest goes on pages after it.
+  const under = Math.floor((area.h / 3 - ROW * 1.5) / ROW);
+  const perPage = Math.floor((area.h + HEAD + FOOT - ROW * 4) / ROW);
+  const all = page.crossings?.length ?? 0;
+  const legendH = page.legend ? Math.min(area.h / 5, viewBoxOf(page.legend).h) + 6 : 0;
+  const box = page.crop ?? viewBoxOf(page.svg);
+  const heightOf = (n: number) => (n > 0 ? ROW * 1.5 + n * ROW : 0);
+  // A handful of devices shouldn't be blown up to fill the sheet.
+  const ratioWith = (n: number) => Math.min(area.w / box.w, (area.h - heightOf(n) - legendH) / box.h, page.ratio ?? 1.1);
+  // Where the list would make the names too small, it gets a page of its own.
+  const crowded = all > 6 && LABEL_PX * ratioWith(Math.min(all, under)) < GOOD_PT && ratioWith(0) > ratioWith(Math.min(all, under)) * 1.06;
+  const rows = crowded ? 0 : Math.min(all, under);
+  const listH = heightOf(rows);
+  const ratio = ratioWith(rows);
+  return { orientation, ratio, pt: LABEL_PX * ratio, rows, perPage, pages: 1 + Math.ceil((all - rows) / perPage), listH, legendH, area };
+}
+
+/** The number printed on each page, by its title, and how many there are. */
+export function pageNumbers(pages: readonly PdfPage[], opts: PagedOptions): { numberOf: Map<string, number>; total: number } {
+  const numberOf = new Map<string, number>();
+  let total = 0;
+  for (const p of pages) {
+    numberOf.set(p.title, total + 1);
+    total += pageFit(p, opts).pages;
+  }
+  return { numberOf, total };
+}
+
+/** The page's drawing with its signs on it: "p. 4" where a link goes on on page 4. */
+export function signedSvg(page: PdfPage, numberOf: ReadonlyMap<string, number>): string {
+  if (!page.tags?.length) return page.svg;
+  const box = page.crop ?? viewBoxOf(page.svg);
+  const signs = page.tags.flatMap(({ x: at, y, pages }) => {
+    const n = [...new Set(pages.flatMap((p) => numberOf.get(p) ?? []))].sort((a, b) => a - b);
+    if (n.length === 0) return [];
+    const label = `p. ${n.length > 4 ? `${n.slice(0, 3).join(', ')} +${n.length - 3}` : n.join(', ')}`;
+    const w = label.length * 5.6 + 10;
+    const x = Math.min(at, box.x + box.w - w - 2);
+    return [
+      `<g data-goes-on=""><rect x="${x.toFixed(1)}" y="${(y - 8).toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="8" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.5"/>` +
+        `<text x="${(x + w / 2).toFixed(1)}" y="${(y + 3.8).toFixed(1)}" fill="#ffffff" font-size="10.5" font-weight="700" text-anchor="middle">${label}</text></g>`,
+    ];
+  });
+  return page.svg.replace(/<\/svg>\s*$/, `${signs.join('')}</svg>`);
+}
+
+/** Thrown when somebody stops an export; nothing was written. */
+export class ExportStopped extends Error {
+  override name = 'ExportStopped';
+}
+
 /**
  * A PDF of several drawings: a title and page number on each, and where connections go on.
  * Pages are drawn one after another, so a large design needs no more memory than a small one.
@@ -246,24 +334,16 @@ export async function buildPagedPdf(
   rules: readonly RuleReportEntry[] = [],
   projectName = '',
   date = '',
-  onPage?: (done: number, of: number) => void,
+  /** Called after each page; false stops. */
+  onPage?: (done: number, of: number) => boolean | void,
 ): Promise<{ blob: Blob; pages: number; smallest: number }> {
   const { jsPDF } = await import('jspdf');
   const way = (p?: PdfPage) => p?.orientation ?? opts.orientation;
   const doc = new jsPDF(pdfDocOptions({ ...opts, orientation: way(pages[0]) }));
-  let area = drawingArea({ ...opts, orientation: way(pages[0]) });
   let pageW = doc.internal.pageSize.getWidth();
   let pageH = doc.internal.pageSize.getHeight();
-  // The list under a drawing may take a third of the page; the rest goes on pages after it.
-  const under = Math.floor((area.h / 3 - ROW * 1.5) / ROW);
-  const perPage = Math.floor((pageH - PAGE_MARGIN * 2 - ROW * 4) / ROW);
   // Counted first, so a reference to a page is the number printed on it.
-  const numberOf = new Map<string, number>();
-  let total = 0;
-  for (const p of pages) {
-    numberOf.set(p.title, total + 1);
-    total += 1 + Math.ceil(Math.max(0, (p.crossings?.length ?? 0) - under) / perPage);
-  }
+  const { numberOf, total } = pageNumbers(pages, opts);
   let current = 0;
   const footer = () => {
     current++;
@@ -277,7 +357,7 @@ export async function buildPagedPdf(
 
   for (const [i, page] of pages.entries()) {
     if (i > 0) doc.addPage(opts.pageSize, way(page));
-    area = drawingArea({ ...opts, orientation: way(page) });
+    const { area, ratio, rows: fits, perPage, listH, legendH, pt } = pageFit(page, opts);
     pageW = doc.internal.pageSize.getWidth();
     pageH = doc.internal.pageSize.getHeight();
     doc.setFont('helvetica', 'bold');
@@ -291,20 +371,28 @@ export async function buildPagedPdf(
     footer();
 
     const all = page.crossings ?? [];
-    const fits = Math.min(all.length, under);
-    const listH = fits > 0 ? ROW * 1.5 + fits * ROW : 0;
     const box = page.crop ?? viewBoxOf(page.svg);
-    const room = { w: area.w, h: area.h - listH };
-    // A handful of devices shouldn't be blown up to fill the sheet.
-    const ratio = Math.min(room.w / box.w, room.h / box.h, page.ratio ?? 1.1);
-    smallest = Math.min(smallest, page.sheets ? Infinity : LABEL_PX * ratio);
+    const room = { w: area.w, h: area.h - listH - legendH };
+    smallest = Math.min(smallest, page.sheets || page.picture ? Infinity : pt);
     const scale = Math.min(Math.max((ratio * 200) / 72, 1), Math.sqrt(PDF_MAX_PIXELS / Math.max(1, box.w * box.h)), 4);
     // JPEG: a dozen pages of PNG artwork made files of 40 MB, too big to email.
-    const raster = await rasterize(page.crop ? cropSvg(page.svg, page.crop) : page.svg, { scale, mimeType: 'image/jpeg', quality: 0.92, background: '#ffffff' });
+    const svg = signedSvg(page, numberOf);
+    const raster = await rasterize(page.crop ? cropSvg(svg, page.crop) : svg, { scale, mimeType: 'image/jpeg', quality: 0.92, background: '#ffffff' });
     const [w, h] = [box.w * ratio, box.h * ratio];
     const x = PAGE_MARGIN + (room.w - w) / 2;
     const y = PAGE_MARGIN + HEAD + (page.crop ? 0 : (room.h - h) / 2);
     doc.addImage(await blobBytes(raster.blob), 'JPEG', x, y, w, h, `page-${i}`);
+    if (page.legend) {
+      const l = viewBoxOf(page.legend);
+      const k = Math.min(1, (legendH - 6) / l.h);
+      const key = await rasterize(page.legend, { scale: 200 / 72, mimeType: 'image/jpeg', quality: 0.92, background: '#ffffff' });
+      doc.addImage(await blobBytes(key.blob), 'JPEG', PAGE_MARGIN, PAGE_MARGIN + HEAD + room.h + 6, l.w * k, l.h * k, `key-${i}`);
+    }
+    // On screen a sign leads to its page.
+    for (const t of page.tags ?? []) {
+      const to = numberOf.get(t.pages[0] ?? '');
+      if (to && t.pages.length === 1) doc.link(x + (t.x - box.x) * ratio, y + (t.y - 8 - box.y) * ratio, 40 * ratio, 16 * ratio, { pageNumber: to });
+    }
 
     for (const s of page.sheets ?? []) {
       const at = { x: x + (s.x - box.x) * ratio, y: y + (s.y - box.y) * ratio };
@@ -324,7 +412,7 @@ export async function buildPagedPdf(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor('#1c2733');
-      doc.text('Connections to other pages', PAGE_MARGIN, top);
+      doc.text('Links to other pages', PAGE_MARGIN, top);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       rows.forEach((c, k) => {
@@ -334,24 +422,27 @@ export async function buildPagedPdf(
           while (t.length > 1 && doc.getTextWidth(t) > width) t = t.slice(0, -1);
           return t.length < pdfSafe(s).length ? `${t.slice(0, -1)}...` : t;
         };
-        const where = c.page ? `${c.page}, page ${numberOf.get(c.page) ?? '?'}` : '';
+        const to = c.page && numberOf.get(c.page);
+        const where = !c.page ? '' : to ? `${c.page}, page ${to}` : `${c.page}, not in this file`;
         doc.text(cut(c.from, area.w * 0.26), PAGE_MARGIN, rowY);
         doc.text(cut(`to ${c.to}`, area.w * 0.26), PAGE_MARGIN + area.w * 0.28, rowY);
         doc.text(cut(c.about, area.w * 0.22), PAGE_MARGIN + area.w * 0.56, rowY);
         doc.text(cut(where, area.w * 0.2), PAGE_MARGIN + area.w * 0.8, rowY);
+        if (to) doc.link(PAGE_MARGIN + area.w * 0.8, rowY - ROW + 3, area.w * 0.2, ROW, { pageNumber: to });
       });
     };
-    if (fits > 0) list(all.slice(0, fits), PAGE_MARGIN + HEAD + room.h + ROW);
+    if (fits > 0) list(all.slice(0, fits), PAGE_MARGIN + HEAD + room.h + legendH + ROW);
     for (let from = Math.max(0, fits); from < all.length; from += perPage) {
-      doc.addPage();
+      doc.addPage(opts.pageSize, way(page));
       footer();
       doc.text(pdfSafe(`${page.title}, continued from page ${numberOf.get(page.title)}`), PAGE_MARGIN, PAGE_MARGIN + 6);
       list(all.slice(from, from + perPage), PAGE_MARGIN + ROW * 2.5);
     }
-    onPage?.(i + 1, pages.length);
+    if (onPage?.(i + 1, pages.length) === false) throw new ExportStopped('The export was stopped');
   }
   doc.setTextColor('#000000');
   appendRulesPages(doc, rules, projectName);
+  for (const p of pages) doc.outline.add(null, pdfSafe(p.title), { pageNumber: numberOf.get(p.title)! });
   return { blob: doc.output('blob'), pages: doc.getNumberOfPages(), smallest };
 }
 

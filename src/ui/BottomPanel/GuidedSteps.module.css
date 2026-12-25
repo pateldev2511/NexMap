@@ -1,0 +1,54 @@
+.steps {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome-bg);
+  color: var(--chrome-fg);
+  font-size: 12.5px;
+}
+
+.steps > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.steps > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.done > svg {
+  color: #15803d;
+}
+
+.steps button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: 600 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.steps .close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+  background: none;
+  color: var(--chrome-fg-muted);
+}
+
+.steps button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

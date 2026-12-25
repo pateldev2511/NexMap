@@ -68,6 +68,7 @@ import { areaKey, count, farLabel, groupRuns, rackAreas, runsOut, type RackArea 
 import { amountOrNone, positiveOrNone } from './numberField';
 import { panelSockets } from '@/model/coupling';
 import { PairPorts } from '@/ui/PairPorts';
+import { BelongsField } from '@/ui/Inspector/BelongsField';
 import { LocationsPanel } from '@/ui/LeftSidebar/LocationsPanel';
 import { hasBulkChanges } from './rackBulk';
 import { validatePhoto, isRasterPhotoDataUri, PHOTO_ACCEPT } from './rackPhotoUpload';
@@ -2639,6 +2640,10 @@ export function RackDesigner() {
                 />
               </div>
               <div className={styles.field}>
+                <label htmlFor="bulk-belongs">Belongs</label>
+                <BelongsField id="bulk-belongs" devices={devices.filter((d) => selection.has(d.id))} className={styles.stack} buttonClass={styles.btn} />
+              </div>
+              <div className={styles.field}>
                 <label>Warranty expiry</label>
                 <input
                   type="date"
@@ -2721,6 +2726,10 @@ export function RackDesigner() {
                   <div className={styles.kv}><span>Type</span><b>{selected.type}</b></div>
                   <div className={styles.kv}><span>Position</span><b>{positionLabel(selected, racks)}</b></div>
                   <div className={styles.kv}><span>Ports</span><b>{panelSockets(selected).length}</b></div>
+                  <div className={styles.field}>
+                    <label htmlFor="gear-belongs">Belongs</label>
+                    <BelongsField id="gear-belongs" devices={[selected]} className={styles.stack} buttonClass={styles.btn} />
+                  </div>
                   <div className={styles.rowBtns}>
                     {isMounted(selected, racks) && (
                       <>

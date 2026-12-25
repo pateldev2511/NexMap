@@ -67,6 +67,25 @@
   border-color: var(--sev-error);
 }
 
+.stack {
+  display: grid;
+  gap: 6px;
+}
+
+.inlineBtn {
+  min-height: 28px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  background: var(--control-bg);
+  color: var(--chrome-fg);
+  font: 600 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.inlineBtn:hover {
+  border-color: var(--accent);
+}
+
 .fieldError {
   color: var(--sev-error);
   font-size: 10px;

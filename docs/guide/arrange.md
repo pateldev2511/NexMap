@@ -56,6 +56,8 @@ It never rearranges your diagram: what was left of something stays left of it. W
 more devices selected, only those move. NexMap tells you how many it straightened, and one
 undo puts them back.
 
+To keep the devices of each site together, use [**Tidy up by site…**](sites.md#tidy-up-by-site).
+
 ## Group
 
 Select two or more things and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. From then on, clicking
@@ -91,7 +93,7 @@ with <kbd>Ctrl</kbd>+<kbd>]</kbd> and <kbd>Ctrl</kbd>+<kbd>[</kbd>. Things on a 
 
 Select several devices or connections, and the Inspector shows the fields they share:
 
-- **Devices**: vendor, model, role, status, location and owner.
+- **Devices**: vendor, model, role, status, location, place, where they belong and owner.
 - **Connections** (also the ones between the selected devices): the VLANs they carry, one
   line or one line per VLAN, bandwidth, type and routing.
 

@@ -184,12 +184,12 @@ export interface Device {
    */
   rackAccessory?: 'cable-manager' | 'none';
   /**
-   * Whether this device belongs in the logical network (additive and optional). Absent →
-   * automatic: power gear, patch panels, cable managers and port-less rack fillers are
-   * physical-only; everything else is a network device. Read through
-   * `expectsLogicalLinks` (model/topologyRole.ts), which ignores any other value.
+   * Where this device belongs: on the network diagram, only in its rack, or both (additive
+   * and optional). Absent → worked out: power gear without an address, patch panels, cable
+   * managers and port-less rack fillers only in the rack; everything else on the network.
+   * Read through `belongs` (model/topologyRole.ts), which ignores any other value.
    */
-  topologyRole?: 'logical' | 'physical-only';
+  topologyRole?: 'logical' | 'physical-only' | 'both';
   /** Unit list price (USD) for the bill-of-materials cost rollup (schema v3 additive). Optional. */
   priceUsd?: number;
   /** Airflow direction for hot-aisle hinting (schema v3 additive). Absent → front-to-rear. */
@@ -443,6 +443,8 @@ export interface View {
    * know `blueprint` falls back to flat, since it only special-cases `iso`.
    */
   projection?: 'flat' | 'iso' | 'blueprint';
+  /** Gear that belongs only in a rack is hidden. Additive and optional. */
+  hideRackOnly?: boolean;
 }
 
 /**
@@ -497,6 +499,8 @@ export interface Rack {
   widthIn?: 19 | 23;
   /** Id of the rackTypes preset this rack was created from (schema v3). */
   presetId?: string;
+  /** Vertical bracket only: the way the ports point, seen from the room. Absent → up. Additive. */
+  portsFace?: 'down' | 'left' | 'right';
   /** Capacity caps for the power/weight budget (additive, optional). */
   maxWatts?: number;
   maxWeightKg?: number;

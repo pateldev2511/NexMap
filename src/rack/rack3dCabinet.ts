@@ -98,7 +98,7 @@ export function createCabinetKit(shared: { shell: THREE.Material; paint: THREE.M
           rails.set(-r.ruHeight, strip);
           for (const b of [skin, metal, strip]) b.at.copy(spot.frame);
           bracket(skin, metal, strip, r.ruHeight * U_PX, spot.faceZ);
-          add(plateMesh(r, labels, plates)).position.set(spot.x, spot.base + spot.faceZ * 2 - 34, spot.z + (r.ruHeight * U_PX) / 2 + 9);
+          add(plateMesh(r, labels, plates)).position.set(spot.x, spot.top - 34, spot.z + (r.ruHeight * U_PX) / 2 + 9);
           return;
         }
         const { x: cx, z: cz, depth: D, faceZ: F, wall } = spot;

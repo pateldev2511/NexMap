@@ -1,4 +1,6 @@
 import { useProjectStore } from '@/store/projectStore';
+import { isParked } from '@/model/parked';
+import { belongs } from '@/model/topologyRole';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import styles from './LayersPanel.module.css';
 
@@ -14,6 +16,9 @@ export function LayersPanel() {
   const s = useProjectStore.getState;
   // Render front-most (highest order) at the top.
   const layers = [...s().layersAll()].reverse();
+  const hideRackOnly = useProjectStore((st) => st.hideRackOnly);
+  // Drawn here although it belongs in a rack: power, panels, shelves.
+  const rackOnly = s().devicesAll().filter((d) => !isParked(d) && belongs(d) === 'rack').length;
 
   return (
     <div className={styles.panel}>
@@ -109,6 +114,20 @@ export function LayersPanel() {
             </div>
           );
         })}
+        {rackOnly > 0 && (
+          <div className={`${styles.row} ${styles.rackOnly}`}>
+            <button
+              className={`${styles.iconBtn} ${hideRackOnly ? styles.off : ''}`}
+              aria-pressed={!hideRackOnly}
+              onClick={() => s().setHideRackOnly(!hideRackOnly)}
+              title={hideRackOnly ? 'Show it on the diagram' : 'Hide it on the diagram. Nothing is deleted, and exports still have it'}
+              aria-label="Show gear that is only in the rack"
+            >
+              <NexIcon name={hideRackOnly ? 'eye-off' : 'eye'} />
+            </button>
+            <span>Only in the rack ({rackOnly})</span>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import type { LocationKind } from '@/model/types';
 import { useProjectStore } from '@/store/projectStore';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { PlaceSelect } from '@/ui/PlaceSelect';
+import { openSitesOverview } from '@/ui/sites/openOverview';
 import styles from './LocationsPanel.module.css';
 
 /** The rung below `kind` — the sensible default when adding a child. */
@@ -127,6 +128,11 @@ export function LocationsPanel({ picks = 'placed' }: {
       <div className={styles.header}>
         <span>Locations</span>
         <div className={styles.headerActions}>
+          {picks === 'placed' && locations.length > 0 && (
+            <button className={styles.add} onClick={openSitesOverview} title="Sites overview: one card for each site" aria-label="Sites overview">
+              <NexIcon name="sites" />
+            </button>
+          )}
           <button
             className={styles.add}
             onClick={() => {

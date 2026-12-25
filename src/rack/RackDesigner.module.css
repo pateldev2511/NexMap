@@ -560,6 +560,10 @@
   background: var(--canvas-bg);
   color: var(--chrome-fg);
 }
+.stack {
+  display: grid;
+  gap: 6px;
+}
 .swatches {
   display: flex;
   gap: 6px;

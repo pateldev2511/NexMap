@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { Device, Rack } from '@/model/types';
 import { loadDocument } from '@/model/migrate';
+import { diffDocuments } from '@/model/designDiff';
 import { redactDocument } from '@/model/redact';
 import { createDevice, createEmptyDocument, createRack } from '@/model/schema';
 import { useProjectStore } from '@/store/projectStore';
 import { buildNetworkDoc, networkDocToMarkdown } from '@/io/export/networkDoc';
 import { bracketReach, cabinetSize, deviceRect, frameHeight, rackLifts, rowLayout, stepUp, U_PX, uAtY, uToY } from './rackLayout';
-import { hangs, hangsBelow } from './bracketArt';
+import { bracketView, hangs, hangsBelow } from './bracketArt';
 import { buildRackRowSvg, buildRackSvg } from './buildRackSvg';
 import { planRooms } from './rack3dRoom';
 import { rackInsights } from './rackInsights';
@@ -15,7 +16,7 @@ import { rackBudget } from './rackBudget';
 import { buildRackProject } from './rackProject';
 import { templateById } from './rackTemplates';
 import { rackFieldsFromPreset, rackPresetById } from './rackTypes';
-import { buildOf, isBracket, isOnWall, isShutBehind, noRoomText, planRebuild, rackBuild, showsRear } from './wall';
+import { buildOf, facing, whereItIs, isBracket, isOnWall, isShutBehind, noRoomText, planRebuild, rackBuild, showsRear } from './wall';
 
 const MM = U_PX / 44.45;
 const bracket = (units = 4, more: Partial<Rack> = {}): Rack =>
@@ -101,13 +102,85 @@ describe('a vertical wall bracket', () => {
   it('is judged by its length, its weight and its one pair of rails', () => {
     const titles = (devices: Device[], more: Partial<Rack> = {}) =>
       rackInsights({ racks: [bracket(4, more)], devices, cables: [] }).map((i) => `${i.title}: ${i.detail}`).join('\n');
-    expect(titles([dev('a', 1, { depthMm: 700, weightKg: 9 })])).toMatch(/Gear longer than the bracket: Hall: 1 unit hangs down further than its 500 mm/);
+    expect(titles([dev('a', 1, { depthMm: 700, weightKg: 9 })])).toMatch(/Gear longer than the bracket: Hall: 1 unit reaches further along the wall than its 500 mm/);
     expect(titles([dev('a', 1, { depthMm: 300, weightKg: 9 })])).not.toMatch(/longer than the bracket/);
     expect(titles([dev('a', 1, { weightKg: 9 })])).toMatch(/What the wall can hold is not known.*bracket’s maker/);
     expect(titles([dev('a', 1, { weightKg: 30 })], { maxWeightKg: 20 })).toContain('Gear too heavy for the wall bracket');
     expect(titles([dev('a', 1, { side: 'rear' })])).toContain('Gear a bracket has no place for');
     expect(titles([dev('a', 1, { weightKg: 9 })])).not.toMatch(/no place for|behind a wall/);
     expect(rackBudget(bracket(4), [dev('a', 1, { watts: 40 }), dev('c', 3)])).toMatchObject({ usedU: 2, freeU: 2, watts: 40 });
+  });
+});
+
+describe('the way its ports point', () => {
+  const art = (portsFace: Rack['portsFace'], devices: Device[], more: Partial<Rack> = {}) => {
+    const svg = buildRackSvg(bracket(4, { portsFace, ...more }), devices, [], { background: '#ffffff' });
+    const box = (id: string) => {
+      const m = new RegExp(`<rect data-hangs="${id}" x="([-\\d.]+)" y="([-\\d.]+)" width="([-\\d.]+)" height="([-\\d.]+)"`).exec(svg)!.slice(1).map(Number);
+      return { x: m[0]!, y: m[1]!, w: m[2]!, h: m[3]! };
+    };
+    return { svg, box };
+  };
+  const two = [dev('deep', 1, { depthMm: 400 }), dev('flat', 2, { depthMm: 100 })];
+
+  it('is up unless the file says otherwise, and says so in words', () => {
+    expect([facing(bracket()), facing(bracket(4, { portsFace: 'left' })), facing({ portsFace: 'sideways' as never })]).toEqual(['up', 'left', 'up']);
+    expect(whereItIs(bracket())).toBe('vertical bracket on the wall');
+    expect(whereItIs(bracket(4, { portsFace: 'right' }))).toBe('vertical bracket on the wall, ports to the right');
+    expect(whereItIs({ postType: 'wall', presetId: 'wall-6u', portsFace: 'left' })).toBe('on the wall');
+    expect((['up', 'down', 'left', 'right'] as const).map((f) => bracketView({ portsFace: f === 'up' ? undefined : f }, 'front'))).toEqual(['From above', 'From below', 'From the left', 'From the right']);
+  });
+
+  it('ports down: the gear stands on one line at the bottom and reaches up', () => {
+    const { box, svg } = art('down', two);
+    expect(box('deep').y + box('deep').h).toBeCloseTo(box('flat').y + box('flat').h, 0);
+    expect(box('deep').h).toBeCloseTo(400 * MM - 5, 0);
+    expect(svg).toContain('data-ports-face="down"');
+  });
+
+  it('ports to the side: the gear lies on its side, its ports in line there', () => {
+    const [left, right] = [art('left', two), art('right', two)];
+    expect(left.box('deep').x).toBeCloseTo(left.box('flat').x, 0);
+    expect(right.box('deep').x + right.box('deep').w).toBeCloseTo(right.box('flat').x + right.box('flat').w, 0);
+    for (const a of [left, right]) expect(a.box('deep').h).toBeGreaterThan(a.box('deep').w); // 19 inches up the wall
+    // As high as the gear is wide, whatever the length of the bracket.
+    expect(cabinetSize(bracket(4, { portsFace: 'left', depthMm: 300 })).height).toBe(cabinetSize(bracket(4, { portsFace: 'left' })).height);
+  });
+
+  it('cuts what is longer than the drawing, and stays on it', () => {
+    for (const way of ['down', 'left', 'right'] as const) {
+      const { box } = art(way, [dev('long', 1, { depthMm: 1500 })], { depthMm: 1200 });
+      const size = cabinetSize(bracket(4, { portsFace: way, depthMm: 1200 }));
+      const b = box('long');
+      const all = rowLayout([bracket(4, { portsFace: way, depthMm: 1200 })]).placements[0]!;
+      expect(b.w).toBeLessThanOrEqual(all.size.width);
+      expect(b.h).toBeLessThanOrEqual(size.height);
+    }
+  });
+
+  it('is the same in 3D: the ports look there, U1 is at the wall, nothing is mirrored', () => {
+    const want = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0] } as const;
+    for (const way of ['up', 'down', 'left', 'right'] as const) {
+      const [s] = planRooms([bracket(4, way === 'up' ? {} : { portsFace: way })], []).spots;
+      const ports = new THREE.Vector3(0, 0, 1).transformDirection(s!.frame);
+      expect(ports.toArray().map((v) => Math.round(v) + 0), way).toEqual([...want[way]]);
+      const at = (y: number) => new THREE.Vector3(0, y, 0).applyMatrix4(s!.frame).z;
+      expect(at(4 * U_PX)).toBeLessThan(at(0));
+      expect(s!.frame.determinant()).toBeCloseTo(1);
+      expect(s!.base).toBeGreaterThan(100);
+    }
+  });
+
+  it('is kept in files and safe copies, compared, and gone with the bracket', () => {
+    const doc = { ...createEmptyDocument('2026-01-01T00:00:00.000Z'), racks: [bracket(3, { portsFace: 'left' })] };
+    const back = loadDocument(JSON.stringify(doc));
+    expect(back.ok && back.doc.racks[0]!.portsFace).toBe('left');
+    expect(back.ok && back.doc.schemaVersion).toBe(8);
+    expect(redactDocument(doc, { hideHardware: true }, '2026-01-01T00:00:00.000Z').doc.racks[0]!.portsFace).toBe('left');
+    const { after } = planRebuild(doc.racks[0]!, [], { wall: true, build: 'closed' });
+    expect('portsFace' in after && after.portsFace === undefined).toBe(true);
+    const up = { ...doc, racks: [bracket(3)] };
+    expect(diffDocuments(up, doc).entries.flatMap((e) => e.fields).map((f) => f.label)).toEqual(['Ports face']);
   });
 });
 

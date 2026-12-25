@@ -4,17 +4,21 @@
  *  - one:   everything on one page. Right until the names get too small to read.
  *  - sheets: at a readable size over as many pages as that takes, overlapping so every device
  *            is whole on at least one, with an index page showing which sheet is where.
- *  - areas: a page for each zone, or each site when no zones are drawn, plus an overview. Each
- *           page lists the connections that leave it and the page they continue on.
+ *  - the rest: a page for each zone, site, building, floor, room or saved view, plus an
+ *           overview (see handoff.ts). Each page lists the connections that leave it and the
+ *           page they continue on.
  */
 import { isoProjectPx } from '@/canvas/iso';
 import { ISO_TILE } from '@/canvas/isoFloor';
 import { GRID_SIZE } from '@/canvas/viewport';
 import { isParked } from '@/model/parked';
-import { computeColourView, parseVlanList } from '@/model/colourBy';
-import type { CanvasObject, Device, Link, NexMapDocument } from '@/model/types';
+import { parseVlanList } from '@/model/colourBy';
+import { frameOf, levelInfo, objectsWith, sitesOf, type SiteLevel } from '@/model/sites';
+import { belongs } from '@/model/topologyRole';
+import type { CanvasObject, Device, Link, NexMapDocument, View } from '@/model/types';
 
-export type PdfPages = 'one' | 'sheets' | 'areas';
+/** `areas` are the zones somebody drew. */
+export type PdfPages = 'one' | 'sheets' | 'areas' | 'views' | SiteLevel;
 
 export interface Box {
   x: number;
@@ -79,9 +83,13 @@ export interface Crossing {
   about: string;
   /** Where the other end is; absent when it isn't in this export at all. */
   page?: string;
+  /** The device on this page it leaves from. */
+  device?: string;
 }
 
 export interface Area {
+  /** A zone's or place's own id; '' for what is in none. */
+  key: string;
   name: string;
   devices: Device[];
   links: Link[];
@@ -93,51 +101,78 @@ type Scene = { devices: readonly Device[]; links: readonly Link[]; objects: read
 
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-/**
- * One area per labelled zone, else per site. Null when that says nothing: fewer than two.
- * A device in nested zones belongs to the innermost; whatever is in none comes last.
- */
-export function planAreas(whole: Scene, doc: Pick<NexMapDocument, 'vlans' | 'subnets' | 'locations' | 'racks'>): Area[] | null {
-  const scene = { ...whole, devices: whole.devices.filter((d) => !isParked(d)) };
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** Which part each device belongs to; null for what is in none. */
+type KeyOf = (d: Device) => { key: string; name: string } | null;
+type AreaDoc = Pick<NexMapDocument, 'vlans' | 'subnets' | 'locations' | 'racks'>;
+
+/** By the zones somebody drew. A device in nested zones belongs to the innermost. */
+function byZone(scene: Scene): KeyOf {
   const zones = scene.objects
-    .flatMap((o) => (o.kind === 'shape' && text(o.label) ? [o] : []))
+    // The frames that tidying by site draws are the sites, which are offered by themselves.
+    .flatMap((o) => (o.kind === 'shape' && text(o.label) && frameOf(o) === null ? [o] : []))
     .sort((a, b) => a.width * a.height - b.width * b.height);
-  const zoneOf = (d: Device) => {
+  return (d) => {
     const [x, y] = [d.x + d.width / 2, d.y + d.height / 2];
-    return zones.find((z) => x >= z.x && x <= z.x + z.width && y >= z.y && y <= z.y + z.height);
-  };
-  let keyOf = (d: Device): { key: string; name: string } | null => {
-    const z = zoneOf(d);
+    const z = zones.find((o) => x >= o.x && x <= o.x + o.width && y >= o.y && y <= o.y + o.height);
     return z ? { key: z.id, name: text(z.label) } : null;
   };
-  const distinct = () => new Set(scene.devices.map((d) => keyOf(d)?.key).filter(Boolean)).size;
-  if (distinct() < 2) {
-    const sites = computeColourView({ ...doc, devices: scene.devices, links: [] }, 'site').devices;
-    keyOf = (d) => {
-      const mark = sites.get(d.id);
-      return mark?.marks[0] ? { key: mark.marks[0].key, name: mark.names } : null;
-    };
-    if (distinct() < 2) return null;
-  }
+}
+
+function bySite(devices: readonly Device[], doc: AreaDoc, level: SiteLevel): KeyOf {
+  const { sites, siteOf } = sitesOf({ devices: [...devices], racks: doc.racks, locations: doc.locations }, level);
+  const names = new Map(sites.map((s) => [s.key, s.name]));
+  return (d) => {
+    const key = siteOf.get(d.id);
+    return key ? { key, name: names.get(key)! } : null;
+  };
+}
+
+/** By the saved views, in their order: a device is on the page of the first view that shows it. */
+function byView(views: readonly View[]): KeyOf {
+  const seen = views.map((v) => ({ v, hidden: new Set(v.hiddenLayers) }));
+  return (d) => {
+    const at = seen.find(({ v, hidden }) => !hidden.has(d.layerId) && !(v.hideRackOnly && belongs(d) === 'rack'));
+    return at ? { key: `view:${at.v.id}`, name: text(at.v.name) || 'Unnamed view' } : null;
+  };
+}
+
+/**
+ * One area per labelled zone, else per site. Null when that says nothing: fewer than two.
+ * Whatever is in none comes last.
+ */
+export function planAreas(whole: Scene, doc: AreaDoc): Area[] | null {
+  return areasBy(whole, doc, 'zones') ?? areasBy(whole, doc, 'site');
+}
+
+export type SplitBy = 'zones' | 'views' | SiteLevel;
+
+/** The drawing in parts, every device in exactly one. Null when there would be fewer than two. */
+export function areasBy(whole: Scene, doc: AreaDoc & Partial<Pick<NexMapDocument, 'views'>>, by: SplitBy): Area[] | null {
+  const scene = { ...whole, devices: whole.devices.filter((d) => !isParked(d)) };
+  const keyOf = by === 'zones' ? byZone(scene) : by === 'views' ? byView(doc.views ?? []) : bySite(scene.devices, doc, by);
 
   const areas = new Map<string, Area>();
   const areaOf = new Map<string, Area>();
-  const rest: Area = { name: 'Everything else', devices: [], links: [], objects: [], crossings: [] };
+  const make = (key: string, name: string): Area => ({ key, name, devices: [], links: [], objects: [], crossings: [] });
+  const rest = make('', by === 'zones' ? 'Everything else' : by === 'views' ? 'In no view' : levelInfo(by).none);
   for (const d of scene.devices) {
     const k = keyOf(d);
-    let area = rest;
-    if (k) area = areas.get(k.key) ?? (areas.set(k.key, { name: k.name, devices: [], links: [], objects: [], crossings: [] }), areas.get(k.key)!);
+    const area = k ? (areas.get(k.key) ?? areas.set(k.key, make(k.key, k.name)).get(k.key)!) : rest;
     area.devices.push(d);
     areaOf.set(d.id, area);
   }
-  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-  const list = [...areas.values()].sort((a, b) => collator.compare(a.name, b.name));
+  if (areas.size < 2 && !(by === 'views' && areas.size + Number(rest.devices.length > 0) > 1)) return null;
+  const list = [...areas.values()];
+  // Views come in the order somebody gave them.
+  if (by !== 'views') list.sort((a, b) => collator.compare(a.name, b.name));
   if (rest.devices.length) list.push(rest);
   // Two areas may share a name; a page reference must not be ambiguous.
-  const used = new Map<string, number>();
+  const used = new Map<string, number>([['overview', 1]]);
   for (const a of list) {
-    const n = (used.get(a.name) ?? 0) + 1;
-    used.set(a.name, n);
+    const n = (used.get(a.name.toLowerCase()) ?? 0) + 1;
+    used.set(a.name.toLowerCase(), n);
     if (n > 1) a.name = `${a.name} (${n})`;
   }
 
@@ -153,27 +188,26 @@ export function planAreas(whole: Scene, doc: Pick<NexMapDocument, 'vlans' | 'sub
     const [s, t] = [end(l.sourceId, l.sourceInterface), end(l.targetId, l.targetInterface)];
     const vlans = parseVlanList(typeof l.vlan === 'string' ? l.vlan : undefined);
     const about = [text(l.name), text(l.bandwidth), vlans.length ? `VLAN ${vlans.slice(0, 8).join(', ')}${vlans.length > 8 ? '…' : ''}` : ''].filter(Boolean).join(', ');
-    a.crossings.push({ from: s, to: t, about, page: b.name });
-    b.crossings.push({ from: t, to: s, about, page: a.name });
+    a.crossings.push({ from: s, to: t, about, page: b.name, device: l.sourceId });
+    b.crossings.push({ from: t, to: s, about, page: a.name, device: l.targetId });
   }
-  for (const o of scene.objects) {
-    // Zones, notes and pictures go with the area they lie on.
-    const c = { x: o.x + o.width / 2, y: o.y + o.height / 2 };
-    for (const a of list) {
-      const x0 = Math.min(...a.devices.map((d) => d.x));
-      const y0 = Math.min(...a.devices.map((d) => d.y));
-      const x1 = Math.max(...a.devices.map((d) => d.x + d.width));
-      const y1 = Math.max(...a.devices.map((d) => d.y + d.height));
-      const own = o.kind === 'shape' && text(o.label) && areas.get(o.id) === a;
-      const within = o.kind === 'text' && c.x >= x0 - 80 && c.x <= x1 + 80 && c.y >= y0 - 80 && c.y <= y1 + 80;
-      if (own || within) {
-        a.objects.push(o);
-        break;
-      }
+  // Zones, notes and pictures go with the area they lie on, once.
+  const placed = new Set<string>();
+  for (const a of list)
+    for (const o of objectsWith(a.devices, scene.objects, a.key)) {
+      if (placed.has(o.id) || o.kind === 'image') continue;
+      // A zone with devices of other areas in it would frame an empty space here.
+      if (o.kind === 'shape' && o.id !== a.key && frameOf(o) === null && scene.devices.some((d) => areaOf.get(d.id) !== a && inside(o, d))) continue;
+      placed.add(o.id);
+      a.objects.push(o);
     }
-  }
   return list;
 }
+
+const inside = (z: { x: number; y: number; width: number; height: number }, d: Device) => {
+  const [x, y] = [d.x + d.width / 2, d.y + d.height / 2];
+  return x >= z.x && x <= z.x + z.width && y >= z.y && y <= z.y + z.height;
+};
 
 /** What suits this diagram: one page while its names can be read, else areas, else sheets. */
 export function suggestPages(scene: { w: number; h: number }, page: { w: number; h: number }, areas: readonly Area[] | null): PdfPages {

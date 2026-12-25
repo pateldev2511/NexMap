@@ -62,7 +62,7 @@ describe('DesignerChooser (home screen)', () => {
       name: /Start from one that is already drawn/,
     });
     const cards = within(region).getAllByRole('button');
-    expect(cards).toHaveLength(TEMPLATES.filter((t) => t.key !== 'blank').length + RACK_TEMPLATES.length);
+    expect(cards).toHaveLength(TEMPLATES.filter((t) => t.category !== 'general').length + RACK_TEMPLATES.length);
     fireEvent.click(within(region).getByRole('button', { name: /Branch office/ }));
     expect(p.onStart).toHaveBeenLastCalledWith({ what: 'network', template: 'branch-office' });
     fireEvent.click(within(region).getByRole('button', { name: /Home lab \(6U\)/ }));

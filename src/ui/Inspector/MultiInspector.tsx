@@ -4,6 +4,8 @@ import type { Device, Link } from '@/model/types';
 import { vlanLooks } from '@/model/vlanLook';
 import { MODELS, ROLES, VENDORS } from '@/lib/deviceCatalog';
 import { useProjectStore } from '@/store/projectStore';
+import { PlaceSelect } from '@/ui/PlaceSelect';
+import { BelongsField } from './BelongsField';
 import { ComboBox } from './ComboBox';
 import vlanStyles from './LinkVlans.module.css';
 import styles from './Inspector.module.css';
@@ -18,6 +20,7 @@ export function MultiInspector({ devices, links, between }: { devices: Device[];
   const setDevices = (patch: Partial<Device>) => editEach('device', setOnAll(devices, patch));
   const setLinks = (patch: Partial<Link>) => editEach('link', setOnAll(links, patch));
   const st = useProjectStore.getState();
+  const placed = shared(devices, 'locationId');
   const looks = vlanLooks(st.vlansAll(), st.linksAll());
   const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -39,6 +42,21 @@ export function MultiInspector({ devices, links, between }: { devices: Device[];
             onSet={(v) => setDevices({ status: v === 'active' ? undefined : (v as Device['status']) })}
           />
           <TextField label="Location" value={shared(devices, 'location')} options={[]} onSet={(location) => setDevices({ location })} />
+          {st.locationsAll().length > 0 && (
+            <div className={styles.field}>
+              <label>Place</label>
+              <PlaceSelect
+                value={placed === MIXED ? undefined : placed}
+                none={placed === MIXED ? 'They differ' : 'Not set'}
+                label="Place of all"
+                onChange={(locationId) => setDevices({ locationId })}
+              />
+            </div>
+          )}
+          <div className={styles.field}>
+            <label>Belongs</label>
+            <BelongsField devices={devices} className={styles.stack} buttonClass={styles.inlineBtn} />
+          </div>
           <TextField label="Owner" value={shared(devices, 'owner')} options={[]} onSet={(owner) => setDevices({ owner })} />
         </div>
       )}

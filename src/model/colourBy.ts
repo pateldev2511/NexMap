@@ -267,7 +267,11 @@ function byDevice(input: ColourInput, groupsOf: (d: Device) => Found[]): Members
   return { devices, links: sharedLinks(input.links, devices), found };
 }
 
-function placeFinder(input: ColourInput, top: boolean): (d: Device) => Found[] {
+/** Which place of a chain (root first) a device is counted under. */
+export type PlacePick = 'top' | 'own' | ((chain: readonly Location[]) => Location | undefined);
+
+export function placeFinder(input: Pick<ColourInput, 'locations' | 'racks'>, pick: PlacePick): (d: Device) => Found[] {
+  const top = pick === 'top';
   const byId = indexLocations(input.locations);
   const racks = new Map(input.racks.map((r) => [r.id, r]));
   // Older free-text labels join the tree's group of the same name when there is exactly one.
@@ -292,7 +296,8 @@ function placeFinder(input: ColourInput, top: boolean): (d: Device) => Found[] {
     const label = text(raw);
     if (!label) return null;
     const node = byName.get(label.toLowerCase());
-    if (node) return ofNode(node);
+    // A colour of its own for the place named; the one it is counted under for anything else.
+    if (node) return typeof pick === 'function' ? ofId(node.id) : ofNode(node);
     return { key: `text:${label.toLowerCase()}`, label, text: label, order: 0 };
   };
   const cache = new Map<string, Found | null>();
@@ -300,7 +305,7 @@ function placeFinder(input: ColourInput, top: boolean): (d: Device) => Found[] {
     if (!id) return null;
     if (!cache.has(id)) {
       const { chain } = locationChain(input.locations, id, byId);
-      const node = top ? chain[0] : chain[chain.length - 1];
+      const node = top ? chain[0] : pick === 'own' ? chain[chain.length - 1] : pick(chain);
       cache.set(id, node ? ofNode(node) : null);
     }
     return cache.get(id)!;
@@ -330,7 +335,7 @@ function membership(input: ColourInput, by: ColourBy): Membership {
     }
     case 'site':
     case 'location':
-      return byDevice(input, placeFinder(input, by === 'site'));
+      return byDevice(input, placeFinder(input, by === 'site' ? 'top' : 'own'));
     case 'status':
       return byDevice(input, (d) => {
         const s = STATUS.find((x) => x.key === d.status) ?? STATUS[1];

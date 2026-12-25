@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { isParked } from '@/model/parked';
 import { waitingGear } from '@/rack/ontoDiagram';
+import { requestDialog } from '@/ui/appEvents';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import styles from './RackGearHint.module.css';
 
@@ -21,6 +22,7 @@ export function RackGearHint() {
   // Put away until there is more of it, or another project.
   if (waiting === 0 || (hidden?.doc === doc && waiting <= hidden.count)) return null;
   const gear = `${waiting} device${waiting === 1 ? '' : 's'}`;
+  const choose = () => requestDialog({ dialog: 'rack-gear' });
   const add = () => useProjectStore.getState().addRackGearToDiagram();
 
   return empty ? (
@@ -34,6 +36,9 @@ export function RackGearHint() {
         <button type="button" className={styles.primary} onClick={add}>
           Add {gear} to the diagram
         </button>
+        <button type="button" className={styles.plain} onClick={choose}>
+          Choose which
+        </button>
         <button type="button" className={styles.plain} onClick={() => setHidden({ doc, count: waiting })}>
           Start with an empty diagram
         </button>
@@ -45,6 +50,9 @@ export function RackGearHint() {
       <span>{gear} from your racks not on this diagram</span>
       <button type="button" onClick={add}>
         Add
+      </button>
+      <button type="button" className={styles.choose} onClick={choose}>
+        Choose
       </button>
       <button type="button" className={styles.close} aria-label="Hide this note" onClick={() => setHidden({ doc, count: waiting })}>
         <NexIcon name="close" size={12} />

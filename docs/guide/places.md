@@ -30,6 +30,14 @@ can switch between, say, "Wired only" and "Everything" with one click.
 > documentation and lists alike. Tick **Include what is on them** in the Export window to have
 > them in it. The project file always has every layer.
 
+### Gear that is only in the rack
+
+If power strips, panels or shelves lie on your diagram, a line under the layers says how many:
+**Only in the rack**. Its eye hides them. That is a view only: nothing is deleted, a
+[saved view](views.md#save-a-view) remembers it, and an [export](export.md#options) still has them
+unless you say otherwise there. To take one off the diagram for good, use
+[**Take off the diagram**](devices.md#network-rack-or-both).
+
 ## Locations
 
 Locations record where racks and devices stand: the site, the building, the floor, the room.
@@ -48,7 +56,7 @@ The list is at the bottom left in the Network Designer. In the Rack Designer it 
   racks](areas.md#rooms).
 - **A device**: choose its **Place** in the Inspector, under **Location & Notes**. The field is
   there once the project has a location. A device in a rack stands where its rack does, unless
-  you say otherwise.
+  you say otherwise. With several selected, one choice sets the place of all.
 
 ### Give many racks a site at once
 
@@ -61,7 +69,8 @@ The list is at the bottom left in the Network Designer. In the Rack Designer it 
 NexMap makes a site for each different name and puts the racks in it. It is one step to
 undo, and what you typed in **Site** stays.
 
-Click a site to select everything that stands there.
+Click a site to select everything that stands there. The button beside **Locations** opens the
+[sites overview](sites.md).
 
 If you type the same site name for another rack later, convert again. The rack joins the site
 that is already there.
@@ -87,4 +96,4 @@ that is already there.
 | Record the room of a device | Its **Place** |
 | Note where something is in your own words | The device's **Location** field |
 | Get full port addresses for cables and labels | A site in **Locations** |
-| See the design by site | [Color by](views.md#colour-the-diagram) Site |
+| See the design by site | The [sites overview](sites.md), or [Color by](views.md#colour-the-diagram) Site |

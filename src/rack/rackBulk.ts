@@ -2,8 +2,8 @@
  * Bulk-edit helpers for the rack designer. Selecting N devices and stamping a field on all
  * of them is the biggest "easier to manage" lever, but bulk writes are dangerous: an
  * accidental structural field (ru, rackId, type) applied to 20 devices could scramble a
- * layout. So the allowlist below is the ONLY surface bulk edit can touch — inventory and
- * power-feed metadata, never geometry. Pure; the store action applies the picked patch as
+ * layout. So the allowlist below is the ONLY surface bulk edit can touch — inventory,
+ * power-feed and where it belongs, never geometry. Pure; the store action applies the picked patch as
  * one transaction.
  */
 import type { Device } from '@/model/types';
@@ -16,6 +16,7 @@ export const BULK_EDITABLE_FIELDS = [
   'warrantyExpiry',
   'powerFeed',
   'priceUsd',
+  'topologyRole',
 ] as const;
 
 export type BulkEditableField = (typeof BULK_EDITABLE_FIELDS)[number];

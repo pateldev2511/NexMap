@@ -46,9 +46,11 @@ place of the dots. For how the tab works, see
 | Interface … carries … links — a physical port usually has one. | Warning | Give each connection its own port |
 | The link … to … joins ports that don't fit. … | Warning | The plugs don't go together, such as RJ45 and a power inlet. Choose other ports, or correct the port's **Media / kind**. [What fits what](cabling.md#only-ports-that-fit) |
 | The cable … to … joins ports that don't fit. … | Warning | The same for a cable in a rack. Move its plug, or delete it |
-| … has no logical connections. | Info | Connect it, or leave it if it stands alone on purpose. For gear that never has links, set **Network role** to **Physical-only asset** |
-| … is cabled in the rack but has no link in the network diagram. | Info | Draw the connection, so that the diagram matches the rack |
-| … passive rack assets (power, cable management, panels) are not expected to have network links. | Info | Nothing. One line that explains why those are not listed |
+| … has no logical connections. | Info | Connect it, or leave it if it stands alone on purpose. For gear that never has links, set **Belongs** to **Only in the rack** |
+| … has no link on the network diagram and no cable in its rack. | Info | It is mounted and nothing is connected to it. Cable it, or draw its link |
+| … is cabled in its rack but has no link on the network diagram. | Info | Draw the connection, so that the diagram matches the rack |
+| … are cabled in their racks but not on the network diagram. | Info | Press **Put on the diagram**. They come with the links their cables make |
+| … devices belong only in their racks (power, cable management, panels) and need no network links. | Info | Nothing. One line that explains why those are not listed |
 
 A missing device or port only happens in files that were changed or made by another
 program. The app cleans up after itself when you delete something.

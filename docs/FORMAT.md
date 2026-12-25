@@ -58,10 +58,16 @@ The authoritative TypeScript types live in
   source, 1 at the target). Builds that don't know a value ignore it.
 - **Rack cables are physical, links are logical.** A `RackCable` joins two
   mounted devices' ports; the patch planner relates the two.
+- **Where a device belongs** is optional: `Device.topologyRole` is `logical` (on the network),
+  `physical-only` (only in its rack) or `both`. Without it, NexMap works it out, and doesn't write the
+  answer to the file. Builds that don't know `both` work it out.
+- **The frame of a site** that tidying by site draws is an ordinary zone whose `extra.siteFrame` is the
+  key of that site. A view's optional `hideRackOnly` hides gear that belongs only in a rack.
 - **Racks on a wall and rooms need no fields of their own.** A rack hangs on a
   wall when `postType` is `wall`; a `presetId` that starts with `wall-open` makes
   it an open frame, and one that starts with `bracket` a vertical bracket, whose U1 is at the wall
-  and whose `depthMm` is its length down the wall. Builds that don't know brackets show a wall cabinet
+  and whose `depthMm` is its length along the wall. Its ports point up, or where the optional `portsFace` says:
+  `down`, `left` or `right`, seen from the room. Builds that don't know brackets show a wall cabinet
   of that height and keep the `presetId`. Its room is the nearest `room` round its `locationId`, or that
   location itself. The place's `extra` may hold `roomColor` (`#rrggbb`), `rackRoom` (`true`: it stays
   among the racks when it is empty) and `rackRoomAt` (which room of the row it is while it is empty,

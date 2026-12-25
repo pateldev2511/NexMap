@@ -1,0 +1,101 @@
+.small {
+  width: min(500px, 100%);
+}
+
+.form {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.form p {
+  margin: 0 0 14px;
+  color: var(--chrome-fg-muted);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.row select,
+.search {
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--chrome-fg);
+  font: inherit;
+}
+
+.search {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.check {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  min-height: 28px;
+  padding: 3px 0;
+}
+
+.check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+}
+
+.check small {
+  display: block;
+  color: var(--chrome-fg-muted);
+  font-size: 12px;
+}
+
+.form .note {
+  margin: 12px 0 0;
+  color: var(--chrome-fg);
+}
+
+.gear {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.gear legend {
+  padding: 0;
+}
+
+.gear p {
+  margin: 0 0 4px;
+  padding-left: 25px;
+  font-size: 12px;
+}
+
+.gear ul {
+  margin: 0;
+  padding: 0 0 0 25px;
+  list-style: none;
+}
+
+@media (max-width: 720px) {
+  .check {
+    min-height: 40px;
+    align-items: center;
+  }
+  .check input {
+    margin: 0;
+  }
+  .row select,
+  .search {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

@@ -1,8 +1,10 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectStore, type Projection } from '@/store/projectStore';
 import {
+  WHOLE_LEFT_OUT,
   exportDiagramSvg,
   formatHasScope,
+  handoffPlan,
   runExport,
   withoutLayers,
   sceneNetworkDoc,
@@ -10,8 +12,9 @@ import {
   type ExportOptions,
   type ExportScene,
 } from '@/io/export';
-import { MIN_LEGIBLE_PT, drawingArea, viewBoxOf, type PageSize } from '@/io/export/pdf';
-import { drawnAt, planAreas, planSheets, suggestPages, type PdfPages } from '@/io/export/pdfPages';
+import { ExportStopped, MIN_LEGIBLE_PT, drawingArea, viewBoxOf, type PageSize } from '@/io/export/pdf';
+import { drawnAt, planSheets, type PdfPages, type SplitBy } from '@/io/export/pdfPages';
+import { readable, waysToSplit } from '@/io/export/handoff';
 import { RasterSizeError } from '@/io/export/raster';
 import { documentRules } from '@/io/export/rulesReport';
 import { networkDocToMarkdown, type DocSection } from '@/io/export/networkDoc';
@@ -21,7 +24,9 @@ import { COLOUR_BY, type ColourBy } from '@/model/colourBy';
 import { lockForCopy } from '@/persistence/passwordPrompt';
 import { keys } from '@/lib/platform';
 import { isParked } from '@/model/parked';
+import { belongs } from '@/model/topologyRole';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { HandoffPages } from './HandoffPages';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
 
@@ -62,6 +67,9 @@ function sectionRows(s: DocSection): number {
 }
 
 const MD_PREVIEW_LINES = 120;
+const NO_WAYS: ReturnType<typeof waysToSplit> = [];
+/** Zones were the first parts a PDF could be split by, and keep the name they had. */
+const pagesFor = (by: SplitBy): PdfPages => (by === 'zones' ? 'areas' : by);
 
 type Scope = 'all' | 'selection';
 type ExportMessage = { tone: 'success' | 'warning' | 'error'; text: string };
@@ -75,6 +83,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const [format, setFormat] = useState<ExportFormat>('png');
   const [scope, setScope] = useState<Scope>('all');
   const [withHidden, setWithHidden] = useState(false);
+  const [withRackOnly, setWithRackOnly] = useState(true);
   const [scale, setScale] = useState(2);
   const [transparent, setTransparent] = useState(true);
   const [bgColor, setBgColor] = useState('#ffffff');
@@ -123,6 +132,15 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const leftOut = `${hidden.count} item${hidden.count === 1 ? '' : 's'} on hidden layers`;
   const without = !withHidden && hidden.count > 0 && effectiveScope === 'all' && format !== 'csv-rules';
 
+  // Gear drawn on the diagram that belongs only in a rack. Hiding it on the canvas changes
+  // nothing here: an export has it until somebody says otherwise.
+  const rackOnly = useMemo(() => {
+    void rev;
+    return new Set(store().devicesAll().filter((d) => !isParked(d) && belongs(d) === 'rack').map((d) => d.id));
+  }, [rev, store]);
+  const hasRackOnly = rackOnly.size > 0 && hasScope && !isCsv && effectiveScope === 'all';
+  const noRackOnly = hasRackOnly && !withRackOnly;
+
   // Scope the scene to the selection if requested (and the format honors a scope).
   const scene = useMemo((): ExportScene => {
     void rev;
@@ -141,8 +159,15 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       rules: documentRules(doc, leaveOut),
       hiddenLayers: leaveOut,
     };
-    if (effectiveScope === 'all')
-      return withoutLayers({ devices: allD, links: allL, objects: allO, ...whole }, leaveOut);
+    if (effectiveScope === 'all') {
+      const all = withoutLayers({ devices: allD, links: allL, objects: allO, ...whole }, leaveOut);
+      if (!noRackOnly) return all;
+      return {
+        ...all,
+        devices: all.devices.filter((d) => !rackOnly.has(d.id)),
+        links: all.links.filter((l) => !rackOnly.has(l.sourceId) && !rackOnly.has(l.targetId)),
+      };
+    }
     const sel = new Set(selection);
     const selectedLinks = allL.filter((l) => sel.has(l.id));
     const endpointIds = new Set<string>();
@@ -162,7 +187,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           sel.has(l.targetId)),
     );
     return { devices, links, objects, ...whole };
-  }, [effectiveScope, selection, store, rev, projectName, leaveOut]);
+  }, [effectiveScope, selection, store, rev, projectName, leaveOut, noRackOnly, rackOnly]);
 
   // Artwork loads off the render path; until then the preview shows lettered tiles.
   const [sprites, setSprites] = useState<SpriteData>();
@@ -180,18 +205,26 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
 
   // How a PDF would come out, to suggest pages that can be read and say what each choice gives.
   const [pageSize, setPageSize] = useState<PageSize>(() => (/^en-(US|CA)$/i.test(navigator.language) ? 'letter' : 'a4'));
-  const [orientation, setOrientation] = useState<Orientation>('landscape');
+  const [orientation, setOrientation] = useState<Orientation>('best');
   const [pages, setPages] = useState<PdfPages | null>(null);
+  const [skipPages, setSkipPages] = useState<ReadonlySet<string>>(WHOLE_LEFT_OUT);
+  const [arrange, setArrange] = useState(true);
+  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+  const stopped = useRef(false);
   const layout = useMemo(() => {
-    const none = { namePt: Infinity, sheets: 1, areas: null, suggest: 'one' as PdfPages };
+    const none = { namePt: Infinity, sheets: 1, ways: NO_WAYS, suggest: 'one' as PdfPages };
     if (format !== 'pdf' || scene.devices.length === 0) return none;
     const whole = viewBoxOf(exportDiagramSvg(scene, { ...PREVIEW_BASE, format, background: '#ffffff', includeLabels, projection, modern, colour }));
-    const room = drawingArea({ pageSize, orientation });
-    const areas = planAreas(scene, scene.doc);
+    const rooms = (orientation === 'best' ? (['landscape', 'portrait'] as const) : [orientation]).map((o) => drawingArea({ pageSize, orientation: o }));
+    const large = (r: { w: number; h: number }) => 11 * Math.min(r.w / whole.w, r.h / whole.h);
+    const room = rooms.reduce((a, b) => (large(b) > large(a) * 1.08 ? b : a));
+    const ways = waysToSplit(scene);
     const { sheets } = planSheets(whole, room, scene.devices.map((d) => drawnAt(d, projection === 'iso')));
-    return { namePt: 11 * Math.min(room.w / whole.w, room.h / whole.h), sheets: sheets.length, areas, suggest: suggestPages(whole, room, areas) };
+    const namePt = large(room);
+    const suggest: PdfPages = namePt >= MIN_LEGIBLE_PT ? 'one' : ways[0] ? pagesFor(ways[0].by) : 'sheets';
+    return { namePt, sheets: sheets.length, ways, suggest };
   }, [format, scene, includeLabels, projection, modern, colour, pageSize, orientation]);
-  const possible = (p: PdfPages) => p === 'one' || (p === 'areas' ? !!layout.areas : layout.sheets > 1);
+  const possible = (p: PdfPages) => p === 'one' || (p === 'sheets' ? layout.sheets > 1 : layout.ways.some((w) => pagesFor(w.by) === p));
   const pagesNow = pages && possible(pages) ? pages : layout.suggest;
 
   // One option set for the preview AND the export, so the file is what you saw.
@@ -206,14 +239,33 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       pageSize,
       orientation,
       pages: pagesNow,
+      skipPages,
+      arrange,
       fileName,
       projection,
       health: highlightHealth ? health : null,
       modern,
       colour,
     }),
-    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, pageSize, orientation, pagesNow, fileName, projection, highlightHealth, health, modern, colour],
+    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, pageSize, orientation, pagesNow, skipPages, arrange, fileName, projection, highlightHealth, health, modern, colour],
   );
+  // Every page of a handoff, as it will print: the window shows them, and says which can't be read.
+  const by = format === 'pdf' ? (layout.ways.find((w) => pagesFor(w.by) === pagesNow)?.by ?? null) : null;
+  const issues = useProjectStore((s) => s.issues);
+  const planOpts = useMemo(
+    (): ExportOptions => ({
+      ...PREVIEW_BASE, format: 'pdf', background: '#ffffff', includeLabels, projection, health: highlightHealth ? health : null, modern, colour, sprites,
+      pageSize, orientation, arrange,
+    }),
+    [includeLabels, projection, highlightHealth, health, modern, colour, sprites, pageSize, orientation, arrange],
+  );
+  const planInput = useDeferredValue(useMemo(() => ({ scene: { ...scene, issues }, opts: planOpts, by }), [scene, issues, planOpts, by]));
+  const planned = useMemo(() => (planInput.by && planInput.scene.devices.length > 0 ? handoffPlan(planInput.scene, planInput.opts, planInput.by) : null), [planInput]);
+  // Ticks answer at once: leaving a page out draws nothing again.
+  const plan = useMemo(() => planned && planned.map((p) => ({ ...p, skipped: skipPages.has(p.key) })), [planned, skipPages]);
+  const showPlan = by !== null && plan !== null && plan.length > 0;
+  const told = showPlan ? readable(plan, { pageSize, arrange }) : null;
+  const noPages = showPlan && plan.every((p) => p.skipped);
   // The preview only depends on what changes the SVG: the scope and these render
   // fields. Scale, quality, filename and page settings never do, so they are kept
   // out of the memo's inputs (by primitive fields) and cost no re-serialisation.
@@ -251,11 +303,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const previewStale = deferredInput !== previewInput;
   const previewUrl = useMemo(
     () =>
-      isDoc
+      isDoc || by
         ? ''
         : 'data:image/svg+xml;charset=utf-8,' +
           encodeURIComponent(exportDiagramSvg(deferredInput.scene, deferredInput.opts)),
-    [deferredInput, isDoc],
+    [deferredInput, isDoc, by],
   );
 
   async function doExport() {
@@ -264,19 +316,28 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setMsg(null);
     try {
-      const outcome = await runExport({ ...scene, lock: kept.lock }, opts);
+      stopped.current = false;
+      const outcome = await runExport({ ...scene, issues, lock: kept.lock }, opts, (done, of) => {
+        setProgress({ done, of });
+        return !stopped.current;
+      });
       setMsg(
         outcome.warning
           ? { tone: 'warning', text: outcome.warning }
           : { tone: 'success', text: `Exported ${outcome.fileName}${without ? `. Left out ${leftOut}` : ''}` },
       );
     } catch (e) {
+      if (e instanceof ExportStopped) {
+        setMsg({ tone: 'warning', text: 'Stopped. No file was made.' });
+        return;
+      }
       const reason = (e as Error).message.replace(/[.\s]+$/, '');
       const remedy =
         e instanceof RasterSizeError ? ' Export SVG instead: it is vector and has no size limit.' : '';
       setMsg({ tone: 'error', text: `Export failed: ${reason}.${remedy}` });
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -350,7 +411,22 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {!isCsv && !isDoc && (
+          {showPlan && !empty && (
+            <HandoffPages
+              pages={plan}
+              pageSize={pageSize}
+              onSkip={(key, out) =>
+                setSkipPages((s) => {
+                  const next = new Set(s);
+                  if (out) next.add(key);
+                  else next.delete(key);
+                  return next;
+                })
+              }
+            />
+          )}
+
+          {!isCsv && !isDoc && !(showPlan && !empty) && (
             <div
               style={{
                 marginBottom: 12,
@@ -421,7 +497,17 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               </>
             )}
 
-            {isRaster && (
+            {hasRackOnly && (
+              <>
+                <label>Rack-only gear</label>
+                <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input type="checkbox" checked={withRackOnly} onChange={(e) => setWithRackOnly(e.target.checked)} />
+                  Include what is only in the rack ({rackOnly.size} on the diagram)
+                </label>
+              </>
+            )}
+
+            {isRaster && !(format === 'pdf' && pagesNow !== 'one') && (
               <>
                 <label>Scale / DPI</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -547,11 +633,11 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                     Everything on one page{layout.namePt < MIN_LEGIBLE_PT ? ` (names print at ${Math.max(1, Math.round(layout.namePt))} pt)` : ''}
                   </option>
                   {layout.sheets > 1 && <option value="sheets">Readable size, over {layout.sheets} sheets and an index</option>}
-                  {layout.areas && (
-                    <option value="areas">
-                      A page for each area: {layout.areas.length} and an overview
+                  {layout.ways.map((w) => (
+                    <option key={w.by} value={pagesFor(w.by)}>
+                      A page for each {w.label}: {w.areas.length} and an overview
                     </option>
-                  )}
+                  ))}
                 </select>
                 <label htmlFor="export-paper">Paper</label>
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -561,10 +647,20 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                     <option value="a3">A3</option>
                   </select>
                   <select aria-label="Orientation" value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)}>
+                    <option value="best">Turned to fit</option>
                     <option value="landscape">Landscape</option>
                     <option value="portrait">Portrait</option>
                   </select>
                 </div>
+              </>
+            )}
+            {by && (
+              <>
+                <label>Small text</label>
+                <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input type="checkbox" checked={arrange} onChange={(e) => setArrange(e.target.checked)} />
+                  Arrange a page anew where its text would be too small. Only on paper
+                </label>
               </>
             )}
             <label htmlFor="export-filename">Filename</label>
@@ -604,6 +700,24 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
               </div>
             )}
           </div>
+          {told?.advice && (
+            <div className={styles.summary} role="status" style={{ color: 'var(--sev-warn)' }}>
+              <div className={styles.messageLine}>
+                <NexIcon name="warning" />
+                <span>{told.advice}</span>
+              </div>
+            </div>
+          )}
+          {format === 'pdf' && pagesNow === 'one' && layout.namePt < MIN_LEGIBLE_PT && (
+            <div className={styles.summary} role="status" style={{ color: 'var(--sev-warn)' }}>
+              <div className={styles.messageLine}>
+                <NexIcon name="warning" />
+                <span>
+                  On one page the names print at about {Math.max(1, Math.round(layout.namePt))} pt, too small to read. Choose more <b>Pages</b>, or larger paper.
+                </span>
+              </div>
+            </div>
+          )}
           {msg && (
             <div
               className={styles.summary}
@@ -624,15 +738,20 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <div className={styles.foot}>
+          {progress && progress.of > 1 && (
+            <button className={styles.btn} onClick={() => (stopped.current = true)}>
+              Stop
+            </button>
+          )}
           <button className={styles.btn} onClick={onClose}>
             Close
           </button>
           <button
             className={`${styles.btn} ${styles.primary}`}
             onClick={doExport}
-            disabled={busy || (empty && !isCsv)}
+            disabled={busy || (empty && !isCsv) || noPages}
           >
-            {busy ? 'Exporting…' : 'Export'}
+            {progress ? `Page ${progress.done} of ${progress.of}…` : busy ? 'Exporting…' : 'Export'}
           </button>
         </div>
       </div>

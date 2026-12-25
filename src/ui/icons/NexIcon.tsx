@@ -64,6 +64,7 @@ export type NexIconName =
   | 'effects-off'
   | 'trash'
   | 'history'
+  | 'sites'
   | 'search';
 
 interface NexIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
@@ -72,6 +73,15 @@ interface NexIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
 }
 
 const ICONS: Record<NexIconName, ReactNode> = {
+  // Places on a map, and what joins them.
+  sites: (
+    <>
+      <rect x="9" y="3.5" width="6" height="5" rx="1" />
+      <rect x="3.5" y="15.5" width="6" height="5" rx="1" />
+      <rect x="14.5" y="15.5" width="6" height="5" rx="1" />
+      <path d="M12 8.5v3.5M6.5 15.5V12h11v3.5" />
+    </>
+  ),
   group: (
     <>
       <rect x="4" y="4" width="9" height="9" rx="1" />

@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { BottomPanel } from './BottomPanel';
 import { Inspector } from '@/ui/Inspector/Inspector';
 import { useProjectStore } from '@/store/projectStore';
+import { GUIDED_EXAMPLE, buildTemplate } from '@/model/templates';
+import { useGuided } from '@/ui/guided';
 
 const s = () => useProjectStore.getState();
 beforeEach(() => {
@@ -97,5 +99,45 @@ describe('Validation · open the field to fix', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Device has no name.' }));
     expect(s().focusTarget).toBe(a);
     expect(s().focusTick).toBe(before + 1);
+  });
+});
+
+describe('Validation · the guided example', () => {
+  const open = () => {
+    s().loadDoc(buildTemplate(GUIDED_EXAMPLE.key, '2026-01-01T00:00:00.000Z'));
+    useGuided.getState().start();
+  };
+  const finding = () => screen.findByRole('button', { name: /^Gateway 198\.51\.100\.1 is outside/ });
+
+  it('opens on its finding with the keyboard on it, leads to the field, and says when it is fixed', async () => {
+    open(); // before the panel, which loads later, is there
+    render(<BottomPanel />);
+    const found = await finding();
+    await waitFor(() => expect(document.activeElement).toBe(found));
+    expect(screen.getByText(/Step 1 of 2/)).toBeTruthy();
+    fireEvent.click(found);
+    expect(screen.getByText(/Step 2 of 2/)).toBeTruthy();
+    const gateway = screen.getByLabelText('Gateway') as HTMLInputElement;
+    expect(document.activeElement).toBe(gateway);
+    fireEvent.change(gateway, { target: { value: GUIDED_EXAMPLE.fixedGateway } });
+    act(() => s().runValidation());
+    expect(screen.getByText(/^Fixed\.$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close these steps' }));
+    expect(screen.queryByText(/^Fixed\.$/)).toBeNull();
+  });
+
+  it('takes the focus once, and ends with another project', async () => {
+    render(<BottomPanel />);
+    act(open);
+    const found = await finding();
+    await waitFor(() => expect(document.activeElement).toBe(found));
+    const tab = screen.getByRole('button', { name: /^Validation/ });
+    fireEvent.click(screen.getByRole('button', { name: /^Inventory/ }));
+    tab.focus();
+    fireEvent.click(tab);
+    await finding();
+    expect(document.activeElement).toBe(tab);
+    act(() => s().newProject('2026-01-01T00:00:00.000Z'));
+    expect(screen.queryByText(/Step \d of 2/)).toBeNull();
   });
 });

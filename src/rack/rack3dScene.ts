@@ -388,7 +388,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     const rail = slot.mount === 'rail';
     const full = isFullDepth(d.type);
     // What hangs from a bracket is as long as it is deep.
-    const len = spot.bracket && !rail ? Math.min(hangs(rack, d).px, spot.base + spot.faceZ * 2 - 30) : chassisLength(d, spot.faceZ * 2);
+    const len = spot.bracket && !rail ? Math.min(hangs(rack, d).px, spot.bracket === 'up' || spot.bracket === 'down' ? spot.top - 30 : BAY_W + spot.faceZ) : chassisLength(d, spot.faceZ * 2);
     const front = artSvg(d, r.w, r.h, 'front');
     const rear = full && !rail ? artSvg(d, r.w, r.h, 'rear') : '';
     const sig = `${spot.x},${spot.base},${spot.z},${spot.faceZ},${spot.bracket}|${r.x},${r.y}|${rack.ruHeight}|${slot.side}|${len}|${d.type}|${d.name}|${front}|${rear}`;
@@ -450,7 +450,7 @@ export function createRackScene(container: HTMLElement): RackScene {
         normal: new THREE.Vector3(0, 0, flip).transformDirection(spot.frame),
         turn: mesh.quaternion.clone(),
         spot,
-        top: spot.bracket ? spot.base + spot.faceZ * 2 : spot.base + rack.ruHeight * U_PX,
+        top: spot.top,
         power: power.has(portKey(p)),
         w: p.w,
         h: p.h,
@@ -564,18 +564,22 @@ export function createRackScene(container: HTMLElement): RackScene {
     const { tall } = plan;
     // Faces that point up are looked at from above; and with nothing but brackets there is
     // only bare wall under them, which would take the room from what is to be seen.
-    const up = plan.spots.some((x) => x.bracket);
-    const onlyUp = up && plan.spots.every((x) => x.bracket);
-    const lowest = onlyUp ? Math.min(...plan.spots.map((x) => x.base)) - 60 : 0;
+    const up = plan.spots.some((x) => x.bracket === 'up');
+    const onlyBrackets = plan.spots.every((x) => x.bracket);
+    const onlyUp = plan.spots.every((x) => x.bracket === 'up');
+    // Ports to the left are looked at from there.
+    const hand = plan.spots.length > 0 && plan.spots.every((x) => x.bracket === 'left') ? -1 : 1;
+    const aside = onlyBrackets && plan.spots.every((x) => x.bracket === 'left' || x.bracket === 'right');
+    const lowest = onlyBrackets ? Math.min(...plan.spots.map((x) => x.base)) - 60 : 0;
     const box = new THREE.Box3(
-      new THREE.Vector3(-wideHalf, lowest, onlyUp ? WALL_Z : -DEPTH / 2).multiplyScalar(SCALE),
-      new THREE.Vector3(wideHalf, onlyUp ? Math.max(...plan.spots.map((x) => x.base + x.faceZ * 2)) : tall, onlyUp ? WALL_Z + 200 : DEPTH / 2).multiplyScalar(SCALE),
+      new THREE.Vector3(-wideHalf, lowest, onlyBrackets ? WALL_Z : -DEPTH / 2).multiplyScalar(SCALE),
+      new THREE.Vector3(wideHalf, onlyBrackets ? Math.max(...plan.spots.map((x) => x.top)) : tall, onlyBrackets ? WALL_Z + 200 : DEPTH / 2).multiplyScalar(SCALE),
     );
     const s = box.getSize(new THREE.Vector3());
     const c = box.getCenter(new THREE.Vector3());
     c.y -= s.y * 0.05; // leave room for the controls along the bottom edge
     const dir = {
-      angle: new THREE.Vector3(0.62, onlyUp ? 1.25 : up ? 0.75 : 0.3, 1),
+      angle: new THREE.Vector3(aside ? 1.3 * hand : 0.62, onlyUp ? 1.25 : up ? 0.75 : 0.3, 1),
       front: new THREE.Vector3(0, onlyUp ? 3 : 0.02, 1),
       rear: new THREE.Vector3(0, 0.02, -1),
     }[preset].normalize();

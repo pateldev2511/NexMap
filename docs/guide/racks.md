@@ -149,11 +149,15 @@ check for one. When you want one, press **Add a network diagram** in the top bar
 Designer opens and gives you the choice:
 
 - **Add … devices to the diagram** brings in the network gear from your racks.
+- **Choose which** lets you pick, one by one. It has the power strips and panels too: what you add
+  is in the rack and on the diagram from then on.
 - **Start with an empty diagram** leaves the drawing to you.
 
 If you take your gear along, NexMap arranges it from
 the edge of the network downwards and connects them the way they are cabled. Power strips,
-UPS units, patch panels and cable managers stay in the rack.
+UPS units without an address, patch panels and cable managers stay in the rack. For each device you
+can [say otherwise](devices.md#network-rack-or-both). Both designers show the same device, so nothing is
+in your lists twice.
 
 What you had already drawn doesn't move, and one undo takes it back. Rack gear you add later
 is offered in a small note above the diagram, and the command **Add rack gear to the diagram**

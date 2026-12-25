@@ -34,6 +34,8 @@ export interface LayoutOptions {
   compGap?: number;
   /** Wrap component packing to a new row past this width. */
   rowWidth?: number;
+  /** A row wider than this goes on in the next one, set between the devices above it. */
+  maxRow?: number;
   /** Grid size to snap final coordinates to. */
   grid?: number;
   /** Margin from the origin. */
@@ -52,6 +54,7 @@ export function autoLayoutPositions(
   const rowWidth = opts.rowWidth ?? 1400;
   const grid = opts.grid ?? 16;
   const margin = opts.margin ?? 40;
+  const maxRow = opts.maxRow ?? Infinity;
 
   const pos = new Map<string, { x: number; y: number }>();
   if (nodes.length === 0) return pos;
@@ -147,7 +150,11 @@ export function autoLayoutPositions(
     const maxDepth = Math.max(...depth.values());
     const drawn: string[][] = Array.from({ length: maxDepth + 1 }, () => []);
     for (const id of comp) drawn[depth.get(id)!]!.push(id);
-    const layers = orderRows(drawn, adj);
+    const ordered = orderRows(drawn, adj);
+    const parts = ordered.map((row) => wrapRow(row, (id) => byId.get(id)!.width + hGap, maxRow));
+    const layers = parts.flat();
+    // The rows after the first of a long one hang on the same devices, so they stay close.
+    const continued = parts.flatMap((p) => p.map((_, i) => i < p.length - 1));
 
     const rowH = layers.map((layer) =>
       Math.max(...layer.map((id) => byId.get(id)!.height)),
@@ -160,12 +167,14 @@ export function autoLayoutPositions(
 
     let y = 0;
     for (let d = 0; d < layers.length; d++) {
-      let x = (compW - layerW[d]!) / 2;
+      // As long as the row above it goes on from: half a step aside, or its links run behind that one.
+      const under = d > 0 && continued[d - 1] && layers[d]!.length % 2 === layers[d - 1]!.length % 2;
+      let x = (compW - layerW[d]!) / 2 + (under ? (byId.get(layers[d]![0]!)!.width + hGap) / 2 : 0);
       for (const [i, id] of layers[d]!.entries()) {
         local.set(id, { x, y });
         x += byId.get(id)!.width + gapAfter(layers[d]!, i);
       }
-      y += rowH[d]! + vGap;
+      y += rowH[d]! + (continued[d] ? vGap * 0.6 : vGap);
     }
     return { local, w: compW, h: Math.max(0, y - vGap) };
   }
@@ -202,6 +211,15 @@ export function autoLayoutPositions(
     });
   }
   return pos;
+}
+
+/** A row in as many parts of about the same length as it takes to keep each this short. */
+function wrapRow(row: string[], step: (id: string) => number, max: number): string[][] {
+  const wide = row.reduce((s, id) => s + step(id), 0);
+  const n = Math.min(row.length, Math.ceil(wide / max));
+  if (!(n > 1)) return [row];
+  const size = Math.ceil(row.length / n);
+  return Array.from({ length: Math.ceil(row.length / size) }, (_, i) => row.slice(i * size, (i + 1) * size));
 }
 
 /** Named as one set: the same but for the number at the end. */

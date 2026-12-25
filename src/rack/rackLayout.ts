@@ -10,7 +10,7 @@ import type { Device, Rack } from '@/model/types';
 import type { RackArea } from './areas';
 import { railChannel, slotOf, topU } from './rackModel';
 import { BRACKET_LENGTH_MM } from './rackTypes';
-import { isBracket, isOnWall } from './wall';
+import { facing, isBracket, isOnWall, isSideways } from './wall';
 
 /** Pixels per rack unit. Generous so a 1U panel + its jacks read clearly. */
 export const U_PX = 30;
@@ -44,11 +44,16 @@ export const frameHeight = (rack: Pick<Rack, 'ruHeight'>): number => FRAME_PAD *
 export const bracketReach = (rack: Pick<Rack, 'depthMm'>): number =>
   Math.min(1200, Math.max(120, rack.depthMm ?? BRACKET_LENGTH_MM)) * PX_PER_MM;
 
+/** Above and below the gear of a bracket that lies on its side. */
+export const SIDE_PAD = 16;
+/** How much of the wall a bracket takes, top to bottom: its length, or the width of the gear when that lies on its side. */
+export const bracketTall = (rack: Pick<Rack, 'depthMm' | 'portsFace'>): number => (isSideways(rack) ? BAY_W + SIDE_PAD * 2 : bracketReach(rack));
+
 /** Full pixel size of the rack (frame + gutter + bay), front view, with what hangs from a bracket. */
 export function cabinetSize(rack: Rack): { width: number; height: number } {
   return {
     width: FRAME_PAD * 2 + GUTTER_PX + BAY_W,
-    height: frameHeight(rack) + (isBracket(rack) ? bracketReach(rack) : 0),
+    height: frameHeight(rack) + (isBracket(rack) ? bracketTall(rack) : 0),
   };
 }
 
@@ -80,7 +85,7 @@ const BRACKET_CUT_PX = 330;
  * and `cut` says so.
  */
 export function rackLifts(racks: readonly Rack[]): { lifts: number[]; cut: boolean } {
-  const lift = (r: Rack) => (isBracket(r) ? BRACKET_TOP_PX - bracketReach(r) : REACH_PX - cabinetSize(r).height);
+  const lift = (r: Rack) => (isBracket(r) ? (facing(r) === 'up' ? BRACKET_TOP_PX : REACH_PX) - bracketTall(r) : REACH_PX - cabinetSize(r).height);
   const lifts = racks.map((r) => (isOnWall(r) ? Math.max(LOWEST_PX, lift(r)) : 0));
   const low = Math.min(...lifts);
   const least = racks.some(isBracket) ? BRACKET_CUT_PX : CUT_PX;

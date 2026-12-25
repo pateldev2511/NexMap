@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { TEMPLATES, buildTemplate, buildTemplateObjects } from './templates';
+import { GUIDED_EXAMPLE, TEMPLATES, buildTemplate, buildTemplateObjects } from './templates';
+import { calloutPlainText } from './callout';
 import { validate } from './validate';
 import { blastRadius } from '@/sim/blastRadius';
 
 const LAYER = 'layer';
 const CENTER = { x: 400, y: 400 };
-const insertable = TEMPLATES.filter((t) => t.key !== 'blank');
+const insertable = TEMPLATES.filter((t) => t.key !== 'blank' && !t.guided);
 
 describe('buildTemplateObjects (Conductor insert)', () => {
   it('returns null for blank / unknown keys', () => {
@@ -79,5 +80,36 @@ describe('the redundant templates actually survive a single failure', () => {
     const r = blastRadius(devices, links, [web1.id]);
     // The web↔app mesh means losing one web node isolates nobody.
     expect(r.isolated.size).toBe(0);
+  });
+});
+
+describe('the guided example', () => {
+  const doc = () => buildTemplate(GUIDED_EXAMPLE.key, '2026-01-01T00:00:00.000Z');
+
+  it('is in the gallery beside Blank, and is never inserted into another diagram', () => {
+    expect(TEMPLATES.slice(0, 2).map((t) => [t.key, t.category, !!t.guided])).toEqual([['blank', 'general', false], [GUIDED_EXAMPLE.key, 'general', true]]);
+    expect(buildTemplateObjects(GUIDED_EXAMPLE.key, CENTER, LAYER)).toBeNull();
+  });
+
+  it('has exactly one finding, and none once the gateway is the address of the router', () => {
+    const d = doc();
+    const found = validate({ ...d });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ code: 'subnet-gateway-outside', objectIds: [d.subnets[0]!.id] });
+    const router = d.devices.find((x) => x.type === 'router')!;
+    expect(router.managementIp).toBe(GUIDED_EXAMPLE.fixedGateway);
+    d.subnets[0]!.gateway = GUIDED_EXAMPLE.fixedGateway;
+    expect(validate({ ...d })).toEqual([]);
+  });
+
+  it('explains the mistake in a note at the router', () => {
+    const d = doc();
+    const note = d.objects[0]!;
+    if (note.kind !== 'text') throw new Error('expected a note');
+    expect(note.anchor).toEqual({ type: 'device', id: d.devices.find((x) => x.type === 'router')!.id });
+    const text = calloutPlainText(note.blocks);
+    expect(text).toContain(GUIDED_EXAMPLE.wrongGateway);
+    expect(text).toContain(GUIDED_EXAMPLE.fixedGateway);
+    expect(note.y + note.height).toBeLessThan(260 - 20); // over the tree, not on it
   });
 });

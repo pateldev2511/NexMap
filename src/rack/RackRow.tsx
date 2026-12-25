@@ -86,7 +86,7 @@ import { portKey } from './portSnap';
 import { landingRect, moveLanding, type AimAt, type Landing } from './placing';
 import { useCabling, type CableGrip, type CablingHost } from './useCabling';
 import { isBracket, isOnWall, isShutBehind } from './wall';
-import { BRACKET_VIEW, bracketParts, hangsBelow } from './bracketArt';
+import { bracketParts, bracketView, hangsBelow } from './bracketArt';
 import styles from './RackDesigner.module.css';
 
 export interface RackRowProps extends RoomSignActions {
@@ -301,7 +301,7 @@ const RowScene = memo(function RowScene({
           }).join(''),
         }} />
         <text x={originX + size.width - 6} y={top - 7} textAnchor="end" fontSize={14} fontFamily="var(--font-ui)" fill="var(--chrome-fg-muted)">
-          {isBracket(rack) ? BRACKET_VIEW[face] : face === 'front' ? 'Front' : 'Rear'}
+          {isBracket(rack) ? bracketView(rack, face) : face === 'front' ? 'Front' : 'Rear'}
         </text>
         {dragRackId === rack.id && (
           <rect

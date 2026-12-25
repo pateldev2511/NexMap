@@ -193,6 +193,7 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
       postType: oneOf(r.postType, ['two-post', 'four-post', 'wall']),
       // It says how the rack is built (an open frame, a bracket). Only an id of NexMap's own goes along.
       presetId: match(r.presetId, /^(std|open|wide|wall|wall-open|bracket)-\d{1,4}u(-deep)?$/),
+      portsFace: oneOf(r.portsFace, ['down', 'left', 'right']),
       widthIn: oneOf(r.widthIn, [19, 23]),
       maxWatts: num(r.maxWatts),
       maxWeightKg: num(r.maxWeightKg),
@@ -236,7 +237,7 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
       weightKg: num(d.weightKg),
       depthMm: num(d.depthMm),
       rackAccessory: oneOf(d.rackAccessory, ['cable-manager', 'none']),
-      topologyRole: oneOf(d.topologyRole, ['logical', 'physical-only']),
+      topologyRole: oneOf(d.topologyRole, ['logical', 'physical-only', 'both']),
       airflow: oneOf(d.airflow, ['front-to-rear', 'rear-to-front', 'side']),
       powerFeed: oneOf(d.powerFeed, ['A', 'B', 'AB']),
       ratedAmps: num(d.ratedAmps),
@@ -311,6 +312,7 @@ export function redactDocument(doc: NexMapDocument, options: RedactOptions, now:
     name: `View ${i + 1}`,
     hiddenLayers: v.hiddenLayers.flatMap((l) => known(l) ?? []),
     projection: oneOf(v.projection, ['flat', 'iso', 'blueprint']),
+    hideRackOnly: bool(v.hideRackOnly),
   }));
 
   const dropped = { notes: 0, images: 0, rules: doc.invariants.length + doc.customRules.length };

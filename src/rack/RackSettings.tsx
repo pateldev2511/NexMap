@@ -7,7 +7,7 @@ import { positiveOrNone } from './numberField';
 import { slotOf, topU } from './rackModel';
 import { AreaPicker, StandChoice } from './AreaForms';
 import { areaIdOf, NO_AREA } from './areas';
-import { buildOf, isBracket, isOnWall, noRoomText, type Build } from './wall';
+import { FACINGS, buildOf, facing, isBracket, isOnWall, noRoomText, type Build } from './wall';
 import { BRACKET_MAX_U } from './rackTypes';
 import styles from './RackDesigner.module.css';
 
@@ -88,8 +88,29 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
           <option value="open">{isOnWall(rack) ? 'Open wall frame' : 'Open two-post rack'}</option>
           {isOnWall(rack) && <option value="bracket">Vertical bracket</option>}
         </select>
-        {isBracket(rack) && <small className={styles.note}>Holds gear upright against the wall, ports up. U1 is at the wall.</small>}
+        {isBracket(rack) && <small className={styles.note}>Holds gear flat against the wall. U1 is at the wall.</small>}
       </div>
+      {isBracket(rack) && (
+        <div className={styles.field}>
+          <label htmlFor="rack-faces">Ports face</label>
+          <select
+            id="rack-faces"
+            value={facing(rack)}
+            onChange={(e) => {
+              const to = e.target.value;
+              updateRack(rack.id, { portsFace: rack.portsFace }, { portsFace: to === 'up' ? undefined : (to as Rack['portsFace']) });
+              endEdit();
+            }}
+          >
+            {FACINGS.map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+          <small className={styles.note}>As you stand in front of the wall.</small>
+        </div>
+      )}
       <div className={styles.field}>
         <label htmlFor="rack-area">Room</label>
         <AreaPicker

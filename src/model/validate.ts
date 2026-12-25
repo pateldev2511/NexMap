@@ -725,11 +725,18 @@ function checkTrunkAccess(links: Link[]): ValidationIssue[] {
   return issues;
 }
 
+/** "a, b and c", or "a, b, c and 4 more". */
+function nameList(devices: readonly Device[]): string {
+  const names = devices.slice(0, devices.length > 4 ? 3 : 4).map((d) => d.name.trim() || 'an unnamed device');
+  const last = devices.length > 4 ? `${devices.length - 3} more` : names.pop()!;
+  return names.length ? `${names.join(', ')} and ${last}` : last;
+}
+
 /**
  * Rule: a network device with no logical link is likely orphaned. One that is cabled in
- * the rack says so instead. Passive rack assets (power, cable management, panels) are
- * not expected to have links: they get one summary line, with no object ids — it is a
- * note about the design, not something to open.
+ * the rack says so instead, on the diagram or not. Gear that belongs only in a rack (power,
+ * cable management, panels) needs no links: it gets one summary line, with no object ids —
+ * it is a note about the design, not something to open.
  */
 function checkOrphanedDevices(
   devices: Device[],
@@ -749,11 +756,16 @@ function checkOrphanedDevices(
     cabled.add(c.bEnd.deviceId);
   }
   const issues: ValidationIssue[] = [];
+  const notDrawn: Device[] = [];
   let passive = 0;
+  // Racks alone are a whole project: only beside a drawn network is something missing from it.
+  const drawn = devices.some((d) => !isParked(d));
   for (const d of devices) {
     if (connected.has(d.id)) continue;
-    // Not on the diagram yet: the canvas offers to add it, which is the thing to do about it.
-    if (isParked(d)) continue;
+    if (isParked(d)) {
+      if (drawn && expectsLogicalLinks(d) && cabled.has(d.id)) notDrawn.push(d);
+      continue;
+    }
     if (!expectsLogicalLinks(d)) {
       passive += 1;
     } else if (cabled.has(d.id)) {
@@ -761,7 +773,7 @@ function checkOrphanedDevices(
         id: issueId(),
         severity: 'info',
         code: 'cabled-no-logical-link',
-        message: `${d.name} is cabled in the rack but has no link in the network diagram.`,
+        message: `${d.name} is cabled in its rack but has no link on the network diagram.`,
         objectIds: [d.id],
       });
     } else {
@@ -769,10 +781,22 @@ function checkOrphanedDevices(
         id: issueId(),
         severity: 'info',
         code: 'orphaned-device',
-        message: `${d.name} has no logical connections.`,
+        message:
+          d.rackId && rackCables.length > 0
+            ? `${d.name} has no link on the network diagram and no cable in its rack.`
+            : `${d.name} has no logical connections.`,
         objectIds: [d.id],
       });
     }
+  }
+  if (notDrawn.length > 0) {
+    issues.push({
+      id: issueId(),
+      severity: 'info',
+      code: 'cabled-not-drawn',
+      message: `${nameList(notDrawn)} ${notDrawn.length === 1 ? 'is cabled in its rack' : 'are cabled in their racks'} but not on the network diagram.`,
+      objectIds: notDrawn.map((d) => d.id),
+    });
   }
   // Only worth a word where there are racks: a UPS on a plain network drawing needs none.
   if (passive > 0 && hasRacks) {
@@ -782,8 +806,8 @@ function checkOrphanedDevices(
       code: 'passive-assets',
       message:
         passive === 1
-          ? '1 passive rack asset (power, cable management, panels) is not expected to have network links.'
-          : `${passive} passive rack assets (power, cable management, panels) are not expected to have network links.`,
+          ? '1 device belongs only in its rack (power, cable management, panels) and needs no network links.'
+          : `${passive} devices belong only in their racks (power, cable management, panels) and need no network links.`,
       objectIds: [],
     });
   }

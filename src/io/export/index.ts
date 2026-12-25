@@ -9,7 +9,8 @@ import { loadSpriteData } from '@/canvas/sprites';
 import { buildStandaloneHtml } from './html';
 import { rasterize, downloadBlob, scaleWarning } from './raster';
 import { buildPdf, pdfWarning, type PageSize, buildPagedPdf, drawingArea, viewBoxOf, MIN_LEGIBLE_PT, type PdfPage } from './pdf';
-import { drawnAt, planAreas, planSheets, type PdfPages } from './pdfPages';
+import { areasBy, drawnAt, planSheets, type PdfPages, type SplitBy } from './pdfPages';
+import { isSplit, planHandoff, type HandoffPage } from './handoff';
 import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport';
 import { buildRulesReport, hasDeclaredRules, type RulesReportInput } from './rulesReport';
 import { buildPackageZip, packageSvg } from './zip';
@@ -69,11 +70,19 @@ export interface ExportOptions extends DiagramRenderOptions {
   scale: number;
   quality: number; // jpg
   pageSize: PageSize;
-  orientation: 'portrait' | 'landscape';
+  /** `best` turns the paper the way each drawing prints largest. */
+  orientation: 'portrait' | 'landscape' | 'best';
   fileName: string;
   /** PDF only: how it is spread over pages. Default: one page. */
   pages?: PdfPages;
+  /** Pages of a handoff to leave out, by key. Default: the whole diagram on one page. */
+  skipPages?: ReadonlySet<string>;
+  /** Arrange a page of a handoff anew, on paper only, where its names would be too small. */
+  arrange?: boolean;
 }
+
+/** The whole diagram on one page is offered beside the readable pages, not printed unless asked for. */
+export const WHOLE_LEFT_OUT: ReadonlySet<string> = new Set(['whole']);
 
 function renderOptions(opts: ExportOptions): DiagramRenderOptions {
   return {
@@ -107,22 +116,43 @@ function safeName(name: string, ext: string): string {
   return base.endsWith(`.${ext}`) ? base : `${base}.${ext}`;
 }
 
+/** Where a drawing prints larger: the way to turn the paper when nobody said. */
+function wayFor(svg: string, opts: Pick<ExportOptions, 'orientation' | 'pageSize'>): 'portrait' | 'landscape' {
+  if (opts.orientation !== 'best') return opts.orientation;
+  const box = viewBoxOf(svg);
+  const ratio = (orientation: 'portrait' | 'landscape') => {
+    const room = drawingArea({ pageSize: opts.pageSize, orientation });
+    return Math.min(room.w / box.w, room.h / box.h);
+  };
+  return ratio('portrait') > ratio('landscape') * 1.08 ? 'portrait' : 'landscape';
+}
+
+/** How the drawing is split: `areas` are the zones, or the sites where no zone is drawn. */
+export function splitOf(scene: ExportScene, pages: PdfPages | undefined): SplitBy | null {
+  if (pages === 'areas') return areasBy(scene, scene.doc, 'zones') ? 'zones' : areasBy(scene, scene.doc, 'site') ? 'site' : null;
+  return pages && isSplit(pages) && areasBy(scene, scene.doc, pages) ? pages : null;
+}
+
+/** A page for each site, zone or view, with the overview before them; those left out are marked. */
+export function handoffPlan(scene: ExportScene, opts: ExportOptions, by: SplitBy): HandoffPage[] {
+  return planHandoff(scene, {
+    by,
+    pageSize: opts.pageSize,
+    orientation: opts.orientation,
+    arrange: opts.arrange ?? true,
+    skip: opts.skipPages ?? WHOLE_LEFT_OUT,
+    iso: opts.projection === 'iso',
+    sprites: opts.projection === 'blueprint' ? undefined : opts.sprites,
+    draw: (part) => exportDiagramSvg({ ...scene, ...part }, opts),
+  });
+}
+
 /** The pages of a multi-page PDF, from the same builder as every other export. */
 export function pdfPages(scene: ExportScene, opts: ExportOptions, whole = exportDiagramSvg(scene, opts)): PdfPage[] {
-  if (opts.pages === 'areas') {
-    const areas = planAreas(scene, scene.doc);
-    if (areas)
-      return [
-        { title: 'Overview', svg: whole },
-        ...areas.map((a) => ({
-          title: a.name,
-          svg: exportDiagramSvg({ ...scene, devices: a.devices, links: a.links, objects: a.objects }, opts),
-          crossings: a.crossings,
-        })),
-      ];
-  }
+  const by = splitOf(scene, opts.pages);
+  if (by) return handoffPlan(scene, opts, by).filter((p) => !p.skipped);
   const iso = opts.projection === 'iso';
-  const { sheets, ratio } = planSheets(viewBoxOf(whole), drawingArea(opts), scene.devices.map((d) => drawnAt(d, iso)));
+  const { sheets, ratio } = planSheets(viewBoxOf(whole), drawingArea({ ...opts, orientation: wayFor(whole, opts) }), scene.devices.map((d) => drawnAt(d, iso)));
   if (sheets.length < 2) return [{ title: 'Diagram', svg: whole }];
   return [
     { title: 'Which sheet is where', svg: whole, sheets },
@@ -143,6 +173,8 @@ export function sceneNetworkDoc(scene: ExportScene) {
 export async function runExport(
   scene: ExportScene,
   options: ExportOptions,
+  /** After each page of a PDF; false stops the export (`ExportStopped`). */
+  onPage?: (done: number, of: number) => boolean | void,
 ): Promise<ExportOutcome> {
   const { devices, links } = scene;
   let opts = options;
@@ -230,14 +262,15 @@ export async function runExport(
 
   if (opts.format === 'pdf' && opts.pages && opts.pages !== 'one') {
     const pages = pdfPages(scene, opts, svg);
-    const made = await buildPagedPdf(pages, { pageSize: opts.pageSize, orientation: opts.orientation, scale: opts.scale }, rulesReport, scene.projectName, localDate());
+    if (pages.length === 0) throw new Error('every page is left out');
+    const made = await buildPagedPdf(pages, { pageSize: opts.pageSize, orientation: wayFor(svg, opts), scale: opts.scale }, rulesReport, scene.projectName, localDate(), onPage);
     const fn = safeName(opts.fileName || scene.projectName, 'pdf');
     downloadBlob(made.blob, fn);
     return {
       fileName: fn,
       warning:
         made.smallest < MIN_LEGIBLE_PT
-          ? `Made ${made.pages} pages. The names on the fullest one print at about ${Math.max(1, Math.round(made.smallest))} pt: try larger paper, or sheets.`
+          ? `Made ${made.pages} pages. The names on the fullest one print at about ${Math.max(1, Math.round(made.smallest))} pt, too small to read: try larger paper, or pages for smaller places.`
           : undefined,
     };
   }
@@ -245,7 +278,7 @@ export async function runExport(
   if (opts.format === 'pdf') {
     const { blob, raster, fitRatio, capped } = await buildPdf(
       svg,
-      { pageSize: opts.pageSize, orientation: opts.orientation, scale: opts.scale },
+      { pageSize: opts.pageSize, orientation: wayFor(svg, opts), scale: opts.scale },
       rulesReport,
       scene.projectName,
     );

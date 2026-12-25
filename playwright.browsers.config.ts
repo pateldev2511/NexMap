@@ -16,15 +16,17 @@ const port = process.env.E2E_PORT ?? '5174';
 
 /** Files, clipboard, pointers and touch, drawing, exports, keyboard, and what is kept between visits. */
 const CORE = [
-  'clipboard', 'connections', 'desktop-files', 'export-dialog', 'import', 'import-merge', 'keyboard-router', 'link-create',
+  'belongs', 'clipboard', 'connections', 'desktop-files', 'export-dialog', 'guided-example', 'handoff', 'import', 'import-merge', 'keyboard-router', 'link-create',
   'network-editing', 'password', 'pdf-export', 'persistence', 'rack-bracket', 'rack-cable', 'rack-editing', 'rack-place',
-  'rack-touch', 'rack-wheel', 'settings', 'share-and-print', 'smoke', 'smooth', 'touch', 'two-tabs', 'version-history',
+  'rack-touch', 'rack-wheel', 'settings', 'share-and-print', 'smoke', 'sites', 'smooth', 'touch', 'two-tabs', 'version-history',
 ].map((name) => `**/${name}.spec.ts`);
 const onPhone = { grepInvert: /@desktop/ };
 
 export default defineConfig({
   ...base,
   outputDir: 'test-results-browsers',
+  // A folder of its own: CI uploads it by this name.
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never', outputFolder: 'playwright-report-browsers' }]] : 'list',
   // A bundled copy of the app: from the dev server each page is some 500 files, which takes
   // these engines up to half a minute on GitHub's machines. It is a development build, for the
   // hooks the tests read the design through. `npm run e2e:preview` tests the real build.

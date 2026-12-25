@@ -30,7 +30,7 @@ import { areaFacts, factLines, farLabel, groupRuns, rackAreas, runsOut, type Are
 import { exitPath, pastSide, roomParts, sleevePart, type RoomPaint } from './roomArt';
 import { rackBudget } from './rackBudget';
 import { isBracket, isOnWall, rackBuild, showsRear, standing } from './wall';
-import { BRACKET_VIEW, bracketParts } from './bracketArt';
+import { bracketParts, bracketView } from './bracketArt';
 import { isFullDepth, slotOf, orderRacks, topU } from './rackModel';
 import { cableColorName } from './cableColors';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
@@ -274,7 +274,7 @@ export function buildRackRowSvg(
   }
   for (const p of placements) {
     const suffix = isBracket(p.rack)
-      ? ` · ${p.rack.ruHeight}U · vertical bracket · ${BRACKET_VIEW[face].toLowerCase()}`
+      ? ` · ${p.rack.ruHeight}U · vertical bracket · ${bracketView(p.rack, face).toLowerCase()}`
       : ` · ${p.rack.ruHeight}U · ${face}${isOnWall(p.rack) ? ` · ${standing(p.rack).toLowerCase()}` : ''}`;
     const name = clampLabel(p.rack.name, Math.floor(p.size.width / 9) - suffix.length);
     parts.push(

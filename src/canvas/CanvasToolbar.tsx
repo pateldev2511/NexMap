@@ -17,6 +17,8 @@ interface Props {
   /** Blueprint skin on/off (back to flat). */
   onToggleBlueprint: () => void;
   onTidy: () => void;
+  /** The overview of all sites. */
+  onSites: () => void;
   /** Flow lens ("stress-test your design") — read-only blast-radius mode. */
   flowMode: boolean;
   onToggleFlow: () => void;
@@ -38,6 +40,7 @@ export function CanvasToolbar({
   onToggleProjection,
   onToggleBlueprint,
   onTidy,
+  onSites,
   flowMode,
   onToggleFlow,
 }: Props) {
@@ -96,6 +99,9 @@ export function CanvasToolbar({
         aria-label="Tidy up"
       >
         <NexIcon name="tidy" />
+      </button>
+      <button className={styles.icon} onClick={onSites} title="Sites overview: one card for each site" aria-label="Sites overview">
+        <NexIcon name="sites" />
       </button>
       <ColourButton className={styles.icon!} activeClass={styles.active!} />
       <span className={styles.divider} />

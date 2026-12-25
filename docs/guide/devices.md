@@ -52,7 +52,7 @@ everything except the name and the type is optional.
 | **Interfaces** | The device's [ports](#ports) |
 | **Rack placement** | **Rack**, **Position (U)**, **Height (U)** and **Power feed** |
 | **Lifecycle & asset** | **Status** (Active, Planned, Maintenance, Decommissioned), **Serial**, **Asset tag**, **Owner**, **Warranty expiry**, **Price (USD)** (for the [bill of materials](rack-lists.md)) |
-| **Location & Notes** | **Location** (your own words), **Place** (from [Locations](places.md#locations)), **Network role**, **Description**, **Notes** |
+| **Location & Notes** | **Location** (your own words), **Place** (from [Locations](places.md#locations)), **Belongs**, **Description**, **Notes** |
 | **Rules** | Which of your [rules](rules.md) this device breaks or holds up. Shown once you have rules |
 
 A few of them need a word:
@@ -63,8 +63,8 @@ A few of them need a word:
   work with roles.
 - **Management IP** is the address you reach the device at. Write `192.0.2.10` or
   `192.0.2.10/24`. A mistake turns the field red with an explanation.
-- **Network role** tells the checks what to expect. *Physical-only asset* means that it is
-  fine for this device to have no links. *Auto* decides by the type.
+- **Belongs** says where the device has its place: see
+  [Network, rack or both](#network-rack-or-both).
 - **Description** is formatted text that shows on the canvas under the name. **Notes** are
   only shown in the Inspector, the Inventory tab and documents.
 
@@ -86,6 +86,27 @@ Deleting a port keeps the link: only the port is cleared from it.
 > [!TIP]
 > To fill in the ports of many switches at once, paste what
 > `show interfaces status` prints. See [Paste command output](import-output.md).
+
+## Network, rack or both
+
+A rack holds things that never join the network: power strips, cable managers, blank panels. A
+switch is in the rack and on the network. **Belongs** says which it is:
+
+| Choice | What it means |
+| --- | --- |
+| **On the network** | It should have links on the diagram |
+| **Only in the rack** | It needs no links, and the checks don't ask for any |
+| **Both: network and rack** | It is one device, mounted in a rack and drawn on the diagram |
+| **Worked out** | NexMap decides, and says in brackets what. This is where every device starts |
+
+Worked out as only in the rack: patch panels, cable managers, blank and brush panels, shelves, and
+power strips and UPS units without an address. Give a UPS a **Management IP**, and it counts as
+on the network too.
+
+Change it in the Inspector, for one device or for all you selected, or in the Rack Designer under
+**placement**. **Put on the diagram** adds gear that is only in its rack so far. **Take off
+the diagram** is there for rack gear without links. Either way it stays the same device, in the
+same place in its rack.
 
 ## Every device
 

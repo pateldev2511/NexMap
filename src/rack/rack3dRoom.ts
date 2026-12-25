@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import type { Rack } from '@/model/types';
 import type { AreaIndex, RackArea } from './areas';
-import { bracketReach, PX_PER_MM, U_PX } from './rackLayout';
+import { bracketReach, bracketTall, PX_PER_MM, U_PX } from './rackLayout';
 import { BASE, CAB_W, CAP, DEPTH, GAP } from './rack3dCabinet';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
-import { isBracket, isOnWall } from './wall';
+import { facing, isBracket, isOnWall, type Facing } from './wall';
 
 /** A rack's own frame: everything on it is measured from here. */
 export interface Spot {
@@ -22,8 +22,10 @@ export interface Spot {
   depth: number;
   faceZ: number;
   wall: boolean;
-  /** A vertical bracket: its faces point up. */
-  bracket: boolean;
+  /** A vertical bracket, and the way its faces point; null for every other rack. */
+  bracket: Facing | null;
+  /** The top of the gear in a bracket, above the floor. */
+  top: number;
   /**
    * From the rack's own space to the room. In its own space every rack stands upright: 0 is the
    * middle across and from front to back, and the lower edge of the bay. A bracket lies on its back.
@@ -61,7 +63,7 @@ const ROOM_GAP = 150;
 const ROOM_MIN = CAB_W + PAD * 2;
 const FRONT = DEPTH / 2 + 260;
 
-export const planTall = (r: Rack): number => (isBracket(r) ? bracketReach(r) : r.ruHeight * U_PX + CAP);
+export const planTall = (r: Rack): number => (isBracket(r) ? bracketTall(r) : r.ruHeight * U_PX + CAP);
 
 export function planRooms(racks: readonly Rack[], areas: readonly RackArea[]): RoomPlan {
   const spots: Spot[] = [];
@@ -71,14 +73,18 @@ export function planRooms(racks: readonly Rack[], areas: readonly RackArea[]): R
     if (isBracket(r)) {
       const reach = bracketReach(r);
       const [depth, H] = [reach + 52, r.ruHeight * U_PX];
-      const top = Math.max(BRACKET_TOP, reach + 200);
+      const way = facing(r);
+      const tall = bracketTall(r);
+      const top = Math.max(way === 'up' ? BRACKET_TOP : REACH, tall + 200);
       const faceZ = reach / 2;
+      // What was up is the wall, and what was the front looks where the ports point.
+      const front = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0] }[way] as [number, number, number];
+      const [up, out] = [new THREE.Vector3(0, 0, -1), new THREE.Vector3(...front)];
       spots.push({
-        x, room, wall, bracket: true, depth, faceZ,
+        x, room, wall, bracket: way, depth, faceZ, top,
         z: WALL_Z + 12 + H / 2,
-        base: top - reach,
-        // On its back: what was up is the wall, what was the front looks at the ceiling.
-        frame: new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, top - faceZ, WALL_Z + 12 + H),
+        base: top - tall,
+        frame: new THREE.Matrix4().makeBasis(up.clone().cross(out), up, out).setPosition(x, top - tall / 2, WALL_Z + 12 + H),
       });
       return;
     }
@@ -86,7 +92,8 @@ export function planRooms(racks: readonly Rack[], areas: readonly RackArea[]): R
     const z = wall ? WALL_Z + depth / 2 + 6 : 0;
     const base = wall ? Math.max(300 * PX_PER_MM, REACH - planTall(r) - SILL) + SILL : BASE;
     spots.push({
-      x, room, wall, bracket: false, depth,
+      x, room, wall, bracket: null, depth,
+      top: base + r.ruHeight * U_PX,
       faceZ: depth / 2 - 26,
       z, base,
       frame: new THREE.Matrix4().makeTranslation(x, base, z),

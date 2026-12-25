@@ -124,7 +124,7 @@ export function guideTables(): GuideTable[] {
       heading: 'Network examples',
       markdown: table(
         ['Example', 'What is in it'],
-        TEMPLATES.filter((t) => t.key !== 'blank').map((t) => [
+        TEMPLATES.filter((t) => t.category !== 'general').map((t) => [
           `**${t.name}** (${t.category === 'home' ? 'home' : 'business'})`,
           t.description,
         ]),

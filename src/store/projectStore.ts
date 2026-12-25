@@ -161,6 +161,9 @@ import { catalogPorts } from '@/rack/catalogPorts';
 import { PATCH_COLOR, planPatches } from '@/rack/patchPlan';
 import { blockedMessage, brokeMessage, evaluateDeclared, ruleFixes, type RuleFix, ruleSupports as computeRuleSupports, type RuleSupport } from '@/model/ruleStakes';
 import { buildTemplateObjects } from '@/model/templates';
+import { objectsWith, sitesOf, type SiteLevel } from '@/model/sites';
+import { belongs } from '@/model/topologyRole';
+import { planSiteTidy, type SiteTidy, type SiteTidyOptions } from './siteTidy';
 import { History } from './history';
 import {
   AddDeviceCommand,
@@ -279,6 +282,13 @@ let ruleGuard: {
   /** Where to revert to if the next settled step breaks an enforced rule. */
   cp: { pushes: number; travels: number };
 } | null = null;
+/** What the open site leaves out (see openSite), as of the moment it was opened. */
+let outsideSite: ReadonlySet<string> | null = null;
+/** Where the camera was in each site last time, and before the first was opened (key null). */
+let siteCameras = new Map<string | null, { tx: number; ty: number; scale: number }>();
+/** Everything the view leaves out, for the current model (see `outOfView`). */
+let unseen: { rev: number; by: string; ids: ReadonlySet<string> } | null = null;
+const NOTHING: ReadonlySet<string> = new Set();
 /** Last "held up by" result and the design facts it was computed from (see supportsFor). */
 let supportsCache: { key: string; value: Map<string, RuleSupport[]> } | null = null;
 /** The guard's own banner, so it can retract itself once its rules hold again. */
@@ -534,6 +544,14 @@ export interface ProjectStore {
   activeViewId: string | null;
   /** Bumped to ask the canvas to restore the pending camera. */
   cameraTick: number;
+  /** Bumped to ask the canvas to show everything there is to see at once. */
+  frameTick: number;
+  /** Gear that belongs only in a rack is not shown on the diagram. View-level, not undoable. */
+  hideRackOnly: boolean;
+  /** The one site the canvas shows; null = the whole design. View-level, not undoable. */
+  openedSite: { level: SiteLevel; key: string; name: string } | null;
+  /** The overview of all sites is over the canvas; what counts as a site in it. */
+  siteLevel: SiteLevel | null;
   /** Bumped to ask the canvas to center on `focusTarget` (jump-to-object). */
   focusTarget: string | null;
   focusTick: number;
@@ -541,6 +559,27 @@ export interface ProjectStore {
   flash: string | null;
 
   // --- actions (the only writers) ---
+  setHideRackOnly(on: boolean): void;
+  /** Show the overview, with what counts as a site; null closes it. */
+  showSites(level: SiteLevel | null): void;
+  /**
+   * Show only this site on the canvas, where the camera was in it last time. Nothing in the
+   * design changes, and what is added while it is open is seen. False when there is no such site.
+   */
+  openSite(level: SiteLevel, key: string): boolean;
+  /** Back to the whole design, where the camera was before. */
+  closeSite(): void;
+  /** Whether the view shows a device, link or object: layers aside, which are the canvas's own. */
+  isShown(id: string): boolean;
+  /**
+   * Keep the devices of each site together, sites apart, and the links between them round them.
+   * Locked things stay. One undoable step; null when there is nothing to arrange.
+   */
+  tidyBySite(opts: SiteTidyOptions, covers: (d: Device) => { x: number; y: number; width: number; height: number }): Omit<SiteTidy, 'commands'> | null;
+  /** Put this gear from the racks on the diagram: the same devices, not copies. Returns how many. */
+  addToDiagram(ids: readonly string[]): number;
+  /** Take gear off the diagram again. It stays in its rack. Gear with links stays; see the message. */
+  takeOffDiagram(ids: readonly string[]): number;
   /** Set or clear the transient Conductor result banner. */
   setFlash(message: string | null): void;
   addDeviceAt(type: DeviceType, x: number, y: number): string;
@@ -1149,7 +1188,7 @@ export interface ProjectStore {
    * Put rack gear that isn't on the network diagram yet on it, beside what is there, with the
    * connections its cabling already has. One undoable step; returns how many were added.
    */
-  addRackGearToDiagram(): number;
+  addRackGearToDiagram(ids?: readonly string[]): number;
   /** Rebalance A/B power by flipping single-corded gear to even the load. One undo. Returns devices moved. */
   balancePower(): number;
   /**
@@ -1555,6 +1594,41 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       dirty: true,
     });
     return obj.id;
+  }
+
+  /** The ids the view leaves out: gear that is only in a rack, and all but the open site. */
+  function outOfView(): ReadonlySet<string> {
+    const { rev, hideRackOnly } = get();
+    if (!hideRackOnly && !outsideSite) return NOTHING;
+    const by = `${hideRackOnly}|${get().openedSite?.level}|${get().openedSite?.key}`;
+    if (unseen?.rev === rev && unseen.by === by) return unseen.ids;
+    const ids = new Set(outsideSite);
+    if (hideRackOnly) for (const d of model.devices.values()) if (belongs(d) === 'rack') ids.add(d.id);
+    for (const l of model.links.values()) if (ids.has(l.sourceId) || ids.has(l.targetId)) ids.add(l.id);
+    unseen = { rev, by, ids };
+    return ids;
+  }
+  const onCanvas = (e: { id: string; layerId: string }) => get().isLayerVisible(e.layerId) && !outOfView().has(e.id);
+  /** Another project, or none of its sites open. */
+  const wholeDesign = () => {
+    outsideSite = null;
+    unseen = null;
+    return { openedSite: null, hideRackOnly: false, siteLevel: null } as const;
+  };
+  /** Drawn again, and the design is what it was: nothing to save. */
+  const viewOnly = () => ({ rev: get().rev + 1, docRevision: get().docRevision });
+  /** Something the view hides is asked for by name: show it. */
+  function bringIntoView(ids: readonly string[]): Partial<ProjectStore> {
+    const out = ids.filter((id) => outOfView().has(id));
+    if (out.length === 0) return {};
+    const rack = out.some((id) => {
+      const l = model.links.get(id);
+      return [id, l?.sourceId, l?.targetId].some((x) => x && model.devices.has(x) && belongs(model.devices.get(x)!) === 'rack');
+    });
+    const beyond = outsideSite && out.some((id) => outsideSite!.has(id) || model.links.has(id));
+    if (beyond) outsideSite = null;
+    unseen = null;
+    return { ...viewOnly(), ...(beyond ? { openedSite: null } : {}), ...(rack && get().hideRackOnly ? { hideRackOnly: false } : {}) };
   }
 
   function commit(command: Command, opts: { reindex?: boolean } = {}): void {
@@ -2080,6 +2154,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     activeLayerId: firstLayerId(),
     activeViewId: null,
     cameraTick: 0,
+    frameTick: 0,
+    hideRackOnly: false,
+    openedSite: null,
+    siteLevel: null,
     focusTarget: null,
     focusTick: 0,
     flash: null,
@@ -3520,6 +3598,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         hiddenLayers,
         camera: { ...currentCamera },
         projection: get().projection,
+        ...(get().hideRackOnly ? { hideRackOnly: true } : {}),
       });
       model.views.set(view.id, view);
       set({ rev: get().rev + 1, dirty: true, activeViewId: view.id });
@@ -3550,6 +3629,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       pendingCamera = v.camera ?? null;
       set({
         rev: get().rev + 1,
+        ...wholeDesign(),
+        hideRackOnly: v.hideRackOnly === true,
         activeViewId: id,
         projection: v.projection ?? 'flat',
         cameraTick: get().cameraTick + 1,
@@ -3757,7 +3838,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     tidyUp(covers) {
-      const visible = [...model.devices.values()].filter((d) => !isParked(d) && get().isLayerVisible(d.layerId));
+      const visible = [...model.devices.values()].filter((d) => !isParked(d) && onCanvas(d));
       const free = (d: Device) => !d.locked && !model.layers.get(d.layerId)?.locked;
       const picked = visible.filter((d) => get().selection.has(d.id) && free(d));
       const only = picked.length > 1 ? new Set(picked.map((d) => d.id)) : null;
@@ -3771,7 +3852,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
           fixed: !free(d) || (!!only && !only.has(d.id)),
           covers: covers?.(d),
         })),
-        [...model.objects.values()].filter((o) => o.kind === 'shape' && get().isLayerVisible(o.layerId)),
+        [...model.objects.values()].filter((o) => o.kind === 'shape' && onCanvas(o)),
       );
       if (pos.size === 0) return 0;
       const cmds: Command[] = [];
@@ -4211,7 +4292,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     boxSelect(box, additive = false) {
       const next = additive ? new Set(get().selection) : new Set<string>();
-      for (const id of index.query(box)) if (get().isLayerVisible(movable(id)!.layerId)) next.add(id);
+      for (const id of index.query(box)) if (onCanvas(movable(id)!)) next.add(id);
       set({ selection: next, selectedPort: null });
     },
 
@@ -4219,10 +4300,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const next = additive ? new Set(get().selection) : new Set<string>();
       const inside = (x: number, y: number) => pointInPolygon(x, y, points);
       for (const d of model.devices.values()) {
-        if (get().isLayerVisible(d.layerId) && inside(d.x + d.width / 2, d.y + d.height / 2)) next.add(d.id);
+        if (onCanvas(d) && inside(d.x + d.width / 2, d.y + d.height / 2)) next.add(d.id);
       }
       for (const o of model.objects.values()) {
-        if (get().isLayerVisible(o.layerId) && inside(o.x + o.width / 2, o.y + o.height / 2)) next.add(o.id);
+        if (onCanvas(o) && inside(o.x + o.width / 2, o.y + o.height / 2)) next.add(o.id);
       }
       set({ selection: next, selectedPort: null });
     },
@@ -4231,9 +4312,9 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       set({
         // What can be seen: Select all then Delete must not take things nobody was looking at.
         selection: new Set([
-          ...[...model.devices.values()].filter((d) => !isParked(d) && get().isLayerVisible(d.layerId)),
-          ...[...model.objects.values()].filter((o) => !(o.kind === 'text' && o.rackScope) && get().isLayerVisible(o.layerId)),
-          ...[...model.links.values()].filter((l) => get().isLayerVisible(l.layerId)),
+          ...[...model.devices.values()].filter((d) => !isParked(d) && onCanvas(d)),
+          ...[...model.objects.values()].filter((o) => !(o.kind === 'text' && o.rackScope) && onCanvas(o)),
+          ...[...model.links.values()].filter(onCanvas),
         ].map((e) => e.id)),
       });
     },
@@ -4291,6 +4372,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const link = model.links.get(id);
       const targetId = link ? link.sourceId : id;
       set({
+        ...bringIntoView([id, targetId]),
         selection: new Set([id]),
         focusTarget: targetId,
         focusTick: get().focusTick + 1,
@@ -4299,7 +4381,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     revealObjects(ids) {
       if (ids.length === 0) return;
-      set({ selection: new Set(ids), focusTarget: null, focusTick: get().focusTick + 1 });
+      set({ ...bringIntoView(ids), selection: new Set(ids), focusTarget: null, focusTick: get().focusTick + 1 });
     },
 
     undo() {
@@ -4745,8 +4827,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       rebuildIndex();
       activeViewHiddenLayers = null;
       pendingCamera = null;
+      siteCameras = new Map();
       set({
         rev: get().rev + 1,
+        ...wholeDesign(),
         selection: new Set(),
         issues: nextIssues,
         invariantsEnabled: loadedInvariants,
@@ -4766,6 +4850,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         activeViewId: null,
         projection: 'flat',
         cameraTick: 0,
+        frameTick: 0,
       });
     },
 
@@ -4813,8 +4898,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       rebuildIndex();
       resetIssueIds();
       activeViewHiddenLayers = null;
+      siteCameras = new Map();
       set({
         rev: get().rev + 1,
+        ...wholeDesign(),
         selection: new Set(),
         selectedPort: null,
         canUndo: history.canUndo,
@@ -4848,10 +4935,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
 
     visibleDevices(viewport) {
       const ids = index.query(viewport);
+      const hidden = outOfView();
       const out: Device[] = [];
       for (const id of ids) {
         const d = model.devices.get(id);
-        if (d) out.push(d);
+        if (d && !hidden.has(id)) out.push(d);
       }
       return out;
     },
@@ -4864,6 +4952,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       // (an endpoint device in view), else their route is tested leg by leg — the
       // straight run, the orthogonal elbow, or each waypoint segment.
       const cull = linkCullBounds(get().rev);
+      const hidden = outOfView();
       const visible = new Set(index.query(viewport));
       const minX = viewport.x;
       const minY = viewport.y;
@@ -4876,6 +4965,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         if (bounds[k]! > maxX || bounds[k + 1]! > maxY || bounds[k + 2]! < minX || bounds[k + 3]! < minY)
           continue;
         const l = links[i]!;
+        if (hidden.has(l.id)) continue;
         if (visible.has(l.sourceId) || visible.has(l.targetId)) {
           out.push(l);
           continue;
@@ -4904,10 +4994,11 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     visibleObjects(viewport) {
       // Objects (shapes/zones/text/image underlays) share the spatial index with
       // devices, so the same query culls off-screen ones on large diagrams.
+      const hidden = outOfView();
       const out: CanvasObject[] = [];
       for (const id of index.query(viewport)) {
         const o = model.objects.get(id);
-        if (o) out.push(o);
+        if (o && !hidden.has(id)) out.push(o);
       }
       return out;
     },
@@ -5544,8 +5635,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return n;
     },
 
-    addRackGearToDiagram() {
-      const plan = planOntoDiagram([...model.devices.values()], [...model.links.values()], [...model.rackCables.values()]);
+    addRackGearToDiagram(ids) {
+      const plan = planOntoDiagram([...model.devices.values()], [...model.links.values()], [...model.rackCables.values()], ids);
       const n = plan.moves.length;
       if (n === 0) {
         set({ flash: 'Everything in your racks that belongs on the diagram is on it.' });
@@ -5555,6 +5646,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       history.dispatch(
         transaction('Add rack gear to the diagram', [
           ...plan.moves.map((m) => new MoveDeviceCommand(m.id, m.from, m.to)),
+          // Asked for by name, though it would stay in the rack by itself: now it is in both.
+          ...plan.both.map((d) => new UpdateDeviceCommand(d.id, { topologyRole: d.topologyRole }, { topologyRole: 'both' })),
           ...plan.links.map((l) => new AddLinkCommand({ ...newLink(l.sourceId, l.targetId, layer), ...l })),
         ]),
         model,
@@ -5567,11 +5660,120 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         dirty: true,
-        selection: new Set(),
+        selection: ids ? new Set(ids) : new Set(),
         flash: `Added ${n} device${n === 1 ? '' : 's'}${k ? ` and the ${k === 1 ? 'connection' : `${k} connections`} cabled between them` : ''}. ${keys('⌘Z')} undoes it.`,
       });
       get().runValidation();
       return n;
+    },
+
+    addToDiagram(ids) {
+      return ids.length === 0 ? 0 : get().addRackGearToDiagram(ids);
+    },
+
+    takeOffDiagram(ids) {
+      const found = ids.flatMap((id) => model.devices.get(id) ?? []).filter((d) => d.rackId && !isParked(d) && !d.locked && !model.layers.get(d.layerId)?.locked);
+      const free = found.filter((d) => (model.adjacency.get(d.id)?.size ?? 0) === 0);
+      const linked = found.length - free.length;
+      const kept = linked > 0 ? ` ${plural(linked, 'device')} ${linked === 1 ? 'has' : 'have'} links here and ${linked === 1 ? 'stays' : 'stay'}. Delete those links first.` : '';
+      if (free.length === 0) {
+        if (kept) set({ flash: kept.trim() });
+        return 0;
+      }
+      history.dispatch(transaction('Take off the diagram', free.map((d) => new MoveDeviceCommand(d.id, { x: d.x, y: d.y }, { x: PARKED, y: PARKED }))), model);
+      rebuildIndex();
+      history.commitCoalesceBoundary();
+      set({
+        rev: get().rev + 1,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        selection: new Set(),
+        flash: `Took ${plural(free.length, 'device')} off the diagram. ${free.length === 1 ? 'It is' : 'They are'} still in the rack.${kept}`,
+      });
+      get().runValidation();
+      return free.length;
+    },
+
+    setHideRackOnly(on) {
+      if (get().hideRackOnly === on) return;
+      unseen = null;
+      set({ hideRackOnly: on, ...viewOnly() });
+      // Nothing that is out of sight stays selected, or Delete would take it.
+      const hidden = outOfView();
+      set({ selection: new Set([...get().selection].filter((id) => !hidden.has(id))) });
+    },
+
+    showSites(level) {
+      set({ siteLevel: level, ...(level ? { selection: new Set<string>(), selectedPort: null } : {}) });
+    },
+
+    openSite(level, key) {
+      const devices = [...model.devices.values()];
+      const { sites } = sitesOf({ devices, racks: [...model.racks.values()], locations: [...model.locations.values()] }, level);
+      const site = sites.find((s) => s.key === key);
+      if (!site || site.devices.length === 0) return false;
+      const was = get().openedSite;
+      siteCameras.set(was ? `${was.level}|${was.key}` : null, { ...currentCamera });
+      const objects = [...model.objects.values()];
+      const own = new Set([...site.devices, ...objectsWith(site.devices, objects, key)].map((e) => e.id));
+      outsideSite = new Set([...devices, ...objects].filter((e) => !own.has(e.id)).map((e) => e.id));
+      unseen = null;
+      const camera = siteCameras.get(`${level}|${key}`);
+      pendingCamera = camera ?? null;
+      set({
+        ...viewOnly(),
+        openedSite: { level, key, name: site.name },
+        siteLevel: null,
+        selection: new Set(),
+        selectedPort: null,
+        ...(camera ? { cameraTick: get().cameraTick + 1 } : { frameTick: get().frameTick + 1 }),
+      });
+      return true;
+    },
+
+    closeSite() {
+      const was = get().openedSite;
+      if (!was) return;
+      siteCameras.set(`${was.level}|${was.key}`, { ...currentCamera });
+      outsideSite = null;
+      unseen = null;
+      const camera = siteCameras.get(null);
+      pendingCamera = camera ?? null;
+      set({
+        ...viewOnly(),
+        openedSite: null,
+        ...(camera ? { cameraTick: get().cameraTick + 1 } : { frameTick: get().frameTick + 1 }),
+      });
+    },
+
+    isShown(id) {
+      return !outOfView().has(id);
+    },
+
+    tidyBySite(opts, covers) {
+      const plan = planSiteTidy(model, (layerId) => get().isLayerVisible(layerId), covers, opts, firstLayerId());
+      if (plan.sites === 0) return null;
+      const { commands, ...result } = plan;
+      siteCameras = new Map();
+      if (commands.length === 0) return result;
+      history.commitCoalesceBoundary();
+      history.dispatch(transaction('Tidy up by site', commands), model);
+      rebuildIndex();
+      history.commitCoalesceBoundary();
+      outsideSite = null;
+      unseen = null;
+      set({
+        rev: get().rev + 1,
+        openedSite: null,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
+        dirty: true,
+        selection: new Set(),
+        frameTick: get().frameTick + 1,
+      });
+      get().runValidation();
+      return result;
     },
 
     balancePower() {
@@ -5693,11 +5895,13 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
 
     hitTest(x, y) {
-      return index.hit(x, y);
+      const hidden = outOfView();
+      return index.hit(x, y).filter((id) => !hidden.has(id));
     },
 
     queryBox(box) {
-      return index.query(box);
+      const hidden = outOfView();
+      return index.query(box).filter((id) => !hidden.has(id));
     },
 
     contentBounds() {
@@ -5711,13 +5915,15 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         maxX = Math.max(maxX, x + width);
         maxY = Math.max(maxY, y + height);
       };
-      for (const d of model.devices.values()) if (!isParked(d)) includeBox(d.x, d.y, d.width, d.height);
+      const hidden = outOfView();
+      for (const d of model.devices.values()) if (!isParked(d) && !hidden.has(d.id)) includeBox(d.x, d.y, d.width, d.height);
       for (const o of model.objects.values()) {
         if (o.kind === 'text' && o.rackScope) continue; // lives on a rack elevation
+        if (hidden.has(o.id)) continue;
         includeBox(o.x, o.y, o.width, o.height);
       }
       for (const l of model.links.values()) {
-        for (const p of l.waypoints ?? []) includeBox(p.x, p.y);
+        if (!hidden.has(l.id)) for (const p of l.waypoints ?? []) includeBox(p.x, p.y);
       }
       if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 0, height: 0 };
       return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };

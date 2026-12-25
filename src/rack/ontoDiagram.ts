@@ -7,7 +7,7 @@
  */
 import { autoLayoutPositions } from '@/lib/layout';
 import { isParked } from '@/model/parked';
-import { expectsLogicalLinks } from '@/model/topologyRole';
+import { belongs, expectsLogicalLinks } from '@/model/topologyRole';
 import type { Device, Link, RackCable } from '@/model/types';
 import { reconcile } from './reconcile';
 
@@ -19,16 +19,26 @@ export function waitingGear(devices: readonly Device[]): Device[] {
   return devices.filter((d) => isParked(d) && expectsLogicalLinks(d));
 }
 
+/** Everything in the racks that isn't on the diagram: what waits for it, and what would stay in the rack. */
+export function offDiagram(devices: readonly Device[]): { waiting: Device[]; passive: Device[] } {
+  const parked = devices.filter(isParked);
+  return { waiting: parked.filter(expectsLogicalLinks), passive: parked.filter((d) => !expectsLogicalLinks(d)) };
+}
+
 export interface DiagramPlan {
   moves: { id: string; from: { x: number; y: number }; to: { x: number; y: number } }[];
+  /** Gear that would stay in its rack by itself, and was asked for. */
+  both: Device[];
   /** Connections the cabling has and the diagram doesn't, port to port. */
   links: Pick<Link, 'sourceId' | 'targetId' | 'sourceIfaceId' | 'targetIfaceId' | 'sourceInterface' | 'targetInterface' | 'bandwidth'>[];
 }
 
-export function planOntoDiagram(devices: readonly Device[], links: readonly Link[], cables: readonly RackCable[]): DiagramPlan {
-  const waiting = waitingGear(devices);
+/** `ids` picks what goes on; without it, everything that waits. */
+export function planOntoDiagram(devices: readonly Device[], links: readonly Link[], cables: readonly RackCable[], ids?: readonly string[]): DiagramPlan {
+  const picked = ids && new Set(ids);
+  const waiting = picked ? devices.filter((d) => isParked(d) && picked.has(d.id)) : waitingGear(devices);
   const placed = devices.filter((d) => !isParked(d));
-  if (waiting.length === 0) return { moves: [], links: [] };
+  if (waiting.length === 0) return { moves: [], links: [], both: [] };
   const byId = new Map([...waiting, ...placed].map((d) => [d.id, d]));
   const isNew = new Set(waiting.map((d) => d.id));
 
@@ -72,5 +82,6 @@ export function planOntoDiagram(devices: readonly Device[], links: readonly Link
       return { id: d.id, from: { x: d.x, y: d.y }, to: { x: snap(p.x - x0 + dx), y: snap(p.y - y0 + dy) } };
     }),
     links: found,
+    both: waiting.filter((d) => belongs(d) === 'rack'),
   };
 }

@@ -1,6 +1,8 @@
 import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { onDialogRequest, requestDialog } from '@/ui/appEvents';
+import { useGuided } from '@/ui/guided';
+import { GuidedSteps } from './GuidedSteps';
 import { ReachPanel } from './ReachPanel';
 import { getPanelOpen, setPanelOpen } from '@/lib/prefs';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -148,6 +150,17 @@ export function BottomPanel() {
     (i) => i.severity === 'error' || i.severity === 'critical',
   ).length;
   const [reveal, setReveal] = useState<Reveal | null>(null);
+  // The guided example asks for its finding: open on it, with the keyboard on it.
+  const [focusFinding, setFocusFinding] = useState(false);
+  const asked = useGuided((s) => s.asks);
+  useEffect(() => {
+    if (!asked || !useGuided.getState().take()) return;
+    setReveal(null);
+    setTab('validation');
+    // For this visit: how the panel was left stays remembered.
+    setOpenState(true);
+    setFocusFinding(true);
+  }, [asked]);
 
   /**
    * Open the object a finding is about, where it can be repaired: a subnet or VLAN
@@ -195,6 +208,7 @@ export function BottomPanel() {
             className={`${styles.tab} ${open && tab === t.key ? styles.active : ''}`}
             onClick={() => {
               setReveal(null); // a finding's focus request is spent once you move on
+              setFocusFinding(false);
               if (open && tab === t.key) setOpen(false);
               else {
                 setTab(t.key);
@@ -220,6 +234,7 @@ export function BottomPanel() {
       </div>
       {open && (
         <div className={styles.body}>
+          <GuidedSteps onPlan={tab === 'ipplan'} />
           {tab === 'inventory' && <InventoryTable devices={devices} />}
           {tab === 'links' && <LinksTable links={links} />}
           {tab === 'ipplan' && (
@@ -228,7 +243,7 @@ export function BottomPanel() {
           {tab === 'vlans' && <VlanTable vlans={vlans} issues={issues} reveal={reveal} />}
           {tab === 'racks' && <RackTable racks={racks} devices={devices} />}
           {tab === 'cabling' && <CablingPanel reconciliation={cabling} />}
-          {tab === 'validation' && <ValidationList issues={issues} onOpen={openFinding} />}
+          {tab === 'validation' && <ValidationList issues={issues} onOpen={openFinding} focusFirst={focusFinding} onFocused={() => setFocusFinding(false)} />}
           {tab === 'health' && <HealthPanel devices={devices} links={links} />}
           {tab === 'rules' && <RulesPanel />}
           {tab === 'reach' && <ReachPanel />}
@@ -918,10 +933,22 @@ function findingTargets(issue: ValidationIssue): FindingTarget[] {
 function ValidationList({
   issues,
   onOpen,
+  focusFirst = false,
+  onFocused,
 }: {
   issues: ValidationIssue[];
   onOpen: (issue: ValidationIssue, id: string, addressKey?: string) => void;
+  /** Put the keyboard on the first finding once it is there, then say so. */
+  focusFirst?: boolean;
+  onFocused?: () => void;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const first = focusFirst && list.current?.querySelector<HTMLButtonElement>('button[data-finding]');
+    if (!first) return; // none yet: again when they come
+    first.focus();
+    onFocused?.();
+  }, [focusFirst, issues.length, onFocused]);
   if (issues.length === 0) {
     return (
       <div className={styles.cleanState}>
@@ -935,7 +962,7 @@ function ValidationList({
   );
   const fixableCount = issues.filter((i) => CONDUCTOR_FIX[i.code]).length;
   return (
-    <div>
+    <div ref={list}>
       {fixableCount > 1 && (
         <div className={styles.fixAllRow}>
           <span className={styles.fixAllLabel}>
@@ -972,6 +999,7 @@ function ValidationList({
               {first ? (
                 <button
                   type="button"
+                  data-finding
                   className={styles.issueMsg}
                   title={FINDING_FIELD[i.code] ? 'Open the field to fix' : 'Show on the canvas'}
                   onClick={() => onOpen(i, first.id, first.addressKey)}
@@ -996,6 +1024,16 @@ function ValidationList({
                 </span>
               )}
             </span>
+            {i.code === 'cabled-not-drawn' && (
+              <button
+                type="button"
+                className={styles.fixBtn}
+                title="Put them on the diagram, linked the way they are cabled"
+                onClick={() => useProjectStore.getState().addToDiagram(i.objectIds)}
+              >
+                Put on the diagram
+              </button>
+            )}
             {CONDUCTOR_FIX[i.code] && (
               <button
                 type="button"

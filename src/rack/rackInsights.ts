@@ -135,7 +135,7 @@ export function rackInsights({
       title: b.tooDeep === 0 ? 'Front and rear gear too deep together' : isBracket(deep) ? 'Gear longer than the bracket' : isOnWall(deep) ? 'Gear deeper than the wall cabinet' : 'Gear deeper than the rack',
       detail:
         b.tooDeep > 0 && isBracket(deep)
-          ? `${deep.name}: ${b.tooDeep} unit${b.tooDeep === 1 ? ' hangs' : 's hang'} down further than its ${b.depthMm} mm. Hold the lower end as well, or choose a longer bracket.`
+          ? `${deep.name}: ${b.tooDeep} unit${b.tooDeep === 1 ? ' reaches' : 's reach'} further along the wall than its ${b.depthMm} mm. Hold the far end as well, or choose a longer bracket.`
           : b.tooDeep > 0
           ? `${deep.name}: ${b.tooDeep} unit${b.tooDeep === 1 ? ' is' : 's are'} deeper than its ${b.depthMm} mm.`
           : `${deep.name}: a front and a rear unit share a U but don't fit its ${b.depthMm} mm together.`,

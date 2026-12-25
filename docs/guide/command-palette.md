@@ -23,6 +23,7 @@ and the examples of networks and racks.
 | **Insert: Home Wi-Fi**… | Adds an [example](templates.md) to the design |
 | **NexText (describe in text)…** | [Type a network](nextext.md) |
 | **Add rack gear to the diagram** | [Brings in devices from your racks](racks.md#from-rack-to-network-diagram) |
+| **Choose rack gear for the diagram…** | [The same, for the gear you pick](racks.md#from-rack-to-network-diagram), power and panels too |
 | **Weave selection into a fabric (auto-connect)** | [Joins the selected devices](links.md#connect-many-at-once) |
 | **Wire selection to its hub (star)** | Connects them all to one switch or router |
 | **Connect to the internet (uplink)** | Links your firewall or router to an ISP |
@@ -82,6 +83,9 @@ NexMap offers to declare it. See
 | --- | --- |
 | **Select all**, **Deselect**, **Undo**, **Redo** | As their names say |
 | **Tidy up** | [Straightens the layout](arrange.md#tidy-up) |
+| **Sites overview**, **Go to …**, **Show the whole design** | [All sites, or one of them by name](sites.md) |
+| **Tidy up by site…** | [Keeps each site together](sites.md#tidy-up-by-site) |
+| **Hide gear that is only in the rack**, **Show gear that is only in the rack** | [On the diagram only](places.md#gear-that-is-only-in-the-rack) |
 | **Toggle 2D / isometric view**, **Blueprint view** | [Change the view](views.md) |
 | **Color by VLAN**, **Color by Subnet**, **Color by Site**, **Color by Location**, **Color by Status**, **Color by Vendor** | [Colour the diagram](views.md#colour-the-diagram). **Turn colors off** ends it |
 | **Route selected link(s) around obstacles** | Bends the selected links around devices |

@@ -56,8 +56,8 @@ describe('planAreas', () => {
 
   it('lists what leaves a page at both ends, and where it goes', () => {
     const [dc, office] = planAreas(scene, doc)!;
-    expect(office!.crossings).toEqual([{ from: 'sw Gi1', to: 'srv', about: 'Trunk, 10G, VLAN 10, 20', page: 'Data center' }]);
-    expect(dc!.crossings).toEqual([{ from: 'srv', to: 'sw Gi1', about: 'Trunk, 10G, VLAN 10, 20', page: 'Office' }]);
+    expect(office!.crossings).toEqual([{ from: 'sw Gi1', to: 'srv', about: 'Trunk, 10G, VLAN 10, 20', page: 'Data center', device: 'sw' }]);
+    expect(dc!.crossings).toEqual([{ from: 'srv', to: 'sw Gi1', about: 'Trunk, 10G, VLAN 10, 20', page: 'Office', device: 'srv' }]);
   });
 
   it('every device and link is accounted for exactly once', () => {

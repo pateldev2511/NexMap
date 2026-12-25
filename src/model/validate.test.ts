@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { validate, resetIssueIds } from './validate';
 import { createDevice, createInterface, createLink, createRackCable, createVlan, createSubnet, createRack } from './schema';
+import { PARKED } from './parked';
 import type { Device, Subnet } from './types';
 import { cidrsOverlap, ipInCidr, isValidCidr } from '@/lib/ipcidr';
 
@@ -505,7 +506,7 @@ describe('validate — unlinked devices: network gear vs passive rack assets (#9
     expect(found.map((i) => i.code)).toEqual(['cabled-no-logical-link', 'cabled-no-logical-link']);
     expect(found[0]).toMatchObject({
       severity: 'info',
-      message: 'sw-1 is cabled in the rack but has no link in the network diagram.',
+      message: 'sw-1 is cabled in its rack but has no link on the network diagram.',
       objectIds: [sw1.id],
     });
   });
@@ -524,7 +525,7 @@ describe('validate — unlinked devices: network gear vs passive rack assets (#9
       expect.objectContaining({
         code: 'passive-assets',
         severity: 'info',
-        message: '4 passive rack assets (power, cable management, panels) are not expected to have network links.',
+        message: '4 devices belong only in their racks (power, cable management, panels) and need no network links.',
         objectIds: [],
       }),
     ]);
@@ -535,7 +536,7 @@ describe('validate — unlinked devices: network gear vs passive rack assets (#9
     const b = dev('b');
     const link = createLink(a.id, b.id, LAYER);
     expect(about(validate({ devices: [a, b, racked('ups', 'UPS')], links: [link] }))[0]?.message).toBe(
-      '1 passive rack asset (power, cable management, panels) is not expected to have network links.',
+      '1 device belongs only in its rack (power, cable management, panels) and needs no network links.',
     );
     expect(about(validate({ devices: [a, b], links: [link] }))).toEqual([]);
   });
@@ -551,7 +552,7 @@ describe('validate — unlinked devices: network gear vs passive rack assets (#9
       ['orphaned-device', [managedUps.id]],
       ['passive-assets', []],
     ]);
-    expect(found[1]!.message).toMatch(/^1 passive rack asset /);
+    expect(found[1]!.message).toMatch(/^1 device belongs only in its rack /);
   });
 
   it('a device with a logical link is never reported, whatever its role', () => {
@@ -560,6 +561,21 @@ describe('validate — unlinked devices: network gear vs passive rack assets (#9
     const off = racked('switch', 'sw', { topologyRole: 'physical-only' });
     const links = [createLink(a.id, ups.id, LAYER), createLink(a.id, off.id, LAYER)];
     expect(about(validate({ devices: [a, ups, off], links }))).toEqual([]);
+  });
+
+  it('gear that waits in its rack is a finding only beside a drawn network, and only when it is cabled', () => {
+    const parked = { x: PARKED, y: PARKED };
+    const ports = [createInterface('1'), createInterface('2')];
+    const sw = racked('switch', 'tor', { ...parked, interfaces: [ports[0]!] });
+    const host = racked('server', 'host', { ...parked, interfaces: [ports[1]!] });
+    const spare = racked('switch', 'spare', parked);
+    const cable = createRackCable({ deviceId: sw.id, ifaceId: ports[0]!.id }, { deviceId: host.id, ifaceId: ports[1]!.id }, '#22d3ee');
+    const found = (devices: Device[]) => validate({ devices, links: [], rackCables: [cable] }).filter((i) => i.code === 'cabled-not-drawn');
+    expect(found([sw, host, spare])).toEqual([]);
+    expect(found([dev('a'), sw, host, spare])).toEqual([
+      expect.objectContaining({ severity: 'info', message: 'tor and host are cabled in their racks but not on the network diagram.', objectIds: [sw.id, host.id] }),
+    ]);
+    expect(found([dev('a'), { ...sw, topologyRole: 'physical-only' }, { ...host, topologyRole: 'physical-only' }])).toEqual([]);
   });
 
   it('a mixed document only ever loses findings against the old one-per-unlinked-device rule', () => {

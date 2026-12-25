@@ -76,6 +76,7 @@ These keep the app responsive, and stop a damaged file from freezing it.
 | Zoom | 10% to 400% |
 | VLAN lines on one connection | 8 |
 | Sheets in a PDF | 80 |
+| Text that counts as readable in a PDF | 6 points or more |
 
 There is no fixed limit for devices in a project. Designs with hundreds of devices are
 comfortable on an ordinary computer. With thousands, turn off **Living motion** and work

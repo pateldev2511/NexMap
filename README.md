@@ -163,7 +163,7 @@ and pull cables from port to port, front and back.
   scans (Nmap) and NetBox exports. Or paste what your switches print for
   `show cdp neighbors`, `show interfaces status` or `show inventory`, and NexMap
   draws the links and fills in the devices you already have.
-- **Export** a picture (PNG, JPG, SVG), a PDF, an interactive web page, device
+- **Export** a picture (PNG, JPG, SVG), a PDF with a page for each site, an interactive web page, device
   and cable lists (CSV), or a complete ZIP handoff package.
 - **Document it in one click**: an as-built document with the diagram,
   inventory, IP plan, port maps and risks, as a printable page or Markdown.

@@ -5,8 +5,9 @@
  * where such a rack usually hangs, with its top about two metres up. An open wall frame and a
  * vertical bracket are wall racks made from their presets (`wall-open…`, `bracket…`).
  *
- * A vertical bracket holds gear upright against the wall, faces up: U1 is at the wall and the
- * units count outwards. See bracketArt.ts for how it is drawn.
+ * A vertical bracket holds gear upright against the wall, usually with its faces up: U1 is at the wall and the
+ * units count outwards. `portsFace` turns it: ports down, left or right. See bracketArt.ts for
+ * how it is drawn.
  */
 import type { Device, Rack } from '@/model/types';
 import { nearestFreeU, slotOf, topU } from './rackModel';
@@ -19,6 +20,20 @@ export type Build = 'closed' | 'open' | 'bracket';
 export const isOnWall = (r: Built): boolean => r.postType === 'wall';
 /** A vertical wall bracket: gear hangs upright in it, its units counting outwards from the wall. */
 export const isBracket = (r: Built): boolean => isOnWall(r) && !!r.presetId?.startsWith('bracket');
+/** Which way the ports of gear in a bracket point, seen from the room. */
+export type Facing = 'up' | 'down' | 'left' | 'right';
+export const FACINGS: readonly { key: Facing; label: string }[] = [
+  { key: 'up', label: 'Up' },
+  { key: 'down', label: 'Down' },
+  { key: 'left', label: 'Left' },
+  { key: 'right', label: 'Right' },
+];
+/** Up, unless the file says one of the others. */
+export const facing = (r: Pick<Rack, 'portsFace'>): Facing => FACINGS.find((f) => f.key === r.portsFace)?.key ?? 'up';
+/** The gear lies on its side, so that its width runs up the wall. */
+export const isSideways = (r: Pick<Rack, 'portsFace'>): boolean => facing(r) === 'left' || facing(r) === 'right';
+const portsWay = (r: Built & Pick<Rack, 'portsFace'>): string =>
+  !isBracket(r) || facing(r) === 'up' ? '' : facing(r) === 'down' ? ', ports down' : `, ports to the ${facing(r)}`;
 const isOpenWallFrame = (r: Built): boolean => isOnWall(r) && !!r.presetId?.startsWith('wall-open');
 /** Bare posts: no sides, roof or doors. */
 export const isOpenRack = (r: Built): boolean => r.postType === 'two-post' || isOpenWallFrame(r);
@@ -39,7 +54,7 @@ export function rackBuild(r: Built): string {
 export const standing = (r: Built): string => (isOnWall(r) ? 'On the wall' : 'On the floor');
 
 /** Both in one: "on the floor", "vertical bracket on the wall". */
-export const whereItIs = (r: Built): string => `${isBracket(r) ? 'vertical bracket ' : ''}${standing(r).toLowerCase()}`;
+export const whereItIs = (r: Built & Pick<Rack, 'portsFace'>): string => `${isBracket(r) ? 'vertical bracket ' : ''}${standing(r).toLowerCase()}${portsWay(r)}`;
 
 /** The mounting depth (mm) a wall cabinet of this height usually has. */
 const usualDepth = (units: number): number => (units <= 6 ? 300 : units <= 12 ? 400 : units <= 15 ? 500 : 550);
@@ -47,6 +62,12 @@ const usualDepth = (units: number): number => (units <= 6 ? 300 : units <= 12 ? 
 /** What changes when a rack goes to another build, keeping its size where that makes sense there. */
 export function rebuilt(rack: Rack, to: { wall: boolean; build: Build }): Partial<Rack> {
   if (isOnWall(rack) === to.wall && buildOf(rack) === to.build) return {};
+  // Only a bracket has a way its ports point.
+  const after = otherBuild(rack, to);
+  return rack.portsFace === undefined ? after : { ...after, portsFace: undefined };
+}
+
+function otherBuild(rack: Rack, to: { wall: boolean; build: Build }): Partial<Rack> {
   // Nothing as deep as a floor cabinet goes on a wall.
   const shallow = rack.depthMm && rack.depthMm <= 600 ? rack.depthMm : undefined;
   if (to.wall && to.build === 'bracket') {

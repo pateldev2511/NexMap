@@ -456,7 +456,7 @@ const STRING_FIELDS: Record<string, readonly string[]> = {
   objects: ['layerId', 'label', 'groupId', 'rackScope'],
   vlans: ['zone', 'notes'],
   subnets: ['name', 'gateway', 'zone', 'notes'],
-  racks: ['site', 'locationId', 'notes', 'postType', 'presetId'],
+  racks: ['site', 'locationId', 'notes', 'postType', 'presetId', 'portsFace'],
   rackCables: ['label'],
   locations: ['kind', 'parentId', 'code', 'notes'],
 };

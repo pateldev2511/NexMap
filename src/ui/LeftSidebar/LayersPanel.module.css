@@ -105,3 +105,9 @@
 .del:hover {
   color: var(--sev-error);
 }
+
+/* Gear that belongs in a rack, under the layers. */
+.rackOnly {
+  color: var(--chrome-fg-muted);
+  cursor: default;
+}
