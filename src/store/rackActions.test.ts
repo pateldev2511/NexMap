@@ -292,11 +292,11 @@ describe('cloneRack', () => {
     expect(s().rackCablesAll()).toHaveLength(1);
   });
 
-  it('drops the source rack order so the clone lands at the end of the row', () => {
+  it('puts the clone at the end of the row', () => {
     const r = s().addRack('MDF');
     s().updateRack(r, { order: undefined }, { order: 5 }); // user reordered this rack
     const cloneId = s().cloneRack(r)!;
-    expect(s().racksAll().find((x) => x.id === cloneId)!.order).toBeUndefined();
+    expect(s().racksInOrder().map((x) => x.id)).toEqual([r, cloneId]);
   });
 
   it('drops cross-rack cables when cloning', () => {

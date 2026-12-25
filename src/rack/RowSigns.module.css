@@ -129,12 +129,18 @@
   border-color: var(--accent);
 }
 
-.rack {
+.rackSign {
   position: absolute;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 3px;
+  transform: translateY(-100%);
+}
+.rack {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transform: translateY(-100%);
+  min-width: 0;
   min-height: 24px;
   padding: 2px 8px 2px 6px;
   border: 1px solid var(--chrome-border-strong);
@@ -203,17 +209,16 @@
 }
 .newArea {
   position: absolute;
+  left: 50%;
   top: 14px;
-  right: 14px;
-  bottom: 14px;
   display: grid;
   place-content: center;
-  gap: 2px;
-  width: min(150px, 28%);
-  padding: 8px;
+  width: min(420px, 74%);
+  height: 60px;
+  transform: translateX(-50%);
   border: 2px dashed var(--chrome-border-strong);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--chrome-bg) 88%, transparent);
+  background: color-mix(in srgb, var(--chrome-bg) 92%, transparent);
   color: var(--chrome-fg);
   font: 13px var(--font-ui);
   text-align: center;
@@ -225,4 +230,129 @@
 .newAreaOn {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* The room's name is a button that looks like a heading. */
+.area .name {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  cursor: pointer;
+}
+.area .name:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--chrome-border-strong);
+  text-underline-offset: 3px;
+}
+.naming {
+  flex: 1;
+  min-width: 140px;
+  margin: -3px 0 -3px -7px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--canvas-bg);
+  color: var(--chrome-fg);
+  font: 650 15px/1.25 var(--font-ui);
+  pointer-events: auto;
+}
+.tools .dots,
+.more {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+.more {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: 7px;
+  background: var(--chrome-bg);
+  color: var(--chrome-fg-muted);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.more:hover {
+  border-color: var(--accent);
+  color: var(--chrome-fg);
+}
+.rackPicked {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.rackPicked small,
+.rackPicked .grip {
+  color: inherit;
+}
+.picked {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+.chosen {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+}
+.band {
+  position: absolute;
+  height: 4px;
+  border-radius: 4px;
+}
+.row {
+  position: absolute;
+  box-sizing: border-box;
+  padding-top: 3px;
+  border-top: 2px solid var(--chrome-border-strong);
+  color: var(--chrome-fg);
+  font: 600 12px var(--font-ui);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vacant {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  color: var(--chrome-fg-muted);
+  font: 12px var(--font-ui);
+}
+.vacant button {
+  min-width: 32px;
+  min-height: 34px;
+  padding: 4px 14px;
+  border: 1px dashed var(--chrome-border-strong);
+  border-radius: 9px;
+  background: var(--chrome-bg);
+  color: var(--chrome-fg);
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.vacant button:hover {
+  border-color: var(--accent);
+}
+@media (pointer: coarse) {
+  .tools button,
+  .more {
+    min-width: 34px;
+    min-height: 34px;
+  }
 }

@@ -14,7 +14,7 @@ Open **Print labels** in one of these ways:
 ## Choose what to print
 
 1. **Cables**, **Devices** or **Patch panels**.
-2. **Print**: all racks, one [area](areas.md), one rack, or the devices you selected.
+2. **Print**: all racks, one [room](areas.md), one rack, or the devices you selected.
 3. **Label stock**: what is in your printer. See the [list](#label-stock).
 4. **Show**: tick what each label should say.
 
@@ -31,8 +31,8 @@ If a label is too small for everything, the last things in the list are left out
 it.
 
 **Copies** prints each label up to 20 times. For cables, **Cable ends** chooses between
-both ends and only the ends in this rack or area. A label for a cable to another area names the
-far rack and its area.
+both ends and only the ends in this rack or room. A label for a cable to another room names the
+far rack and its room.
 
 ## Flags around a cable
 

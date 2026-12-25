@@ -8,6 +8,9 @@
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
   padding: 4px;
   font-size: 12px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
 }
 
 .item {
@@ -51,4 +54,10 @@
   height: 1px;
   background: var(--chrome-border);
   margin: 4px 2px;
+}
+
+@media (pointer: coarse) {
+  .item {
+    min-height: 40px;
+  }
 }

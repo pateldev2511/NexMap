@@ -271,7 +271,7 @@ describe('what the app offers is in the guide', () => {
     covers('views.md', 'ways to colour the diagram', COLOUR_BY.map((c) => c.label));
     covers('racks.md', 'ways to colour a rack', COLOR_BY_MODES.map((c) => c.label));
     covers('places.md', 'kinds of place', LOCATION_KINDS);
-    covers('areas.md', 'words for walls and areas', ['On the floor', 'On a wall', 'How it is built', NO_AREA, LENGTH_UNKNOWN, 'New area…', 'One area', ...WALL_PRESETS.map((p) => `${p.ruHeight}U`)]);
+    covers('areas.md', 'words for walls and rooms', ['On the floor', 'On a wall', 'How it is built', NO_AREA, LENGTH_UNKNOWN, 'New room…', 'One room', ...WALL_PRESETS.map((p) => `${p.ruHeight}U`)]);
     covers('versions.md', 'reasons a version is kept', [...source('persistence/snapshotModel.ts').matchAll(/^ {2}'?(?:auto|opened|before-[a-z]+)'?: '([^']+)'/gm)].map((m) => m[1]!));
     covers('labels.md', 'fields of a label', Object.values(FIELD_CHOICES).flat().map((f) => f.label));
     covers('configurations.md', 'configuration syntaxes', CONFIG_SYNTAXES.flatMap((s) => [s.label, `.${s.ext}`]));

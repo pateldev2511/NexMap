@@ -17,15 +17,15 @@ Mac.
   [Rack examples](templates.md#rack-examples).
 - **From nothing**: choose a [rack type](rack-gear.md#rack-types) and press **+ New
   rack**, or pick a size under **New → Racks**. Later, **+ Rack** adds one more: choose **On the
-  floor** or **On a wall**, a size, a name and an area.
-- **From one you have**: **Clone** copies the rack with its gear and cabling.
+  floor** or **On a wall**, a size, a name and a room. You can add several at once.
+- **From one you have**: **Clone** copies the rack with its gear and cabling, without addresses, serial numbers and asset tags.
 
 Select nothing, and the panel on the right shows the rack itself: its **Rack name**, whether it
-is **On the floor** or **On a wall**, **How it is built**, its **Area**, **Height (U)**, **Depth
+is **On the floor** or **On a wall**, **How it is built**, its **Room**, **Height (U)**, **Depth
 (mm)**, **Power cap (W)** and **Weight cap (kg)**, and **Delete rack**. A rack can't be made lower
 than its highest gear.
 
-Racks in several rooms, or on a wall? See [Wall racks and areas](areas.md).
+Racks in several rooms, or on a wall? See [Rooms and wall racks](areas.md).
 
 Racks are measured in **U** ([rack units](glossary.md#u-rack-unit)). One U is 1.75 inches,
 the height of a thin switch. U1 is at the bottom.
@@ -51,7 +51,8 @@ You can place gear, move it and pull cables in all three.
   by what happens **If feed A fails** or **If feed B fails**.
 - Racks stand on one floor line, and racks [on a wall](areas.md) hang above it.
 - Drag a rack by its name to another place in the row, or use the arrows under it.
-- Click a rack's name to open it in **Single rack**.
+- Click a rack's name to open it in **Single rack**. <kbd>Ctrl</kbd>-click it to [pick several](areas.md#several-racks-at-once).
+- Right-click a rack, or press the three dots beside its name, to move, copy or delete it.
 
 ### Look at one rack
 

@@ -71,7 +71,7 @@ describe('a rack’s details', () => {
     s().mountNewDevice('switch', { name: 'sw' }, r, slot);
     render(<RackDesigner />);
     const rack = () => s().racksAll()[0]!;
-    pick('Area', room);
+    pick('Room', room);
     expect(rack().locationId).toBe(room);
     pick('Depth (mm)', '600');
     expect(rack().depthMm).toBe(600);
@@ -87,15 +87,15 @@ describe('a rack’s details', () => {
     expect(screen.getByText(/Gear reaches U20/)).toBeTruthy();
   });
 
-  it('a first area can be made from it, starting with the name typed as its site', () => {
+  it('a first room can be made from it, starting with the name typed as its site', () => {
     s().newProject('2026-01-01T00:00:00.000Z');
     const r = s().addRack('R1');
     s().updateRack(r, {}, { site: 'Head office' });
     render(<RackDesigner />);
-    pick('Area', 'new:');
-    expect(screen.getByLabelText<HTMLInputElement>('Area').value).toBe('Head office');
-    pick('Area', 'Server room');
-    fireEvent.click(screen.getByRole('button', { name: 'Make area' }));
+    pick('Room', 'new:');
+    expect(screen.getByLabelText<HTMLInputElement>('Room').value).toBe('Head office');
+    pick('Room', 'Server room');
+    fireEvent.click(screen.getByRole('button', { name: 'Make room' }));
     expect(s().locationsAll().map((l) => [l.name, l.kind])).toEqual([['Server room', 'room']]);
     expect(s().racksAll()[0]!.locationId).toBe(s().locationsAll()[0]!.id);
   });

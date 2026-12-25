@@ -354,7 +354,7 @@ export function rackInsights({
   if (between.length > 0) {
     insights.push({
       id: 'between-lengths',
-      title: `${between.length} cable${between.length === 1 ? '' : 's'} between areas without a length`,
+      title: `${between.length} cable${between.length === 1 ? '' : 's'} between rooms without a length`,
       detail: 'The drawing can’t tell how far apart the rooms are. Measure the way each cable takes, and type its length.',
       severity: 'info',
       action: 'measure-cable',

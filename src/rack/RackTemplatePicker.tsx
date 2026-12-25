@@ -9,9 +9,11 @@ import styles from './RackDesigner.module.css';
 export interface RackTemplatePickerProps {
   onApply: (template: RackTemplate) => void;
   onClose?: () => void;
+  /** The room that ready-made racks go in. Whole sites bring their own. */
+  into?: string;
 }
 
-export function RackTemplatePicker({ onApply, onClose }: RackTemplatePickerProps) {
+export function RackTemplatePicker({ onApply, onClose, into }: RackTemplatePickerProps) {
   return (
     <div className={styles.templatePanel} role="group" aria-label="Rack templates">
       <div className={styles.templateHead}>
@@ -20,6 +22,7 @@ export function RackTemplatePicker({ onApply, onClose }: RackTemplatePickerProps
           <button className={styles.btn} onClick={onClose} aria-label="Close templates">✕</button>
         )}
       </div>
+      {into && <p className={styles.templateInto}>A single rack goes in <b>{into}</b>. Sites with several rooms bring their own.</p>}
       {RACK_TIERS.map((tier) => (
         <div key={tier} className={styles.templateTier}>
           <div className={styles.templateTierLabel}>{TIER_LABEL[tier]}</div>

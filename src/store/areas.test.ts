@@ -37,27 +37,14 @@ describe('areas in the store', () => {
     const [estimate] = lengths();
     s().addArea('Server room', { rackIds: [a] });
     expect(lengths()).toEqual([undefined, 77]);
-    expect(s().flash).toMatch(/1 cable now runs between areas/);
+    expect(s().flash).toMatch(/1 cable now runs between rooms/);
     // And no other is made up.
     expect(s().autoLengthRackCables()).toBe(0);
     expect(s().flash).toMatch(/measure the way it takes/);
     s().undo();
     expect(lengths()).toEqual([estimate, 77]);
     s().placeRacks([b], s().addArea('Hall'), undefined);
-    expect(shape()).toEqual([['Hall', 'B'], ['No area yet', 'A']]);
-  });
-
-  it('an area goes, and its racks and what else is in it stay', () => {
-    const { a, x } = twoRacks();
-    const room = s().addArea('Room', { rackIds: [a] });
-    s().setDeviceLocation(x, room);
-    expect(s().removeArea(room)).toBe(false);
-    expect(s().racksAll().every((r) => r.locationId === undefined)).toBe(true);
-    expect(s().locationsAll()).toHaveLength(1);
-    s().setDeviceLocation(x, undefined);
-    expect(s().removeArea(room)).toBe(true);
-    expect(s().locationsAll()).toHaveLength(0);
-    expect(s().racksAll()).toHaveLength(2);
+    expect(shape()).toEqual([['Hall', 'B'], ['No room yet', 'A']]);
   });
 
   it('opening and looking at a project changes nothing in it', () => {

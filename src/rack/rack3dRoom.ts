@@ -121,6 +121,7 @@ export function createRoomKit(): RoomKit {
   const wall = new THREE.MeshStandardMaterial({ color: PLASTER[theme], roughness: 0.95, metalness: 0 });
   const slab = new THREE.MeshStandardMaterial({ color: SLAB[theme], roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1 });
   const trim = new THREE.MeshStandardMaterial({ color: EDGE[theme], roughness: 0.7, metalness: 0.05 });
+  const band = new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true, toneMapped: false });
   let last: { plan: RoomPlan; racks: readonly Rack[] } | null = null;
 
   const add = (b: Batch, m: THREE.Material, cast = false) => {
@@ -135,7 +136,7 @@ export function createRoomKit(): RoomKit {
   function build(plan: RoomPlan, racks: readonly Rack[]) {
     last = { plan, racks };
     clearGroup(shell);
-    const [walls, floors, edges] = [new Batch(), new Batch(), new Batch()];
+    const [walls, floors, edges, bands] = [new Batch(), new Batch(), new Batch(), new Batch()];
     const span = (x0: number, x1: number, h: number) => {
       walls.poly([[x0, 0, WALL_Z], [x1, 0, WALL_Z], [x1, h, WALL_Z], [x0, h, WALL_Z]], [0, 0, 1], '#ffffff');
       edges.box((x0 + x1) / 2, 17, WALL_Z + 4, x1 - x0, 34, 8, '#ffffff', 1);
@@ -150,6 +151,7 @@ export function createRoomKit(): RoomKit {
       }
       edges.box((r.x0 + r.x1) / 2, 5, FRONT, r.x1 - r.x0 + 12, 10, 6, '#ffffff');
       floors.poly([[r.x0, 1.2, FRONT], [r.x1, 1.2, FRONT], [r.x1, 1.2, WALL_Z], [r.x0, 1.2, WALL_Z]], [0, 1, 0], '#ffffff');
+      if (r.area.color) bands.box((r.x0 + r.x1) / 2, WALL_H - 16, WALL_Z + 7, r.x1 - r.x0 - 4, 22, 6, r.area.color);
       const name = plate(r.area.name, theme);
       const h = 128;
       const w = (h * name.w) / name.h;
@@ -179,6 +181,7 @@ export function createRoomKit(): RoomKit {
     add(walls, wall);
     add(floors, slab);
     add(edges, trim, true);
+    add(bands, band);
   }
 
   return {
@@ -211,7 +214,7 @@ export function createRoomKit(): RoomKit {
     dispose() {
       clearGroup(shell);
       clearGroup(notes);
-      for (const m of [wall, slab, trim]) m.dispose();
+      for (const m of [wall, slab, trim, band]) m.dispose();
     },
   };
 }

@@ -630,7 +630,7 @@ picture('rack-3d', async (page) => {
   return { ...b, height: b.height - 60 };
 }, { width: 1440, height: 900, scale: 1.7 });
 
-const SITE = /Small company, two rooms/;
+const SITE = /^Server room with three racks/;
 picture('rack-areas', async (page) => {
   await rack(page, undefined, SITE);
   await page.mouse.move(700, 880);
@@ -638,6 +638,18 @@ picture('rack-areas', async (page) => {
   await fit(page);
   return around(page, ['[data-canvas-surface]']);
 }, { width: 1440, height: 900, scale: 1.7 });
+
+picture('room-menu', async (page) => {
+  await rack(page, undefined, SITE);
+  await fit(page);
+  await button(page, 'Server room').first().click();
+  await button(page, 'Green').click();
+  await wait(page, 500);
+  await button(page, 'More for Server room').first().click();
+  await page.mouse.move(700, 890);
+  await wait(page, 700);
+  return { x: 250, y: 96, width: 1190, height: 778 };
+}, { width: 1440, height: 900, scale: 1.3 });
 
 picture('rack-areas-3d', async (page) => {
   await rack(page, undefined, SITE);

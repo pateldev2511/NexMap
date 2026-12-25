@@ -769,14 +769,14 @@ function areaSubsection(area: RackArea, index: AreaIndex, doc: NexMapDocument, m
   const rows = cableScheduleRows(doc.devices, runs, { racks: index.racks, areas: index, homeRackIds: ids });
   const known = rows.filter((r) => r.lengthFt && r.lengthFt !== LENGTH_UNKNOWN).length;
   return {
-    id: mint(`Area ${area.name}`),
+    id: mint(`Room ${area.name}`),
     title: area.name,
     intro: `${[area.within && `In ${area.within}`, ...factLines(areaFacts(index, area, doc.devices, doc.rackCables ?? []))].filter(Boolean).join(', ')}.`,
     ...(area.note ? { paragraphs: [area.note] } : {}),
     ...(rows.length > 0
       ? {
           bullets: [
-            `The table lists the ${plural(rows.length, 'cable')} to other areas.${known < rows.length ? ' Where the length is not known, measure the way the cable takes.' : ''}`,
+            `The table lists the ${plural(rows.length, 'cable')} to other rooms.${known < rows.length ? ' Where the length is not known, measure the way the cable takes.' : ''}`,
           ],
           table: {
             columns: ['Cable', 'From', 'To', 'In', 'Length'],

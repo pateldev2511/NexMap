@@ -1001,7 +1001,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     const areas = next.areas ?? [];
     const rs =
       racks.map((r) => `${r.id}:${r.name}:${r.ruHeight}:${isOpenRack(r)}:${r.postType === 'wall' ? r.depthMm ?? 0 : ''}`).join('|') +
-      areas.map((a) => `#${a.id}:${a.name}:${a.racks.map((r) => r.id).join()}`).join('');
+      areas.map((a) => `#${a.id}:${a.name}:${a.color ?? ''}:${a.racks.map((r) => r.id).join()}`).join('');
     let dirty = false;
     if (rs !== rackSig) {
       dirty = true;

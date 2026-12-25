@@ -6,7 +6,7 @@
  * (store.applyRackTemplate) that APPENDS the racks to the current row — never destructive.
  *
  * Tiers: 'home' (wall cabinets, a few devices), 'office' (IDF / server closet),
- * 'enterprise' (full 42U cabinets, redundant gear), 'site' (several racks in several areas,
+ * 'enterprise' (full 42U cabinets, redundant gear), 'site' (several racks in several rooms,
  * cabled within and between them: rackSites.ts). Names are meaningful so the cable schedule
  * and labels read well out of the box.
  */
@@ -39,7 +39,7 @@ export interface TemplateRack {
   /** Every unit that cords into a PDU has redundant supplies, one cord on each feed. */
   dualCorded?: boolean;
   devices: TemplateDevice[];
-  /** Where it is, from the outside in; the last place is its area. */
+  /** Where it is, from the outside in; the last place is its room, or a row in it. */
   area?: { path: readonly (readonly [name: string, kind: LocationKind])[]; note: string };
   maxWeightKg?: number;
 }
@@ -197,7 +197,7 @@ export const TIER_LABEL: Record<RackTier, string> = {
   home: 'Home',
   office: 'Office',
   enterprise: 'Enterprise',
-  site: 'Several racks and areas',
+  site: 'Several racks and rooms',
 };
 
 export function templatesByTier(tier: RackTier): RackTemplate[] {

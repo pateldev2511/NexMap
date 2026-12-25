@@ -218,7 +218,7 @@ describe('applyNexText — syncing an existing project (#85)', () => {
     expect(r.plan!.removeDeviceIds).toEqual([f.torB]);
     const lost = before.devices.get(f.torB)!;
     expect(describeNexTextLosses(r.plan!)).toEqual([
-      `Removes tor-01 (tor-01~2) — ${lost.interfaces!.length} interfaces, rack position Compute (copy) U${lost.ru}, 1 cable`,
+      `Removes tor-01 (tor-01~2) — ${lost.interfaces!.length} interfaces, rack position Compute 2 U${lost.ru}, 1 cable`,
     ]);
 
     const after = snapshot();

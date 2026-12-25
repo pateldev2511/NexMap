@@ -6,6 +6,40 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
+### Rooms
+
+- **What was called an area is now a room**, everywhere. Command search still finds "area".
+- **A room holds as many racks as you like.** Press the plus beside its name. **Add a rack** asks which room,
+  adds several at once with names that count on, and takes ready-made racks too. Gear dropped
+  on an empty room gets a rack. Racks can be copied and pasted into a room.
+- **Pick several racks** with Shift, Ctrl or a box, and drag them to another room, send them there, make a room
+  of them, copy or delete them.
+- **Each room has a menu** (right-click, or the three dots) and details, by mouse, keyboard and touch: rename it in place,
+  give it a colour, a note and a building, move it along the row, duplicate it, merge it into another, delete it.
+- **Deleting a room asks what becomes of its racks**: keep them without a room, move them to another, or delete
+  them with their gear. It names what else is there. Undo brings all of it back.
+- **An empty room stays** until you delete it, on screen and in the file, also before there is any rack.
+- **A list of all rooms** with racks, space, power, weight, cables and note, with a field to find one among many.
+- Racks in **rows** of a room stand row by row, with the row's name under them, on screen and on drawings.
+- Three new examples with several racks in one room: a server room with three racks, a building with two
+  cabinets on each floor, and two halls with rows.
+
+### Changed
+
+- **Compare versions** lists rooms and other places that were added, removed or changed.
+- The row zooms out further, so that many rooms fit side by side.
+- A cloned rack is named by counting on, and no longer takes the addresses, serial numbers, asset tags and place on
+  the diagram of the first with it.
+
+### Fixed
+
+- Choosing another area in the details of a rack could move whole areas about in the row.
+- The panels in a cloned rack lost the connection between their front and rear ports.
+- A deleted rack that came back with undo could stand in another place in the row.
+- Gear with a place of its own stayed behind when its rack moved to another room.
+
 ## [0.9.1] - 2026-12-24
 
 ### Fixed

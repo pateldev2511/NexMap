@@ -145,7 +145,7 @@ test('3D: each area is a room, and a wall rack hangs above the gear on the floor
   await page.getByRole('dialog').getByRole('button', { name: /^Small company, two rooms/ }).click();
   const discard = page.getByRole('button', { name: /don.t save|discard/i });
   if (await discard.isVisible().catch(() => false)) await discard.click();
-  await expect(page.getByRole('region', { name: 'Area: Reception' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Room: Reception' })).toBeVisible();
   await page.getByRole('button', { name: /^3D$/ }).click();
   await expect(page.getByTestId('rack-3d').locator('canvas')).toBeVisible();
   await page.getByRole('button', { name: 'front', exact: true }).click();

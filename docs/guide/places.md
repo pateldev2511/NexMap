@@ -43,8 +43,8 @@ The list is at the bottom left in the Network Designer. In the Rack Designer it 
 ### Say where something stands
 
 - **A rack**: select nothing in the [Rack Designer](racks.md#start-with-a-rack) and choose its
-  **Area**. Racks in one room stand together in the row: see [Wall racks and
-  areas](areas.md#areas).
+  **Room**. Racks in one room stand together in the row: see [Rooms and wall
+  racks](areas.md#rooms).
 - **A device**: choose its **Place** in the Inspector, under **Location & Notes**. The field is
   there once the project has a location. A device in a rack stands where its rack does, unless
   you say otherwise.
@@ -82,7 +82,7 @@ that is already there.
 | --- | --- |
 | Hide or lock part of the drawing | A layer |
 | Mark an area on the drawing | A [zone](notes.md#zones) |
-| Group racks by room, with cables between them | An [area](areas.md) |
+| Group racks by room, with cables between them | A [room](areas.md) in the Rack Designer |
 | Record the room of a device | Its **Place** |
 | Note where something is in your own words | The device's **Location** field |
 | Get full port addresses for cables and labels | A site in **Locations** |

@@ -100,7 +100,7 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | **Cable manager over capacity** | Add another, or a higher one |
 | **Dense gear without a cable manager** | Put one near it |
 | **Cable length suggestions** | **Auto-length** |
-| **… between areas without a length** | [Measure the way they take](areas.md#cables-between-areas). **Type a length** selects the first |
+| **… between rooms without a length** | [Measure the way they take](areas.md#cables-between-rooms). **Type a length** selects the first |
 | **Cabling health needs review** | Read [the finding](findings.md#cabling-in-racks) |
 | **… fight the airflow** | See [Airflow](#airflow) |
 | **Missing asset tag**, **Hardware model not set** | Fill them in for the selected device |

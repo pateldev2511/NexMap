@@ -2055,3 +2055,9 @@
   transform-origin: 0 0;
   pointer-events: none;
 }
+
+.templateInto {
+  margin: 0 0 10px;
+  color: var(--chrome-fg-muted);
+  font-size: 12.5px;
+}

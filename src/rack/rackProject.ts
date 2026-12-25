@@ -46,8 +46,11 @@ export function templateRacks(
       above = locations.find((l) => l.name === name && l.parentId === parentId);
       if (!above) locations.push((above = createLocation(name, kind, parentId ? { parentId } : {})));
     }
+    const end = above;
+    // Racks in a row: the note is about the room round it.
+    while (above && above.kind !== 'room' && above.parentId) above = locations.find((l) => l.id === above!.parentId);
     if (above && area.note) above.notes = area.note;
-    return above?.id;
+    return end?.id;
   };
   for (const tr of template.racks) {
     const preset = rackPresetById(tr.rackPresetId) ?? DEFAULT_RACK_PRESET;

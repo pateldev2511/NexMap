@@ -83,7 +83,7 @@ usually forgotten. It has these chapters, as far as your design has something fo
 | **VLANs** | Each VLAN and where it is used |
 | **Connections** | Every link |
 | **Port map** | What is on each port of each device |
-| **Racks** | What is mounted where. With [areas](areas.md), a part for each, with its cables to the others |
+| **Racks** | What is mounted where. With [rooms](areas.md), a part for each, with its cables to the others |
 | **Validation findings** | What NexMap found |
 | **Declared rules** | Your rules and whether they hold |
 | **Document notes** | How to read the document |

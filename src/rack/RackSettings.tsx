@@ -6,13 +6,13 @@ import { announce } from '@/ui/announce';
 import { positiveOrNone } from './numberField';
 import { slotOf, topU } from './rackModel';
 import { AreaPicker, StandChoice } from './AreaForms';
-import { NO_AREA } from './areas';
+import { areaIdOf, NO_AREA } from './areas';
 import { isOnWall, isOpenRack, rebuilt } from './wall';
 import styles from './RackDesigner.module.css';
 
 /** The focused rack itself: its name, size, place and limits, and deleting it. Shown when no gear is selected. */
 export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => void }) {
-  const { updateRack, endEdit, setRackLocation, addArea, devicesAll } = useProjectStore.getState();
+  const { updateRack, endEdit, setRackLocation, addArea, devicesAll, locationsAll } = useProjectStore.getState();
   /** The height being typed: applied when it is finished, so that "42" is never 4 on the way. */
   const [height, setHeight] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -36,6 +36,10 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
     if (next !== rack.ruHeight) updateRack(rack.id, { ruHeight: rack.ruHeight }, { ruHeight: next });
     endEdit();
   }
+
+  // A new room starts where the rack's room is: in the same building.
+  const home = locationsAll().find((l) => l.id === areaIdOf(locationsAll(), rack.locationId));
+  const within = home?.parentId;
 
   /** Off the floor and onto a wall, or back; a cabinet, or an open frame. */
   function rebuild(to: { wall: boolean; open: boolean }) {
@@ -80,13 +84,13 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
         </select>
       </div>
       <div className={styles.field}>
-        <label htmlFor="rack-area">Area</label>
+        <label htmlFor="rack-area">Room</label>
         <AreaPicker
           id="rack-area"
           value={rack.locationId ?? null}
           none={NO_AREA}
           suggest={rack.site?.trim()}
-          onPick={(to) => ('name' in to ? addArea(to.name, { rackIds: [rack.id] }) : setRackLocation(rack.id, to.id ?? undefined))}
+          onPick={(to) => ('name' in to ? addArea(to.name, { rackIds: [rack.id], ...(within ? { parentId: within } : {}) }) : setRackLocation(rack.id, to.id ?? undefined))}
         />
       </div>
       <div className={styles.limitPair}>

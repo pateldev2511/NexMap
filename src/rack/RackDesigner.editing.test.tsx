@@ -189,7 +189,7 @@ describe('palette commands', () => {
     run(/^Clone/);
     expect(s().racksAll()).toHaveLength(3);
   });
-  it('offer only “Add a rack” when there is none', () => {
-    expect(rackPaletteCommands(false).map((c) => c.id)).toEqual(['rack-add-rack']);
+  it('offer only what makes sense without a rack', () => {
+    expect(rackPaletteCommands(false).map((c) => c.id)).toEqual(['add-rack', 'new-area', 'rooms', 'rename-room', 'duplicate-room', 'merge-room', 'delete-room'].map((id) => `rack-${id}`));
   });
 });

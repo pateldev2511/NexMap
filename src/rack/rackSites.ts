@@ -1,5 +1,5 @@
 /**
- * Whole sites to start from: several racks, each in its area, joined by the cables that run
+ * Whole sites to start from: several racks, each in its room, joined by the cables that run
  * between the rooms. All names in them are invented.
  */
 import type { RackTemplate, TemplateCables, TemplateDevice, TemplateRack } from './rackTemplates';
@@ -33,6 +33,47 @@ const OFFICE = ['Quayside House', 'building'] as const;
 const SHOP = ['Lark Street shop', 'building'] as const;
 const SCHOOL = ['Hazel Grove School', 'building'] as const;
 const YARD = ['Kestrel Yard', 'building'] as const;
+const WORKS = ['Anvil Works', 'building'] as const;
+const TOWER = ['Lantern Court', 'building'] as const;
+const CENTRE = ['Northfield data centre', 'building'] as const;
+
+/** A full cabinet that stands in a room, or in a row of one, with a power strip at its back. */
+const floor = (name: string, path: Path, note: string, devices: TemplateDevice[]): TemplateRack => ({
+  name, rackPresetId: 'std-42u', area: { path, note },
+  devices: [...devices, { ru: 1, presetKey: 'pdu-full', name: `pdu-${name.toLowerCase().replace(/\W+/g, '-')}`, side: 'rear', bay: 'right' }],
+});
+
+/** The two wall cabinets of one office floor: one for the desks, one for doors, cameras and Wi-Fi. */
+const upstairs = (n: number, name: string): TemplateRack[] => {
+  const path = [TOWER, [name, 'floor'], [`${name} cupboard`, 'room']] as const;
+  return [
+    wall('12u', `Desks ${n}`, path, `By the lift on the ${name.toLowerCase()}. The front desk has the key.`, [
+      at(12, 'fiber', `fibre-${n}`), panel(11, `panel-${n}`), manager(10, `cm-${n}`), access(9, `desks-${n}`), smallUps(`ups-${n}a`),
+    ]),
+    wall('9u', `Building ${n}`, path, '', [
+      panel(9, `panel-${n}b`), manager(8, `cm-${n}b`), access(7, `building-${n}`), smallUps(`ups-${n}b`),
+    ]),
+  ];
+};
+const upstairsCables = (n: number): TemplateCables[] => [
+  tie(['fibre-1', 2 * n - 3], [`fibre-${n}`, 1], 2, 12 + n * 4),
+  patch([`fibre-${n}`, 1], [`desks-${n}`, 23], 2, UPLINK),
+  patch([`panel-${n}`, 1], [`desks-${n}`, 1], 18, DATA),
+  patch([`panel-${n}b`, 1], [`building-${n}`, 1], 10, WIFI),
+  patch([`desks-${n}`, 22], [`building-${n}`, 22], 1, UPLINK),
+];
+
+/** A rack of servers with its own switch at the top. */
+const compute = (name: string, path: Path, note: string, n: number): TemplateRack =>
+  floor(name, path, note, [
+    at(42, 'sw-48', `tor-${n}`, 'arista-7050sx3-48'), manager(41, `cm-${n}`),
+    ...[38, 36, 34, 32].map((ru, i) => at(ru, 'server-2u', `host-${n}${i + 1}`, i % 2 ? 'dell-r750' : 'hpe-dl380-g11')),
+    at(28, 'storage', `disks-${n}`, 'dell-me5024'),
+  ]);
+const computeCables = (n: number): TemplateCables[] => [
+  ...[1, 2, 3, 4].map((i) => patch([`host-${n}${i}`, 1], [`tor-${n}`, i * 2 - 1], 2, SERVER)),
+  patch([`disks-${n}`, 1], [`tor-${n}`, 11], 2, SERVER),
+];
 
 export const SITE_TEMPLATES: readonly RackTemplate[] = [
   {
@@ -67,6 +108,90 @@ export const SITE_TEMPLATES: readonly RackTemplate[] = [
       tie(['panel-a', 23], ['panel-r', 23], 2, 32),
       patch(['panel-r', 23], ['reception-sw', 23], 2, UPLINK),
       patch(['panel-r', 1], ['reception-sw', 1], 6, DATA),
+    ],
+  },
+  {
+    id: 'site-server-room',
+    tier: 'site',
+    label: 'Server room with three racks',
+    hint: 'Three racks side by side in the server room, and a wall cabinet in the workshop',
+    racks: [
+      floor('Network', [WORKS, ['Server room', 'room']], 'The works office has the key. Keep the door shut for the cooling.', [
+        at(42, 'fiber', 'fibre-1'), at(41, 'patch-48', 'panel-1', 'panduit-48'), manager(40, 'cm-1'),
+        at(39, 'sw-48', 'core-1', 'arista-7050sx3-48'), manager(38, 'cm-2'), at(36, 'firewall', 'fw-1', 'palo-pa3220'), at(35, 'wlc', 'wifi-1', 'cisco-c9800-40'),
+      ]),
+      floor('Servers', [WORKS, ['Server room', 'room']], '', [
+        ...[38, 36, 34].map((ru, i) => at(ru, 'server-2u', `host-${i + 1}`, 'dell-r750')),
+      ]),
+      floor('Storage', [WORKS, ['Server room', 'room']], '', [
+        at(36, 'storage', 'disks-1', 'dell-me5024'), at(34, 'storage', 'backup-1', 'netapp-fas2750'), at(3, 'ups', 'ups-2', 'eaton-5px3000'),
+      ]),
+      wall('12u', 'Workshop', [WORKS, ['Workshop', 'room']], 'On the wall by the tool store. Dusty: change its filter in spring.', [
+        at(12, 'fiber', 'fibre-w'), panel(11, 'panel-w'), manager(10, 'cm-w'), access(9, 'workshop-sw'), smallUps('ups-w'),
+      ]),
+    ],
+    cables: [
+      patch(['panel-1', 1], ['core-1', 1], 24, DATA),
+      ...[1, 2, 3].map((i) => patch([`host-${i}`, 1], ['core-1', 23 + i * 2], 2, SERVER)),
+      patch(['disks-1', 1], ['core-1', 33], 2, SERVER),
+      patch(['backup-1', 1], ['core-1', 35], 2, SERVER),
+      patch(['wifi-1', 1], ['core-1', 43], 1, WIFI),
+      patch(['fw-1', 2], ['core-1', 44], 1, EDGE),
+      patch(['core-1', 47], ['fibre-1', 1], 2, UPLINK),
+      tie(['fibre-1', 1], ['fibre-w', 1], 2, 85),
+      patch(['fibre-w', 1], ['workshop-sw', 23], 2, UPLINK),
+      patch(['panel-w', 1], ['workshop-sw', 1], 14, DATA),
+    ],
+  },
+  {
+    id: 'site-tower',
+    tier: 'site',
+    label: 'Four floors, two cabinets on each',
+    hint: 'A rack on the ground floor, and two wall cabinets in the cupboard of every floor above',
+    racks: [
+      floor('Main', [TOWER, ['Ground floor', 'floor'], ['Comms room', 'room']], 'Behind the front desk. Sign in with the caretaker.', [
+        at(42, 'fiber', 'fibre-1'), manager(41, 'cm-1'), at(40, 'sw-48', 'core-1', 'arista-7050sx3-48'),
+        at(38, 'firewall', 'fw-1', 'palo-pa3220'), at(37, 'wlc', 'wifi-1', 'cisco-c9800-40'), at(35, 'server-1u', 'files-1', 'supermicro-5019d'),
+      ]),
+      ...upstairs(2, 'First floor'), ...upstairs(3, 'Second floor'), ...upstairs(4, 'Third floor'),
+    ],
+    cables: [
+      patch(['files-1', 1], ['core-1', 1], 2, SERVER),
+      patch(['wifi-1', 1], ['core-1', 3], 1, WIFI),
+      patch(['fw-1', 2], ['core-1', 4], 1, EDGE),
+      patch(['core-1', 43], ['fibre-1', 1], 6, UPLINK),
+      ...[2, 3, 4].flatMap(upstairsCables),
+    ],
+  },
+  {
+    id: 'site-halls',
+    tier: 'site',
+    label: 'Two halls with rows of racks',
+    hint: 'A hall with two rows, a second hall, and the room where the lines come in',
+    racks: [
+      floor('A1', [CENTRE, ['Hall 1', 'room'], ['Row A', 'row']], 'Cold aisle between the rows. Badge and a visitor form.', [
+        at(42, 'fiber', 'fibre-a'), manager(41, 'cm-a'), at(40, 'sw-48', 'core-a', 'arista-7050sx3-48'), at(38, 'firewall', 'fw-a', 'palo-pa3220'),
+      ]),
+      compute('A2', [CENTRE, ['Hall 1', 'room'], ['Row A', 'row']], '', 2),
+      compute('B1', [CENTRE, ['Hall 1', 'room'], ['Row B', 'row']], '', 3),
+      compute('B2', [CENTRE, ['Hall 1', 'room'], ['Row B', 'row']], '', 4),
+      floor('C1', [CENTRE, ['Hall 2', 'room']], 'Half empty, for growth. Badge and a visitor form.', [
+        at(42, 'fiber', 'fibre-c'), manager(41, 'cm-c'), at(40, 'sw-48', 'core-c', 'arista-7050sx3-48'),
+      ]),
+      compute('C2', [CENTRE, ['Hall 2', 'room']], '', 6),
+      wall('12u', 'Lines in', [CENTRE, ['Entry room', 'room']], 'The lines of both carriers end here. Call the duty desk first.', [
+        at(12, 'fiber', 'fibre-in'), manager(11, 'cm-in'), smallUps('ups-in'),
+      ]),
+    ],
+    cables: [
+      ...[2, 3, 4].map((n, i) => patch([`tor-${n}`, 47], ['core-a', 1 + i * 2], 2, UPLINK)),
+      patch(['tor-6', 47], ['core-c', 1], 2, UPLINK),
+      ...[2, 3, 4, 6].flatMap(computeCables),
+      patch(['core-a', 41], ['fibre-a', 1], 4, UPLINK),
+      patch(['core-c', 41], ['fibre-c', 1], 4, UPLINK),
+      tie(['fibre-a', 1], ['fibre-c', 1], 4, 60),
+      tie(['fibre-a', 9], ['fibre-in', 1], 2, 45),
+      tie(['fibre-c', 9], ['fibre-in', 3], 2, 70),
     ],
   },
   {
@@ -122,7 +247,7 @@ export const SITE_TEMPLATES: readonly RackTemplate[] = [
   {
     id: 'site-school',
     tier: 'site',
-    label: 'School with four areas',
+    label: 'School with four rooms',
     hint: 'A comms room, and wall cabinets in the library, the science block and the sports hall',
     racks: [
       {

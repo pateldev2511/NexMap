@@ -30,6 +30,9 @@ export const SHORTCUTS: { title: string; items: Shortcut[] }[] = [
       ['Ctrl/Cmd + ] / [', 'Bring forward / send backward', 'network'],
       ['Arrow keys', 'Move selection by a pixel (add Shift for a grid step)', 'network'],
       ['Arrow up / down', 'Move the selected gear by one U', 'rack'],
+      ['Ctrl/Cmd + C / V', 'Copy / paste the picked racks', 'rack'],
+      ['Ctrl/Cmd + click', 'Pick several racks by their names (Shift: all between)', 'rack'],
+      ['F2', 'Rename the picked room', 'rack'],
     ],
   },
   {

@@ -3,7 +3,7 @@
  *
  * Pure and deterministic: given the other (older / colleague's) document as `before`
  * and the design currently open as `after`, report what MEANINGFULLY changed —
- * devices, links, subnets, VLANs, racks, rack cables, notes and declared rules.
+ * devices, links, subnets, VLANs, rooms and other places, racks, rack cables, notes and declared rules.
  * Pure presentation (coordinates, size, z, colours, waypoints, icon scale, layers,
  * `extra`) is never a change; a device that only moved is merely counted in `moved`.
  *
@@ -13,7 +13,7 @@
  * side carries it):
  *  - devices: case-insensitive trimmed name
  *  - links:   the matched endpoint pair + both port labels (order-insensitive)
- *  - subnets: cidr;  vlans: vlanId;  racks: name;  cables: matched endpoint pair + ports
+ *  - subnets: cidr;  vlans: vlanId;  racks and places: name;  cables: matched endpoint pair + ports
  * Rules and interfaces (ports) always fall back for whatever the id pass left over,
  * since a rule's / port's id carries no meaning a person can see.
  *
@@ -28,6 +28,7 @@ import type {
   Device,
   Interface,
   Link,
+  Location,
   NexMapDocument,
   Rack,
   RackCable,
@@ -41,6 +42,7 @@ export type DiffKind =
   | 'link'
   | 'subnet'
   | 'vlan'
+  | 'place'
   | 'rack'
   | 'cable'
   | 'note'
@@ -77,6 +79,7 @@ const KINDS: readonly DiffKind[] = [
   'link',
   'subnet',
   'vlan',
+  'place',
   'rack',
   'cable',
   'note',
@@ -443,6 +446,14 @@ const VLAN_DEFS: readonly Def<Vlan>[] = [
   { field: 'notes', label: 'Notes', show: (v) => str(v.notes), limit: NOTES_VALUE },
 ];
 
+const PLACE_DEFS: readonly Def<Location>[] = [
+  simple('name', 'Name', (l) => l.name),
+  simple('kind', 'Kind', (l) => l.kind),
+  simple('code', 'Short code', (l) => l.code),
+  { field: 'parentId', label: 'Inside', show: (l, c) => str(c.placeById.get(l.parentId ?? '')) },
+  { field: 'notes', label: 'Notes', show: (l) => str(l.notes), limit: NOTES_VALUE },
+];
+
 const RACK_DEFS: readonly Def<Rack>[] = [
   simple('name', 'Name', (r) => r.name),
   simple('ruHeight', 'Height (U)', (r) => r.ruHeight, true),
@@ -551,6 +562,21 @@ export function diffDocuments(before: NexMapDocument, after: NexMapDocument): De
       objectIds: change !== 'removed' && CANVAS_KINDS.has(kind) ? [id] : [],
     });
   };
+
+  const places = matchItems(
+    before.locations ?? [],
+    after.locations ?? [],
+    (l) => l.id,
+    (l) => lower(l.name) || null,
+    false,
+  );
+  const placeTitle = (l: Location): string => str(l.name) || '(unnamed place)';
+  for (const l of places.removed) push('place', l.id, placeTitle(l), 'removed');
+  for (const l of places.added) push('place', l.id, placeTitle(l), 'added');
+  for (const [b, a] of places.pairs) {
+    const f = compareFields(PLACE_DEFS, b, a, bc, ac);
+    if (f.length) push('place', a.id, placeTitle(a), 'changed', f);
+  }
 
   // Racks first: device placement compares racks in the after id space.
   const racks = matchItems(
@@ -786,6 +812,7 @@ const NOUN: Record<DiffKind, [string, string]> = {
   link: ['link', 'links'],
   subnet: ['subnet', 'subnets'],
   vlan: ['VLAN', 'VLANs'],
+  place: ['place', 'places'],
   rack: ['rack', 'racks'],
   cable: ['cable', 'cables'],
   note: ['note', 'notes'],
@@ -820,6 +847,7 @@ const HEADINGS: Record<DiffKind, string> = {
   link: 'Links',
   subnet: 'Subnets',
   vlan: 'VLANs',
+  place: 'Rooms and places',
   rack: 'Racks',
   cable: 'Rack cables',
   note: 'Notes',

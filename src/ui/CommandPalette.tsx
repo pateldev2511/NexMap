@@ -7,6 +7,8 @@ import { useModalDialog } from './dialogs/useModalDialog';
 export interface PaletteCommand {
   id: string;
   label: string;
+  /** Other words people look for it by. */
+  also?: string;
   hint?: string;
   run: () => void;
   /**

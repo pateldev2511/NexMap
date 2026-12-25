@@ -1,18 +1,23 @@
-/** Adding a rack, making an area, and the list of areas: what the Rack Designer asks about places. */
-import { useId, useMemo, useState, type FormEvent } from 'react';
+/** Adding racks and making a room: what the Rack Designer asks about places. */
+import { useId, useState, type FormEvent } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { flattenTree } from '@/model/location';
 import type { Rack } from '@/model/types';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from '@/ui/dialogs/useModalDialog';
-import { PlaceSelect } from '@/ui/PlaceSelect';
-import { areaFacts, areaKey, factLines, NO_AREA, placeName, type AreaIndex, type RackArea } from './areas';
+import type { RoomChoice } from '@/store/projectStore';
+import { NO_AREA, placeName, type AreaIndex } from './areas';
+import { nameSequence } from './rooms';
+import { RACK_TIERS, templateById, templatesByTier, TIER_LABEL, type RackTemplate } from './rackTemplates';
 import { FLOOR_PRESETS, rackFieldsFromPreset, WALL_PRESETS, type RackPreset } from './rackTypes';
 import { rackName } from './rackProject';
 import styles from './RackDesigner.module.css';
 import own from './AreaForms.module.css';
 
 const NEW = 'new:';
+
+/** The most racks to add at once. */
+export const MAX_AT_ONCE = 40;
 
 /** Every place, indented under the one it is in: any of them can hold racks. */
 function useAreaChoices() {
@@ -25,18 +30,22 @@ function useAreaChoices() {
 }
 
 /**
- * Pick an area, or make and name one on the spot. `onPick` gets an area's id, null for none, or
- * the name of a new one.
+ * Pick a room, or make and name one on the spot. `onPick` gets a place's id, null for none, or
+ * the name of a new one. With `building`, it is for what the room is inside.
  */
-export function AreaPicker({ id, value, none, suggest = '', onPick }: {
+export function AreaPicker({ id, value, none, suggest = '', building = false, without, onPick }: {
   id: string;
   value: string | null;
   none: string;
-  /** What a new area is called to start with. */
+  /** What a new one is called to start with. */
   suggest?: string;
-  onPick: (to: { id: string | null } | { name: string }) => void;
+  building?: boolean;
+  /** Places that can't be chosen. */
+  without?: ReadonlySet<string>;
+  onPick: (to: RoomChoice) => void;
 }) {
-  const choices = useAreaChoices();
+  const choices = useAreaChoices().filter((c) => !without?.has(c.id));
+  const what = building ? 'building' : 'room';
   const [naming, setNaming] = useState<string | null>(null);
   const known = value === null || choices.some((c) => c.id === value);
   const make = () => {
@@ -51,7 +60,7 @@ export function AreaPicker({ id, value, none, suggest = '', onPick }: {
           id={id}
           autoFocus
           value={naming}
-          placeholder="Such as Server room"
+          placeholder={building ? 'Such as Head office' : 'Such as Server room'}
           onChange={(e) => setNaming(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -63,7 +72,7 @@ export function AreaPicker({ id, value, none, suggest = '', onPick }: {
             }
           }}
         />
-        <button type="button" className={styles.btn} disabled={!naming.trim()} onClick={make}>Make area</button>
+        <button type="button" className={styles.btn} disabled={!naming.trim()} onClick={make}>Make {what}</button>
         <button type="button" className={styles.btn} onClick={() => setNaming(null)}>Cancel</button>
       </span>
     );
@@ -80,7 +89,7 @@ export function AreaPicker({ id, value, none, suggest = '', onPick }: {
       <option value="">{none}</option>
       {!known && <option value={value ?? ''}>A place that no longer exists</option>}
       {choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-      <option value={NEW}>New area…</option>
+      <option value={NEW}>New {what}…</option>
     </select>
   );
 }
@@ -135,24 +144,39 @@ function PresetCards({ presets, picked, onPick }: { presets: readonly RackPreset
   );
 }
 
-/** Add a rack: floor or wall first, then its size and where it is. */
-export function AddRackDialog({ areaId, onAdd, onClose }: {
-  /** The area being looked at, to start from. */
+export interface NewRacks {
+  name: string;
+  count: number;
+  fields: Partial<Rack>;
+  template?: RackTemplate;
+}
+
+/** Add racks: floor or wall first, then the size, or a ready-made one, and where they go. */
+export function AddRackDialog({ areaId, gear, onAdd, onClose }: {
+  /** The room being looked at, to start from. */
   areaId: string | null;
-  onAdd: (name: string, fields: Partial<Rack>, area: { id: string | null } | { name: string }) => void;
+  /** Library gear that waits for this rack. */
+  gear?: string;
+  onAdd: (racks: NewRacks, room: RoomChoice) => void;
   onClose: () => void;
 }) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const uid = useId();
   const [wall, setWall] = useState(false);
   const [picked, setPicked] = useState({ floor: FLOOR_PRESETS[0]!.id, wall: 'wall-9u' });
+  const [ready, setReady] = useState('');
   const [name, setName] = useState('');
-  const [area, setArea] = useState<{ id: string | null } | { name: string }>({ id: areaId });
+  const [many, setMany] = useState('1');
+  const [area, setArea] = useState<RoomChoice>({ id: areaId });
   const presets = wall ? WALL_PRESETS : FLOOR_PRESETS;
   const preset = presets.find((p) => p.id === picked[wall ? 'wall' : 'floor'])!;
+  const template = ready ? templateById(ready) : undefined;
+  const count = Math.max(1, Math.min(MAX_AT_ONCE, Math.round(Number(many)) || 1));
+  const usual = template ? template.racks[0]!.name : rackName(preset);
+  const names = nameSequence(name.trim() || usual, count, useProjectStore.getState().racksAll());
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    onAdd(name.trim() || rackName(preset), rackFieldsFromPreset(preset), area);
+    onAdd({ name: names[0]!, count, fields: rackFieldsFromPreset(preset), ...(template ? { template } : {}) }, 'name' in area && !area.name.trim() ? { id: areaId } : area);
   };
   return (
     <div className={styles.overlay} onClick={onClose}>
@@ -163,29 +187,51 @@ export function AddRackDialog({ areaId, onAdd, onClose }: {
           <button type="button" className={own.close} onClick={onClose} aria-label="Close"><NexIcon name="close" size={15} /></button>
         </div>
         <div className={styles.dbody}>
-          <StandChoice wall={wall} onChange={setWall} label="Floor or wall" />
-          <PresetCards presets={presets} picked={preset.id} onPick={(id) => setPicked((p) => ({ ...p, [wall ? 'wall' : 'floor']: id }))} />
-          <div className={styles.limitPair}>
+          {gear && <p className={own.hint}>There is no rack in this room yet. Add one, and the {gear} goes in it.</p>}
+          <div className={styles.field}>
+            <label htmlFor={`${uid}-room`}>Room</label>
+            {'name' in area ? (
+              <span className={own.naming}>
+                <input id={`${uid}-room`} value={area.name} onChange={(e) => setArea({ name: e.target.value })} />
+                <button type="button" className={styles.btn} onClick={() => setArea({ id: areaId })}>Choose</button>
+              </span>
+            ) : (
+              <AreaPicker id={`${uid}-room`} value={area.id} none={NO_AREA} onPick={setArea} />
+            )}
+          </div>
+          <div className={styles.field}>
+            <label htmlFor={`${uid}-ready`}>What is in it</label>
+            <select id={`${uid}-ready`} value={ready} onChange={(e) => setReady(e.target.value)}>
+              <option value="">Nothing yet, an empty rack</option>
+              {RACK_TIERS.filter((t) => t !== 'site').map((tier) => (
+                <optgroup key={tier} label={`Ready-made: ${TIER_LABEL[tier]}`}>
+                  {templatesByTier(tier).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            {template && <small className={own.hint}>{template.hint}</small>}
+          </div>
+          {!template && (
+            <>
+              <StandChoice wall={wall} onChange={setWall} label="Floor or wall" />
+              <PresetCards presets={presets} picked={preset.id} onPick={(id) => setPicked((p) => ({ ...p, [wall ? 'wall' : 'floor']: id }))} />
+            </>
+          )}
+          <div className={own.nameAndCount}>
             <div className={styles.field}>
               <label htmlFor={`${uid}-name`}>Name</label>
-              <input id={`${uid}-name`} value={name} placeholder={rackName(preset)} onChange={(e) => setName(e.target.value)} />
+              <input id={`${uid}-name`} value={name} placeholder={usual} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className={styles.field}>
-              <label htmlFor={`${uid}-area`}>Area</label>
-              {'name' in area ? (
-                <span className={own.naming}>
-                  <input id={`${uid}-area`} value={area.name} onChange={(e) => setArea({ name: e.target.value })} />
-                  <button type="button" className={styles.btn} onClick={() => setArea({ id: areaId })}>Choose</button>
-                </span>
-              ) : (
-                <AreaPicker id={`${uid}-area`} value={area.id} none={NO_AREA} onPick={setArea} />
-              )}
+              <label htmlFor={`${uid}-count`}>How many</label>
+              <input id={`${uid}-count`} type="number" inputMode="numeric" min={1} max={MAX_AT_ONCE} value={many} onChange={(e) => setMany(e.target.value)} onBlur={() => setMany(String(count))} />
             </div>
           </div>
+          {count > 1 && <p className={own.hint} role="status">{count > 3 ? `${names[0]}, ${names[1]} … ${names[count - 1]}` : names.join(', ')}</p>}
         </div>
         <div className={styles.dfoot}>
           <button type="button" className={styles.btn} onClick={onClose}>Cancel</button>
-          <button type="submit" className={`${styles.btn} ${styles.primary}`}>Add rack</button>
+          <button type="submit" className={`${styles.btn} ${styles.primary}`}>{count > 1 ? `Add ${count} racks` : 'Add rack'}</button>
         </div>
       </form>
       </div>
@@ -193,21 +239,23 @@ export function AddRackDialog({ areaId, onAdd, onClose }: {
   );
 }
 
-/** Make an area: a name is enough. */
-export function NewAreaDialog({ index, rackIds, onMake, onClose }: {
+/** Make a room: a name is enough. */
+export function NewAreaDialog({ index, rackIds, insideId, onMake, onClose }: {
   index: AreaIndex;
   /** Racks to put in it, already ticked. */
   rackIds: readonly string[];
-  onMake: (name: string, opts: { parentId?: string; rackIds: string[] }) => void;
+  /** Where it is, to start with: what the racks' room is in. */
+  insideId?: string;
+  onMake: (name: string, opts: { parentId?: string; parentName?: string; rackIds: string[] }) => void;
   onClose: () => void;
 }) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const uid = useId();
   const [name, setName] = useState('');
-  const [inside, setInside] = useState<string | undefined>();
+  const [inside, setInside] = useState<RoomChoice>({ id: insideId ?? null });
   const [ticked, setTicked] = useState(() => new Set(rackIds));
-  const places = useProjectStore.getState().locationsAll();
-  // Racks that have an area are in the way here, unless one was brought along.
+  const twin = index.areas.find((a) => a.id !== null && a.name.toLowerCase() === name.trim().toLowerCase());
+  // Racks that have a room are in the way here, unless one was brought along.
   const free = index.racks.filter((r) => ticked.has(r.id) || rackIds.includes(r.id) || (index.areaOf(r.id)?.id ?? null) === null);
   return (
     <div className={styles.overlay} onClick={onClose}>
@@ -215,25 +263,33 @@ export function NewAreaDialog({ index, rackIds, onMake, onClose }: {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) onMake(name, { ...(inside ? { parentId: inside } : {}), rackIds: [...ticked] });
+          if (!name.trim()) return;
+          const where = 'name' in inside ? { parentName: inside.name } : inside.id ? { parentId: inside.id } : {};
+          onMake(name, { ...where, rackIds: index.racks.filter((r) => ticked.has(r.id)).map((r) => r.id) });
         }}
       >
         <div className={`${styles.dhead} ${own.head}`}>
-          <span id={titleId}>New area</span>
+          <span id={titleId}>New room</span>
           <button type="button" className={own.close} onClick={onClose} aria-label="Close"><NexIcon name="close" size={15} /></button>
         </div>
         <div className={styles.dbody}>
-          <p className={own.hint}>An area is a room or a corner with racks in it, such as the server room or reception.</p>
+          <p className={own.hint}>A place with racks in it, such as the server room or reception. A corner of a room or a whole floor is fine too.</p>
           <div className={styles.field}>
             <label htmlFor={`${uid}-name`}>Name</label>
             <input id={`${uid}-name`} autoFocus value={name} placeholder="Server room" onChange={(e) => setName(e.target.value)} />
+            {twin && <small className={own.hint} role="status">There is a room called {twin.name} already{twin.within ? `, in ${twin.within}` : ''}.</small>}
           </div>
-          {places.length > 0 && (
-            <div className={styles.field}>
-              <label htmlFor={`${uid}-in`}>Inside</label>
-              <PlaceSelect id={`${uid}-in`} value={inside} none="Nothing, it stands alone" onChange={setInside} />
-            </div>
-          )}
+          <div className={styles.field}>
+            <label htmlFor={`${uid}-in`}>Inside</label>
+            {'name' in inside ? (
+              <span className={own.naming}>
+                <input id={`${uid}-in`} value={inside.name} onChange={(e) => setInside({ name: e.target.value })} />
+                <button type="button" className={styles.btn} onClick={() => setInside({ id: null })}>Choose</button>
+              </span>
+            ) : (
+              <AreaPicker id={`${uid}-in`} building value={inside.id} none="Nothing, it stands alone" onPick={setInside} />
+            )}
+          </div>
           {free.length > 0 ? (
             <fieldset className={own.racks}>
               <legend>Racks to put in it</legend>
@@ -254,96 +310,15 @@ export function NewAreaDialog({ index, rackIds, onMake, onClose }: {
               ))}
             </fieldset>
           ) : (
-            index.racks.length > 0 && <p className={own.hint}>Every rack has an area. Drag one into the new area by its name once it is there.</p>
+            index.racks.length > 0 && <p className={own.hint}>Every rack has a room. Add a rack to the new one, or drag one into it by its name.</p>
           )}
         </div>
         <div className={styles.dfoot}>
           <button type="button" className={styles.btn} onClick={onClose}>Cancel</button>
-          <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={!name.trim()}>Make area</button>
+          <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={!name.trim()}>Make room</button>
         </div>
       </form>
       </div>
-    </div>
-  );
-}
-
-/** Every area with its name, its note and what it holds, to change by keyboard or on a phone. */
-export function AreasList({ index, aloneId, onShow, onNew }: {
-  index: AreaIndex;
-  /** The area looked at alone; undefined when all are shown. */
-  aloneId: string | null | undefined;
-  onShow: (area: RackArea | null) => void;
-  onNew: () => void;
-}) {
-  const rev = useProjectStore((s) => s.rev);
-  const s = useProjectStore.getState;
-  const facts = useMemo(() => {
-    void rev;
-    return index.areas.map((a) => areaFacts(index, a, s().devicesAll(), s().rackCablesAll()));
-  }, [index, rev, s]);
-  const named = index.areas.filter((a) => a.id !== null);
-  return (
-    <div className={own.list}>
-      {index.areas.length === 0 && (
-        <p className={own.hint}>There are no areas yet. Make one for each room that has racks, and drag the racks into them.</p>
-      )}
-      {index.areas.map((a, i) => {
-        const place = s().locationsAll().find((l) => l.id === a.id);
-        const at = named.indexOf(a);
-        const shown = aloneId !== undefined && aloneId === a.id;
-        return (
-          <section key={areaKey(a)} className={own.item} aria-label={a.name}>
-            <div className={own.itemHead}>
-              {!place ? (
-                <b>{a.name}</b>
-              ) : (
-                <input
-                  aria-label={`Name of the area ${a.name}`}
-                  value={place.name}
-                  onChange={(e) => s().updateLocation(place.id, { name: place.name }, { name: e.target.value })}
-                  onBlur={() => s().endEdit()}
-                />
-              )}
-              {named.length > 1 && a.id !== null && a.racks.length > 0 && (
-                <>
-                  <button type="button" aria-label={`Move ${a.name} left along the row`} title="Move left along the row" disabled={at === 0} onClick={() => s().moveArea(a.id!, -1)}>◀</button>
-                  <button type="button" aria-label={`Move ${a.name} right along the row`} title="Move right along the row" disabled={at === named.length - 1} onClick={() => s().moveArea(a.id!, 1)}>▶</button>
-                </>
-              )}
-              <button
-                type="button"
-                aria-pressed={shown}
-                aria-label={shown ? 'Show all areas' : `Look at ${a.name} alone`}
-                title={shown ? 'Show all areas' : 'Look at it alone'}
-                onClick={() => onShow(shown ? null : a)}
-              >
-                <NexIcon name={shown ? 'close' : 'zoom-selection'} size={13} />
-              </button>
-              {a.id !== null && (
-                <button type="button" aria-label={`Remove the area ${a.name}`} title="Remove the area. Its racks stay." onClick={() => {
-                  if (!s().removeArea(a.id!)) s().setFlash(`${a.name} is still under Locations, because something else is in it.`);
-                }}>
-                  <NexIcon name="trash" size={13} />
-                </button>
-              )}
-            </div>
-            {a.within && <small>In {a.within}</small>}
-            <p>{factLines(facts[i]!).join(' · ')}</p>
-            {place && (
-              <textarea
-                rows={2}
-                className={own.note}
-                aria-label={`Note about ${a.name}`}
-                placeholder="Note: the key, the hours, the way there"
-                value={place.notes ?? ''}
-                onChange={(e) => s().updateLocation(place.id, { notes: place.notes }, { notes: e.target.value || undefined })}
-                onBlur={() => s().endEdit()}
-              />
-            )}
-          </section>
-        );
-      })}
-      <button type="button" className={styles.btn} onClick={onNew}>New area…</button>
     </div>
   );
 }

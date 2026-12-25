@@ -1,20 +1,23 @@
 /**
- * Areas: racks grouped by where they are. Pure.
+ * Areas: racks grouped by where they are. Pure. People read "room" for them everywhere; "area"
+ * is only what the code calls one, because a site or a floor with racks in it is one too.
  *
  * An area is a place of the location tree, so the areas in the Rack Designer, the Locations
  * list and the colours by site all say the same. A rack's area is the nearest room round its
  * place, or that place itself where there is no room, so the rows of one hall are one area.
- * Nothing about areas is stored besides that place and the racks' order.
+ * What is stored is that place and the racks' order, and in the place's own `extra` its colour
+ * and where it stands while it is empty (roomMarks).
  */
 import { MAX_LOCATION_DEPTH } from '@/model/location';
 import type { Device, Location, Rack, RackCable } from '@/model/types';
+import { roomMarks } from './roomMarks';
 import { rackBudget } from './rackBudget';
 import { orderRacks } from './rackModel';
 import { estimateCableLengthFt } from './cableLength';
 import { isOnWall } from './wall';
 
 /** What the racks without a place go under. */
-export const NO_AREA = 'No area yet';
+export const NO_AREA = 'No room yet';
 
 export interface RackArea {
   /** The place's id; null for the racks that have none. */
@@ -23,7 +26,20 @@ export interface RackArea {
   /** Where it is, such as "Head office / 1st floor"; "" for one that stands alone. */
   within: string;
   note: string;
+  /** As #rrggbb, when somebody picked one. */
+  color?: string;
   /** Its racks, left to right. */
+  racks: Rack[];
+  /** The rows its racks stand in, left to right; empty when none of them is in one. */
+  rows: AreaRow[];
+}
+
+/** Racks of a room that stand in one row. The first can be those that are in no row. */
+export interface AreaRow {
+  /** The place the racks have: the row's, or the room's own. */
+  id: string;
+  /** "" for the racks that are in no row. */
+  name: string;
   racks: Rack[];
 }
 
@@ -61,7 +77,21 @@ function namesAround(byId: ReadonlyMap<string, Location>, place: Location): stri
   return names.join(' / ');
 }
 
-/** `keep`: places to show although no rack is in them yet, such as an area just made. */
+/** The racks of a room, those in no row first, then row by row. */
+function byRow(byId: ReadonlyMap<string, Location>, area: RackArea): void {
+  if (area.racks.every((r) => r.locationId === area.id)) return;
+  const rows = new Map<string, AreaRow>();
+  for (const r of area.racks) {
+    const id = r.locationId!;
+    const row = rows.get(id);
+    if (row) row.racks.push(r);
+    else rows.set(id, { id, name: id === area.id ? '' : placeName(byId.get(id)), racks: [r] });
+  }
+  area.rows = [...rows.values()].sort((a, b) => Number(b.id === area.id) - Number(a.id === area.id));
+  area.racks = area.rows.flatMap((r) => r.racks);
+}
+
+/** `keep`: places to show although no rack is in them (emptyRooms). */
 export function rackAreas(racks: readonly Rack[], locations: readonly Location[], keep: readonly string[] = []): AreaIndex {
   const byId = new Map(locations.map((l) => [l.id, l]));
   const groups = new Map<string | null, RackArea>();
@@ -70,8 +100,8 @@ export function rackAreas(racks: readonly Rack[], locations: readonly Location[]
     let g = groups.get(id);
     if (!g) {
       g = place
-        ? { id, name: placeName(place), within: namesAround(byId, place), note: place.notes?.trim() ?? '', racks: [] }
-        : { id, name: NO_AREA, within: '', note: '', racks: [] };
+        ? { id, name: placeName(place), within: namesAround(byId, place), note: place.notes?.trim() ?? '', color: roomMarks(place).color, racks: [], rows: [] }
+        : { id, name: NO_AREA, within: '', note: '', racks: [], rows: [] };
       groups.set(id, g);
     }
     return g;
@@ -83,8 +113,15 @@ export function rackAreas(racks: readonly Rack[], locations: readonly Location[]
     g.racks.push(r);
     of.set(r.id, g);
   }
-  for (const id of keep) if (byId.has(id)) group(byId.get(id));
   const areas = [...groups.values()].sort((a, b) => Number(a.id === null) - Number(b.id === null));
+  for (const a of areas) if (a.id !== null) byRow(byId, a);
+  // An empty room stands where it was put, or after those with racks.
+  const empty = keep.flatMap((id) => (byId.has(id) && !groups.has(id) ? [byId.get(id)!] : []));
+  const spot = (l: Location) => roomMarks(l).at ?? Infinity;
+  for (const l of empty.sort((a, b) => (spot(a) === spot(b) ? 0 : spot(a) - spot(b)))) {
+    const named = areas.length - Number(groups.has(null));
+    areas.splice(Math.min(spot(l), named), 0, group(l));
+  }
   if (areas.every((a) => a.id === null)) {
     return { areas: [], racks: ordered, areaOf: () => undefined, apart: () => false };
   }
@@ -207,7 +244,7 @@ export function factLines(f: AreaFacts): string[] {
     ...(f.racks ? [`${f.usedU} of ${f.totalU}U in use`] : []),
     ...(f.watts ? [`${(f.watts / 1000).toFixed(2)} kW`] : []),
     ...(f.weightKg ? [`${f.weightKg} kg`] : []),
-    ...(f.runs ? [`${count(f.runs, 'cable')} to other areas${f.unmeasured ? `, ${f.unmeasured} without a length` : ''}`] : []),
+    ...(f.runs ? [`${count(f.runs, 'cable')} to other rooms${f.unmeasured ? `, ${f.unmeasured} without a length` : ''}`] : []),
   ];
 }
 
@@ -224,45 +261,65 @@ const renumber = (before: readonly Rack[], row: readonly string[]): RackPatch[] 
   return row.flatMap((id, i) => (byId.get(id)!.order === i ? [] : [{ id, after: { order: i } }]));
 };
 
+/** The room a place belongs to, by id; null for no place. */
+export const areaIdOf = (locations: readonly Location[], placeId: string | undefined): string | null =>
+  areaPlace(new Map(locations.map((l) => [l.id, l])), placeId)?.id ?? null;
+
 /**
- * Put racks in an area (or in none), before another rack or after the last one there. A rack
- * that is in the area already keeps its own place, such as a row in the room.
+ * Put racks at a place (a room, a row in one, or none), before another rack or after the last
+ * one in that room. A rack that is in the room already keeps its own row, unless `exact`.
+ * `keep` as in rackAreas: a rack put in an empty room must not move that room along the row.
  */
 export function planPlaceRacks(
   racks: readonly Rack[],
   locations: readonly Location[],
   ids: readonly string[],
-  areaId: string | null,
-  beforeRackId?: string,
+  placeId: string | null,
+  { before, exact = false, keep = [] }: { before?: string; exact?: boolean; keep?: readonly string[] } = {},
 ): RackPatch[] {
-  const index = rackAreas(racks, locations);
+  const index = rackAreas(racks, locations, keep);
   const byPlace = new Map(locations.map((l) => [l.id, l]));
-  const here = (r: Rack) => (areaPlace(byPlace, r.locationId)?.id ?? null) === areaId;
-  const moving = index.racks.filter((r) => ids.includes(r.id));
-  const row = index.racks.filter((r) => !ids.includes(r.id));
-  let at = beforeRackId ? row.findIndex((r) => r.id === beforeRackId) : -1;
+  const areaOf = (id: string | undefined) => areaPlace(byPlace, id)?.id ?? null;
+  const areaId = areaOf(placeId ?? undefined);
+  const here = (r: Rack) => areaOf(r.locationId) === areaId;
+  const wanted = new Set(ids);
+  const moving = index.racks.filter((r) => wanted.has(r.id));
+  const row = index.racks.filter((r) => !wanted.has(r.id));
+  let at = before ? row.findIndex((r) => r.id === before) : -1;
   if (at < 0) at = row.reduce((last, r, i) => (here(r) ? i + 1 : last), -1);
-  if (at < 0) at = row.length;
+  if (at < 0) {
+    // The first rack of its room: before those of the next room that has any.
+    const own = index.areas.findIndex((a) => a.id === areaId);
+    const after = own < 0 ? index.areas.filter((a) => a.id === null) : index.areas.slice(own + 1);
+    const next = after.flatMap((a) => a.racks).find((r) => !wanted.has(r.id));
+    at = next ? row.indexOf(next) : row.length;
+  }
   const next = [...row.slice(0, at), ...moving, ...row.slice(at)].map((r) => r.id);
   const patches = new Map(renumber(racks, next).map((p) => [p.id, p]));
   for (const r of moving) {
-    if (here(r)) continue;
+    if ((r.locationId ?? null) === placeId || (here(r) && !exact)) continue;
     const p = patches.get(r.id) ?? { id: r.id, after: {} };
-    p.after = { ...p.after, locationId: areaId ?? undefined };
+    p.after = { ...p.after, locationId: placeId ?? undefined };
     patches.set(r.id, p);
   }
   return [...patches.values()];
 }
 
-/** Move a whole area one step along the row. The racks without one stay at the end. */
-export function planMoveArea(index: AreaIndex, areaId: string, dir: -1 | 1): RackPatch[] {
+/**
+ * Move a whole room to another place in the row, counted from 0. The racks without one stay at
+ * the end. `order` is that of all rooms: one without racks has no rack to say where it stands.
+ */
+export function planMoveArea(index: AreaIndex, areaId: string, to: number): { racks: RackPatch[]; order?: string[] } {
   const areas = index.areas.filter((a) => a.id !== null);
   const from = areas.findIndex((a) => a.id === areaId);
-  const to = from + dir;
-  if (from < 0 || to < 0 || to >= areas.length) return [];
-  [areas[from], areas[to]] = [areas[to]!, areas[from]!];
+  const at = Math.max(0, Math.min(areas.length - 1, to));
+  if (from < 0 || from === at) return { racks: [] };
+  areas.splice(at, 0, ...areas.splice(from, 1));
   const rest = index.areas.filter((a) => a.id === null);
-  return renumber(index.racks, [...areas, ...rest].flatMap((a) => a.racks).map((r) => r.id));
+  return {
+    racks: renumber(index.racks, [...areas, ...rest].flatMap((a) => a.racks).map((r) => r.id)),
+    order: areas.map((a) => a.id!),
+  };
 }
 
 /**

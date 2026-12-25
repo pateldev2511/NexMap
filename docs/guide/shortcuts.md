@@ -28,6 +28,9 @@ canvas first.
 | <kbd>Ctrl</kbd>+<kbd>]</kbd>+<kbd>[</kbd> | Bring forward / send backward | Network |
 | Arrow keys | Move selection by a pixel (add Shift for a grid step) | Network |
 | Arrow up / down | Move the selected gear by one U | Rack |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>+<kbd>V</kbd> | Copy / paste the picked racks | Rack |
+| <kbd>Ctrl</kbd>+<kbd>click</kbd> | Pick several racks by their names (Shift: all between) | Rack |
+| F2 | Rename the picked room | Rack |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Command palette | Both |
 | <kbd>Tab</kbd> | Focus next device | Network |
 | <kbd>Enter</kbd> / <kbd>Space</kbd> | Select focused device | Network |

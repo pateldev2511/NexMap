@@ -2,8 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 /**
- * Racks on a wall and racks in areas: a ready-made site from the launch screen, racks dragged
- * between areas by their name, a new area made on the way, one area at a time, its own exports.
+ * Racks on a wall and racks in rooms: a ready-made site from the launch screen, racks dragged
+ * between rooms by their name, a new room made on the way, one room at a time, its own exports.
  */
 type S = {
   racksAll(): { id: string; name: string; locationId?: string }[];
@@ -15,7 +15,7 @@ const store = (page: Page) =>
     const name = new Map(s.locationsAll().map((l) => [l.id, l.name]));
     return Object.fromEntries(s.racksAll().map((r) => [r.name, name.get(r.locationId ?? '') ?? null]));
   });
-const area = (page: Page, name: string) => page.getByRole('region', { name: `Area: ${name}` });
+const area = (page: Page, name: string) => page.getByRole('region', { name: `Room: ${name}` });
 const sign = (page: Page, rack: string) => page.locator('[data-rack-sign]').filter({ hasText: rack });
 
 async function drag(page: Page, rack: string, to: { x: number; y: number }) {
@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
   await expect(area(page, 'Reception')).toBeVisible();
 });
 
-test('a site from the launch screen: two areas, the wall rack hanging over the same floor', async ({ page }) => {
+test('a site from the launch screen: two rooms, the wall rack hanging over the same floor', async ({ page }) => {
   await expect(area(page, 'Server room')).toContainText('1 rack');
   await expect(area(page, 'Reception')).toContainText('on the wall');
   const [floor, wall] = await page.locator('[data-rack-face$="-front"]').evaluateAll((els) =>
@@ -47,7 +47,7 @@ test('a site from the launch screen: two areas, the wall rack hanging over the s
   expect(wall!.bottom).toBeLessThan(floor!.bottom - 100);
 });
 
-test('a rack is dragged into another area; Escape puts it back; a click still opens it', async ({ page }) => {
+test('a rack is dragged into another room; Escape puts it back; a click still opens it', async ({ page }) => {
   await drag(page, 'Reception', await middleOf(page, 'Server room'));
   await expect(page.getByTestId('rack-slot')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -67,22 +67,22 @@ test('a rack is dragged into another area; Escape puts it back; a click still op
 
   await sign(page, 'Main rack').click();
   await expect(page.getByTestId('rack-canvas')).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Cables to other areas' })).toContainText('2 to Reception');
+  await expect(page.getByRole('group', { name: 'Cables to other rooms' })).toContainText('2 to Reception');
 });
 
-test('dropped where a new area starts, a rack asks only for its name', async ({ page }) => {
+test('dropped where a new room starts, a rack asks only for its name', async ({ page }) => {
   const canvas = (await page.locator('[data-canvas-surface]').boundingBox())!;
-  await drag(page, 'Reception', { x: canvas.x + canvas.width - 60, y: canvas.y + canvas.height / 2 });
-  await expect(page.getByText('to a new area')).toBeVisible();
+  await drag(page, 'Reception', { x: canvas.x + canvas.width / 2, y: canvas.y + 40 });
+  await expect(page.getByText('to a new room')).toBeVisible();
   await page.mouse.up();
-  const dialog = page.getByRole('dialog', { name: 'New area' });
+  const dialog = page.getByRole('dialog', { name: 'New room' });
   await dialog.getByLabel('Name').fill('Warehouse');
   await page.keyboard.press('Enter');
   await expect(area(page, 'Warehouse')).toBeVisible();
   expect((await store(page)).Reception).toBe('Warehouse');
 });
 
-test('one area alone, and its cable list and labels', async ({ page }) => {
+test('one room alone, and its cable list and labels', async ({ page }) => {
   await page.getByRole('button', { name: 'Look at Reception alone' }).first().click();
   await expect(area(page, 'Server room')).toHaveCount(0);
   await page.getByRole('button', { name: 'Export handoff' }).first().click();
@@ -98,7 +98,7 @@ test('one area alone, and its cable list and labels', async ({ page }) => {
   await expect(page.getByLabel('Print', { exact: true })).toHaveValue(/^area:/);
 });
 
-test('a new cable between areas asks how long it is, and is not guessed', async ({ page }) => {
+test('a new cable between rooms asks how long it is, and is not guessed', async ({ page }) => {
   const id = await page.evaluate(() => {
     type D = { id: string; name: string; interfaces?: { id: string }[] };
     const s = (window as unknown as { __nexmap: { getState(): { devicesAll(): D[]; autoLengthRackCables(): number } } }).__nexmap.getState();

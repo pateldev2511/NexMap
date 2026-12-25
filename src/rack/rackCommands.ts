@@ -4,8 +4,16 @@
  */
 const ACTIONS = [
   ['add-rack', 'Add a rack', 'Rack'],
-  ['new-area', 'New area for racks…', 'Rack'],
-  ['all-areas', 'Show all areas', 'View'],
+  ['new-area', 'New room for racks…', 'Rack'],
+  ['rooms', 'All rooms: racks, space, power and weight', 'Rack'],
+  ['rename-room', 'Rename this room', 'Rack'],
+  ['duplicate-room', 'Duplicate this room', 'Rack'],
+  ['merge-room', 'Merge this room into another…', 'Rack'],
+  ['delete-room', 'Delete this room…', 'Rack'],
+  ['move-racks', 'Move racks to a room…', 'Rack'],
+  ['copy-racks', 'Copy racks', 'Rack'],
+  ['paste-racks', 'Paste racks into this room', 'Rack'],
+  ['all-areas', 'Show all rooms', 'View'],
   ['templates', 'Insert a rack template…', 'Rack'],
   ['parts-list', 'Paste a parts list into the rack…', 'Rack'],
   ['clone', 'Clone this rack', 'Rack'],
@@ -23,6 +31,9 @@ const ACTIONS = [
   ['legend', 'Add a cable legend to the rack', 'Rack'],
 ] as const;
 
+/** The ones that make sense without a rack. */
+const BEFORE: ReadonlySet<string> = new Set(['add-rack', 'new-area', 'rooms', 'rename-room', 'duplicate-room', 'merge-room', 'delete-room']);
+
 export type RackAction = (typeof ACTIONS)[number][0];
 
 type Listener = (action: RackAction) => void;
@@ -30,10 +41,12 @@ const listeners = new Set<Listener>();
 
 /** The palette's entries. Without a rack yet, only the ones that make one. */
 export function rackPaletteCommands(hasRacks: boolean) {
-  return ACTIONS.filter(([id]) => hasRacks || id === 'add-rack').map(([id, label, group]) => ({
+  return ACTIONS.filter(([id]) => hasRacks || BEFORE.has(id)).map(([id, label, group]) => ({
     id: `rack-${id}`,
     label,
     group,
+    // What NexMap called a room before.
+    ...(/room/.test(label) ? { also: 'area' } : {}),
     ...(id === 'cable-tool' ? { hint: 'C' } : {}),
     run: () => runRackAction(id),
   }));

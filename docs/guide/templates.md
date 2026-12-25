@@ -76,10 +76,10 @@ own, or clear them and let
 These are ready-made racks for the [Rack Designer](racks.md). Find them on the launch screen,
 in the **New project** window and on the start page of the Rack Designer, or under
 **Templates** once you have a rack. Adding one never replaces a rack
-you already have: it goes to the end of the row.
+you already have: it goes in the room you are looking at, or to the end of the row.
 
-**Several racks and areas** are whole sites: a floor rack here, a small rack on a wall there, each in its
-[area](areas.md), with cables in and between them. The last five in the table are these. The names in
+**Several racks and rooms** are whole sites: some racks here, a small one on a wall there, each in its
+[room](areas.md), with cables in and between them. The last eight in the table are these. The names in
 them are invented, so change them to yours.
 
 The others are one cabinet each, without cables: see [Cable a rack](cabling.md). *Enterprise core* and
@@ -96,7 +96,10 @@ survives a failure](power.md) is set up.
 | **Enterprise compute (42U)** | Top-of-rack switching, blade chassis, hosts, dual SAN |
 | **Enterprise edge (42U open)** | Open 2-post: border routers, firewalls, fiber, VPN/IDS |
 | **Small company, two rooms** | A floor rack in the server room and a small one on the wall at reception |
+| **Server room with three racks** | Three racks side by side in the server room, and a wall cabinet in the workshop |
+| **Four floors, two cabinets on each** | A rack on the ground floor, and two wall cabinets in the cupboard of every floor above |
+| **Two halls with rows of racks** | A hall with two rows, a second hall, and the room where the lines come in |
 | **Office on two floors** | One wall cabinet on each floor, joined by two cables up the riser |
 | **Shop with a back office** | The main cabinet on the back office wall, and a small one by the tills |
-| **School with four areas** | A comms room, and wall cabinets in the library, the science block and the sports hall |
+| **School with four rooms** | A comms room, and wall cabinets in the library, the science block and the sports hall |
 | **Warehouse and its office** | An open frame on the office wall, and two small cabinets among the shelves |

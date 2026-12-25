@@ -27,7 +27,7 @@
 import { useRef, useState, useEffect, useMemo, useCallback, useDeferredValue, memo } from 'react';
 import type { Device, DeviceType, Rack, RackCable } from '@/model/types';
 import { panelKindFor, type PanelKind } from './panelKind';
-import { reveal as revealBox, fit, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
+import { reveal as revealBox, fit, ROW_MIN_SCALE, panBy, zoomAt, zoomTo, type Viewport, IDENTITY } from './viewport';
 import {
   initialLodTier,
   lodTier,
@@ -66,9 +66,10 @@ import {
   type RackSpan,
   type RowLayout,
 } from './rackLayout';
-import { groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
+import { areaKey, groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
 import { exitPath, ROOM, roomParts, sleevePart, type ExitSide } from './roomArt';
-import { RowSigns } from './RowSigns';
+import { RowSigns, type RoomSignActions, type SignOf } from './RowSigns';
+import { devicesInMarquee, normalizeRect, type Box } from './marquee';
 import { isFullDepth, slotOf, type Slot } from './rackModel';
 import { rackBudget, occupiedUnits } from './rackBudget';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
@@ -84,7 +85,7 @@ import { useCabling, type CableGrip, type CablingHost } from './useCabling';
 import { isOnWall, isShutBehind } from './wall';
 import styles from './RackDesigner.module.css';
 
-export interface RackRowProps {
+export interface RackRowProps extends RoomSignActions {
   racks: Rack[];
   /** Every rack by area, shown or not. Absent: no areas. */
   index?: AreaIndex;
@@ -93,11 +94,19 @@ export interface RackRowProps {
   /** Show another area: from a cable's sign, or one area's own button. */
   onShowArea?: (area: RackArea, alone: boolean) => void;
   alone?: boolean;
-  /** A rack let go over an area, before another rack or at the end. */
-  onPlaceRack?: (rackId: string, areaId: string | null, beforeRackId?: string) => void;
+  /** Racks let go over a room: in this place of it, before another rack or at the end. */
+  onPlaceRacks?: (rackIds: readonly string[], placeId: string | null, beforeRackId?: string) => void;
   onMoveArea?: (areaId: string, dir: -1 | 1) => void;
-  /** A rack let go where a new area starts. */
-  onNewArea?: (rackId: string) => void;
+  /** Racks let go where a new room starts. */
+  onNewArea?: (rackIds: readonly string[]) => void;
+  /** Racks a box was drawn round; `add` keeps the ones picked before. */
+  onPickBox?: (rackIds: string[], add: boolean) => void;
+  /** Library gear let go in a room without racks. */
+  onPlaceInRoom?: (areaId: string) => void;
+  /** Right-click where there is no rack and no room. */
+  onRowMenu?: (x: number, y: number) => void;
+  /** A room to bring into view, each time `tick` changes. */
+  revealRoom?: { key: string; tick: number } | null;
   devices: Device[];
   cables: RackCable[];
   /**
@@ -135,7 +144,9 @@ export interface RackRowProps {
 /** Gap between the front and rear columns of the SAME rack (tighter than between racks). */
 const FACE_GAP = 22;
 
-type PanData = { tx: number; ty: number; faceRackId: string | null; button: number };
+type PanData = { tx: number; ty: number; faceRackId: string | null; button: number; pick: 'toggle' | 'range' | null };
+/** A box round racks, in the row's own pixels. */
+type BoxData = { faceRackId: string | null; x: number; y: number; add: boolean };
 /** `grab`: which U of the device was grabbed, so tall gear doesn't jump to the pointer. */
 type MoveData = { deviceId: string; grab: number; slot: Slot; name: string; fromRackId: string; additive: boolean };
 /** Cable in hand (W6b). `second` = this press is the closing tap of click-to-cable. */
@@ -488,13 +499,21 @@ const RowScene = memo(function RowScene({
 });
 
 const NO_AREAS: readonly RackArea[] = [];
+/** A room this wide (screen px) shows its name and its buttons. */
+const ROOM_SEEN = 108;
+/** One that is in view with this much of it is left where it is, with all the others round it. */
+const ROOM_ENOUGH = 60;
+/** A very long row is not made to fit: its names could not be read. Zooming out goes further. */
+const FIT_MIN = 0.06;
 
 export function RackRow({
-  racks, index: given, areas = NO_AREAS, onShowArea, alone = false, onPlaceRack, onMoveArea, onNewArea, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
+  racks, index: given, areas = NO_AREAS, onShowArea, alone = false, onPlaceRacks, onMoveArea, onNewArea, onPickBox, onPlaceInRoom, onRowMenu, revealRoom, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
+  onRoom, onAddRack, onMenu, renaming, onRenaming, onRename, picked, onPick, roomKey,
   onFocusRack, onSelect, onReorder, onMoveDeviceToRack, cabling: host, gestureApi,
   selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace, reveal,
 }: RackRowProps) {
   const [dragRackId, setDragRackId] = useState<string | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
   dragRef.current = drag;
@@ -524,7 +543,7 @@ export function RackRow({
       })),
     [areas, index, devices, cables],
   );
-  const svgH = height + FLOOR_H + 26;
+  const svgH = height + FLOOR_H + 26 + (layout.zones.some((z) => z.rows.length > 0) ? 40 : 0);
 
   // ── Pan / zoom viewport ─────────────────────────────────────────────────────
   const containerRef = useRef<HTMLDivElement>(null);
@@ -583,8 +602,28 @@ export function RackRow({
     const r = rect();
     if (!r) return;
     const head = areas.length > 0 ? signsHeight(signRows) : 14;
-    const v = fit(width + edge.side * 2, svgH + edge.top, r.width, r.height - head, r.width < 500 ? 10 : 24);
-    setVp({ scale: v.scale, tx: v.tx + edge.side * v.scale, ty: v.ty + head + edge.top * v.scale });
+    const pad = r.width < 500 ? 10 : 24;
+    const v = fit(width + edge.side * 2, svgH + edge.top, r.width, r.height - head, pad, r.width < 500 ? 0.1 : FIT_MIN);
+    // A row that is too long even at the smallest scale starts at its first rack, not in its middle.
+    setVp({ scale: v.scale, tx: Math.max(v.tx, pad) + edge.side * v.scale, ty: v.ty + head + edge.top * v.scale });
+  }
+  /** Bring a room into view, big enough to read and to use its buttons. */
+  function showZone(zone: RowLayout['zones'][number]) {
+    const r = rect();
+    if (!r) return;
+    const head = signsHeight(signRows);
+    setVp((v) => {
+      const wide = zone.w * v.scale;
+      const left = zone.x * v.scale + v.tx;
+      const seen = Math.min(r.width, left + wide) - Math.max(0, left);
+      if (wide >= ROOM_ENOUGH && seen >= Math.min(wide, r.width * 0.6)) return v;
+      userAdjusted.current = true;
+      // As near as it was, or near enough to press its buttons; the floor stays where it was seen.
+      const scale = Math.max(v.scale, ROOM_SEEN / zone.w);
+      const tx = zone.w * scale > r.width - 40 ? 20 - zone.x * scale : r.width / 2 - (zone.x + zone.w / 2) * scale;
+      const ty = scale === v.scale ? v.ty : head + edge.top * scale + Math.max(0, (r.height - head - (svgH + edge.top) * scale) / 2);
+      return { scale, tx, ty };
+    });
   }
   // Fit on first mount (content + container measured by then), and whenever the row gets
   // longer or shorter — a rack you just added must not appear off-screen.
@@ -592,6 +631,15 @@ export function RackRow({
     fitNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [racks.length, areas.length, alone && areas[0]?.id, showRear]);
+  // A room picked from the list, or one that was just made.
+  const shownRoom = useRef(revealRoom?.tick);
+  useEffect(() => {
+    if (!revealRoom || revealRoom.tick === shownRoom.current) return;
+    shownRoom.current = revealRoom.tick;
+    const zone = layout.zones.find((z) => areaKey(z.area) === revealRoom.key);
+    if (zone) showZone(zone);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealRoom, layout]);
   // Find jumped to a device: zoom in far enough to read it, unless it already is in view.
   const revealed = useRef(reveal?.tick);
   useEffect(() => {
@@ -630,7 +678,7 @@ export function RackRow({
       const intent = resolveWheel(n, getWheelAction(), getZoomOptions());
       if (intent.kind === 'zoom') {
         const r = el.getBoundingClientRect();
-        setVp((v) => zoomAt(v, intent.factor, e.clientX - r.left, e.clientY - r.top));
+        setVp((v) => zoomAt(v, intent.factor, e.clientX - r.left, e.clientY - r.top, ROW_MIN_SCALE));
       } else {
         setVp((v) => panBy(v, -intent.dx, -intent.dy));
       }
@@ -684,6 +732,29 @@ export function RackRow({
     return null;
   };
 
+  /** The room without racks under this point: gear let go there needs a rack first. */
+  const vacantAt = (clientX: number, clientY: number): RowLayout['zones'][number] | null => {
+    const p = svgPoint(clientX, clientY);
+    const zone = layout.zones.find((z) => p.x >= z.x && p.x <= z.x + z.w && p.y >= -AREA_TOP && p.y <= height);
+    return zone && zone.area.id !== null && zone.area.racks.length === 0 ? zone : null;
+  };
+  const [vacant, setVacant] = useState<string | null>(null);
+  if (vacant && !aimAt) setVacant(null);
+  /** Show where the gear in the hand would go. */
+  const aimHere = (clientX: number, clientY: number) => {
+    setAimed(aimFrom(clientX, clientY));
+    setVacant(onPlaceInRoom ? vacantAt(clientX, clientY)?.area.id ?? null : null);
+  };
+  /** Let it go there: false where nothing takes it. */
+  const placeHere = (clientX: number, clientY: number): boolean => {
+    const l = aimFrom(clientX, clientY);
+    const room = vacantAt(clientX, clientY)?.area.id;
+    if (l) onPlace?.(l);
+    else if (room && onPlaceInRoom) onPlaceInRoom(room);
+    else return false;
+    return true;
+  };
+
   const hitTargetRef = useRef(hitTarget);
   hitTargetRef.current = hitTarget;
 
@@ -699,6 +770,11 @@ export function RackRow({
     return aimAt(t.col.rack.id, rear ? 'rear' : 'front', t.u);
   };
   const renderAimed = () => {
+    const empty = vacant && layout.zones.find((z) => z.area.id === vacant);
+    if (empty) {
+      return <rect data-testid="room-preview" pointerEvents="none" x={empty.x + 6} y={-AREA_TOP + 6} width={empty.w - 12} height={height + AREA_TOP - 12} rx={8}
+        fill="#22c55e" fillOpacity={0.16} stroke="#22c55e" strokeWidth={2 / vp.scale} />;
+    }
     const col = aimed && cols.find((c) => c.rack.id === aimed.rackId);
     if (!aimed || !col) return null;
     const origin = bayOrigin(aimed.slot.side === 'rear' ? col.rearX : col.frontX, col.y);
@@ -748,7 +824,11 @@ export function RackRow({
         }
         break;
       case 'update':
-        if (ef.gesture === 'cable') {
+        if (ef.gesture === 'box') {
+          const d = ef.data as BoxData;
+          const p = svgPoint(ef.x, ef.y);
+          setBox(normalizeRect(d.x, d.y, p.x, p.y));
+        } else if (ef.gesture === 'cable') {
           const p = svgPoint(ef.x, ef.y);
           cabling.track((ef.data as CableData).grip, p.x, p.y);
         } else if (ef.gesture === 'pan') {
@@ -784,7 +864,13 @@ export function RackRow({
         break;
       case 'commit':
         markGestureComplete(); // earned quiet (M3c)
-        if (ef.gesture === 'pan') {
+        if (ef.gesture === 'box') {
+          const d = ef.data as BoxData;
+          const p = svgPoint(ef.x, ef.y);
+          setBox(null);
+          const racksOf = cols.map((c) => ({ id: c.rack.id, box: { x: c.frontX, y: c.y, w: c.rearX + c.size.width - c.frontX, h: c.size.height } }));
+          onPickBox?.(devicesInMarquee(racksOf, normalizeRect(d.x, d.y, p.x, p.y)), d.add);
+        } else if (ef.gesture === 'pan') {
           // Null data = machine-seeded survivor pan (touch, never a right-drag).
           const d = ef.data as PanData | null;
           if (d?.button === 2) suppressMenu.current = true; // no menu after a real right-pan
@@ -801,6 +887,7 @@ export function RackRow({
         }
         break;
       case 'cancel':
+        setBox(null);
         if (ef.gesture === 'moveDev') {
           dragRef.current = null;
           setDrag(null);
@@ -813,7 +900,10 @@ export function RackRow({
         }
         break;
       case 'click':
-        if (ef.gesture === 'cable') {
+        if (ef.gesture === 'box') {
+          const d = ef.data as BoxData;
+          if (d.faceRackId) onPick?.(d.faceRackId, 'range');
+        } else if (ef.gesture === 'cable') {
           const d = ef.data as CableData;
           const p = svgPoint(ef.x, ef.y);
           if (d.second) {
@@ -829,8 +919,11 @@ export function RackRow({
         } else if (ef.gesture === 'pan') {
           const d = ef.data as PanData | null;
           if (aimAt && d?.button === 0) {
-            const l = aimFrom(ef.x, ef.y);
-            if (l) onPlace?.(l);
+            placeHere(ef.x, ef.y);
+            break;
+          }
+          if (d?.pick && d.faceRackId && onPick) {
+            onPick(d.faceRackId, d.pick);
             break;
           }
           if (selectedCableId) onSelectCable?.(null);
@@ -865,7 +958,7 @@ export function RackRow({
         const zooming = Math.abs(ratio - 1) > 0.01;
         setVp((v) => {
           const panned = panBy(v, cx - pcx, cy - pcy);
-          return zooming ? zoomAt(panned, ratio, cx, cy) : panned;
+          return zooming ? zoomAt(panned, ratio, cx, cy, ROW_MIN_SCALE) : panned;
         });
         break;
       }
@@ -985,14 +1078,30 @@ export function RackRow({
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
     if (e.button === 1) e.preventDefault(); // Windows would start its autoscroll
     const faceAttr = t.closest('[data-rack-face]')?.getAttribute('data-rack-face') ?? null;
+    const faceRackId = faceAttr ? faceAttr.replace(/-(front|rear)$/, '') : null;
+    if (e.button === 0 && e.shiftKey && onPickBox && !aimAt && !cabling.armedRef.current) {
+      const p = svgPoint(e.clientX, e.clientY);
+      dispatchRef.current({
+        type: 'arm',
+        gesture: 'box',
+        data: { faceRackId, x: p.x, y: p.y, add: e.ctrlKey || e.metaKey } satisfies BoxData,
+        swallowTrailingClick: true,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType as PointerKind,
+        x: e.clientX,
+        y: e.clientY,
+      });
+      return;
+    }
     dispatchRef.current({
       type: 'arm',
       gesture: 'pan',
       data: {
         tx: vpRef.current.tx,
         ty: vpRef.current.ty,
-        faceRackId: faceAttr ? faceAttr.replace(/-(front|rear)$/, '') : null,
+        faceRackId,
         button: e.button,
+        pick: e.ctrlKey || e.metaKey ? 'toggle' : null,
       } satisfies PanData,
       swallowTrailingClick: true,
       pointerId: e.pointerId,
@@ -1003,7 +1112,7 @@ export function RackRow({
   }
   function onContainerMove(e: React.PointerEvent) {
     if (machine.current.phase === 'idle') {
-      if (aimAt) setAimed(aimFrom(e.clientX, e.clientY));
+      if (aimAt) aimHere(e.clientX, e.clientY);
       if (cabling.armed) {
         const p = svgPoint(e.clientX, e.clientY);
         cabling.track(cabling.armed, p.x, p.y);
@@ -1032,7 +1141,18 @@ export function RackRow({
     if (suppressMenu.current) {
       e.preventDefault();
       suppressMenu.current = false;
+      return;
     }
+    if (!onMenu || (e.target as Element).closest('[data-canvas-chrome]')) return;
+    e.preventDefault();
+    // The right button's pan has the pointer captured, so the event's own target is the canvas.
+    const el = document.elementsFromPoint?.(e.clientX, e.clientY)[0] ?? (e.target as Element);
+    const face = el.closest('[data-rack-face]')?.getAttribute('data-rack-face');
+    const p = svgPoint(e.clientX, e.clientY);
+    const zone = layout.zones.find((z) => p.x >= z.x && p.x <= z.x + z.w && p.y >= -AREA_TOP && p.y <= height + FLOOR_H);
+    const what: SignOf | null = face ? { rack: face.replace(/-(front|rear)$/, '') } : zone ? { room: zone.area.id } : null;
+    if (what) onMenu(what, e.clientX, e.clientY);
+    else onRowMenu?.(e.clientX, e.clientY);
   }
   /** Where the selected cable's controls hang: the middle of its curve, in container px. */
   const cableAnchor = () => {
@@ -1057,7 +1177,7 @@ export function RackRow({
   const zoomStep = (k: number) => {
     userAdjusted.current = true;
     const r = rect();
-    setVp((v) => zoomTo(v, v.scale * k, r?.width ?? 800, r?.height ?? 600));
+    setVp((v) => zoomTo(v, v.scale * k, r?.width ?? 800, r?.height ?? 600, ROW_MIN_SCALE));
   };
 
   /** Live drop preview: the device's U-span outlined at the hovered bay. */
@@ -1119,21 +1239,18 @@ export function RackRow({
         }
       }}
       onContextMenu={onContextMenu}
-      onPointerLeave={() => setAimed(null)}
+      onPointerLeave={() => { setAimed(null); setVacant(null); }}
       onDragOver={(e) => {
         if (!aimAt) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
-        setAimed(aimFrom(e.clientX, e.clientY));
+        aimHere(e.clientX, e.clientY);
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAimed(null);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setAimed(null); setVacant(null); }
       }}
       onDrop={(e) => {
-        const l = aimFrom(e.clientX, e.clientY);
-        if (!l) return;
-        e.preventDefault();
-        onPlace?.(l);
+        if (aimAt && placeHere(e.clientX, e.clientY)) e.preventDefault();
       }}
     >
       <svg
@@ -1172,6 +1289,7 @@ export function RackRow({
         />
         {renderDropPreview()}
         {renderAimed()}
+        {box && <rect data-testid="rack-box" pointerEvents="none" x={box.x} y={box.y} width={box.w} height={box.h} fill="var(--accent)" fillOpacity={0.1} stroke="var(--accent)" strokeWidth={1.5 / vp.scale} />}
         {cabling.overlay(vp.scale, showsPorts(tier))}
       </svg>
       <RowSigns
@@ -1192,7 +1310,18 @@ export function RackRow({
           userAdjusted.current = true;
           setVp((v) => revealBox(v, { x: zone.x, y: -AREA_TOP, w: zone.w, h: height + AREA_TOP }, r.width, r.height));
         }}
-        onPlaceRack={onPlaceRack}
+        onPan={(dx) => {
+          const w = rect()?.width ?? 0;
+          setVp((v) => {
+            // Only as far as there is something to come to.
+            const to = dx < 0 ? Math.min(v.tx, Math.max(v.tx + dx, w - 20 - width * v.scale)) : Math.max(v.tx, Math.min(v.tx + dx, 20));
+            if (to === v.tx) return v;
+            userAdjusted.current = true;
+            return { ...v, tx: to };
+          });
+        }}
+        {...{ onRoom, onAddRack, onMenu, renaming, onRenaming, onRename, picked, onPick, roomKey }}
+        onPlaceRacks={onPlaceRacks}
         onMoveArea={onMoveArea}
         onNewArea={onNewArea}
       />

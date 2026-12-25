@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useProjectStore } from '@/store/projectStore';
+import { createPortal } from 'react-dom';
+import { keys } from '@/lib/platform';
+import { useProjectStore, type RoomChoice } from '@/store/projectStore';
+import { ContextMenu, type MenuItem } from '@/canvas/ContextMenu';
 import { createInterface, defaultDeviceName } from '@/model/schema';
 import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
 import { rasterize, downloadBlob } from '@/io/export/raster';
@@ -56,8 +59,11 @@ import { rackHits, stepHit } from './rackSearch';
 import { gearSpan, isMounted, placingFor, positionLabel, unplacedGear, type PlacingGear } from './unplaced';
 import { onRackAction, type RackAction } from './rackCommands';
 import { RackSettings } from './RackSettings';
-import { AddRackDialog, AreasList, NewAreaDialog } from './AreaForms';
-import { areaKey, farLabel, groupRuns, rackAreas, runsOut, type RackArea } from './areas';
+import { AddRackDialog, NewAreaDialog, type NewRacks } from './AreaForms';
+import { contentsOf, DeleteRoomDialog, isBare, PickRoomDialog, RoomDetails, RoomsList, type RoomActions } from './RoomForms';
+import type { PickHow, SignOf } from './RowSigns';
+import type { RackClip } from './rooms';
+import { areaKey, count, farLabel, groupRuns, rackAreas, runsOut, type RackArea } from './areas';
 import { amountOrNone, positiveOrNone } from './numberField';
 import { panelSockets } from '@/model/coupling';
 import { PairPorts } from '@/ui/PairPorts';
@@ -221,20 +227,34 @@ export function RackDesigner() {
   const s = useProjectStore.getState;
 
   // Racks in left-to-right row order (the optional `order` field, else insertion order).
-  // Area by area: racks grouped by the room they are in (areas.ts).
-  /** Areas made here that no rack is in yet: shown so that one can be dragged in. */
-  const [emptyAreas, setEmptyAreas] = useState<string[]>([]);
+  // Room by room: racks grouped by where they are (areas.ts), with the rooms that are empty.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const index = useMemo(() => rackAreas(s().racksAll(), s().locationsAll(), emptyAreas), [rev, emptyAreas]);
+  const index = useMemo(() => rackAreas(s().racksAll(), s().locationsAll(), s().emptyRooms()), [rev]);
   const racks = index.racks;
   /** The one area looked at, by key; null for all of them. */
   const [aloneKey, setAloneKey] = useState<string | null>(null);
   const alone = aloneKey === null ? undefined : index.areas.find((a) => areaKey(a) === aloneKey);
   const shownAreas = useMemo(() => (alone ? [alone] : index.areas), [alone, index]);
   const shownRacks = alone ? alone.racks : racks;
-  const [adding, setAdding] = useState(false);
-  /** The New area window, with the racks to put in it. */
-  const [newArea, setNewArea] = useState<string[] | null>(null);
+  /** The Add a rack window: the room to start from, and gear that waits for the rack. */
+  const [adding, setAdding] = useState<{ areaId: string | null; gear?: PlacingGear } | null>(null);
+  /** The New room window, with the racks to put in it. */
+  const [newArea, setNewArea] = useState<readonly string[] | null>(null);
+  /** The room whose details are shown, by key. */
+  const [roomKey, setRoomKey] = useState<string | null>(null);
+  const room = roomKey === null ? undefined : index.areas.find((a) => areaKey(a) === roomKey);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [revealRoom, setRevealRoom] = useState<{ key: string; tick: number } | null>(null);
+  /** A question about a room or some racks that is open. */
+  const [ask, setAsk] = useState<{ delete: string } | { merge: string } | { move: readonly string[] } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** Racks picked in the row, to move or delete together. */
+  const [pickedIds, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const picked = useMemo(() => new Set(racks.filter((r) => pickedIds.has(r.id)).map((r) => r.id)), [racks, pickedIds]);
+  const pickFrom = useRef<string | null>(null);
+  /** Racks copied here, as they were then. */
+  const [clip, setClip] = useState<RackClip | null>(null);
+  const roomsRef = useRef<HTMLDetailsElement>(null);
   const [rackId, setRackId] = useState<string>(racks[0]?.id ?? '');
   const rack = racks.find((r) => r.id === rackId) ?? racks[0];
   // The side-by-side canvas (all racks, both faces) is the DEFAULT; clicking a rack drills
@@ -512,7 +532,40 @@ export function RackDesigner() {
         s().select([]);
         return true;
       }
+      if (picked.size > 0) {
+        setPicked(new Set());
+        return true;
+      }
+      if (roomKey !== null) {
+        setRoomKey(null);
+        return true;
+      }
+      if (alone) {
+        showArea(null);
+        return true;
+      }
       return false;
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'c' && selection.size === 0 && !window.getSelection()?.toString()) {
+        const ids = racksInHand();
+        if (ids.length > 0) {
+          e.preventDefault();
+          copyRacks(ids);
+          return true;
+        }
+      }
+      if (key === 'v' && clip) {
+        e.preventDefault();
+        pasteRacks((room ?? alone ?? index.areaOf(rack?.id))?.id ?? null);
+        return true;
+      }
+    }
+    if (e.key === 'F2' && roomKey) {
+      e.preventDefault();
+      renameRoom(roomKey);
+      return true;
     }
     if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
@@ -524,6 +577,13 @@ export function RackDesigner() {
     if (selCable && (e.key === 'Delete' || e.key === 'Backspace')) {
       e.preventDefault();
       unplugCable(selCable);
+      return true;
+    }
+    if (!selectedId && (e.key === 'Delete' || e.key === 'Backspace')) {
+      if (picked.size > 0) deletePicked([...picked]);
+      else if (room && room.id !== null) removeRoom(room);
+      else return false;
+      e.preventDefault();
       return true;
     }
     if (!selectedId) return false;
@@ -654,6 +714,33 @@ export function RackDesigner() {
   useEffect(() => onRackAction((a) => rackActionRef.current(a)), []);
 
   // ── No racks yet: warm empty state ─────────────────────────────────────────
+  if (!rack && index.areas.length > 0) {
+    // Rooms, and nothing in them yet: the row to fill, with the list beside it.
+    return (
+      <div className={`${styles.root} ${styles.noLibrary}`} data-pane={pane === 'library' ? 'rack' : pane}>
+        <div className={styles.toolbar}>
+          <div className={styles.brandBlock}>
+            <span className={styles.title}>Rack designer</span>
+            <span>No racks yet</span>
+          </div>
+          <div className={styles.commandGroup} aria-label="Rack commands">{roomButtons()}</div>
+        </div>
+        <div id="rack-pane-rack" ref={stageRef} tabIndex={-1} role="region" aria-label="Rack" className={styles.stage}>
+          {templatesOverlay()}
+          <RackRow {...rowProps()} racks={shownRacks} devices={devices} cables={cables} selectedId={null} searchHits={searchHits} showRear={showRear} colorBy="gear"
+            onSelect={() => undefined} onReorder={() => undefined} gestureApi={rackGestureApi} />
+        </div>
+        <div className={styles.side} id="rack-pane-inspect" ref={sideRef} tabIndex={-1} role="region" aria-label="Inspector" onKeyDown={paneEscape}>
+          <div className={styles.sec}>
+            {room && <h3>This room</h3>}
+            {roomPanels()}
+          </div>
+        </div>
+        {roomOverlays()}
+        {paneTabs(RACK_PANES.filter((p) => p.id !== 'library'))}
+      </div>
+    );
+  }
   if (!rack) {
     return (
       <div className={`${styles.root} ${styles.noLibrary} ${styles.noDetails}`}>
@@ -663,14 +750,15 @@ export function RackDesigner() {
         <div className={styles.stage} style={{ alignItems: 'flex-start' }}>
           <div className={styles.emptyState}>
             <div className={styles.hint} style={{ maxWidth: 'none' }}>
-              No racks yet. Pick a rack type and start mounting gear.
+              No racks yet. Pick a rack type and start mounting gear, or make the rooms first.
               {unplaced.length > 0 && ` ${unplaced.length} unplaced unit${unplaced.length === 1 ? ' is' : 's are'} waiting for one.`}
               <div className={styles.cta}>
                 <select aria-label="Kind of rack" value={newType} onChange={(e) => setNewType(e.target.value)}>
                   <optgroup label="On the floor">{FLOOR_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
                   <optgroup label="On a wall">{WALL_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
                 </select>{' '}
-                <button className={`${styles.btn} ${styles.primary}`} onClick={createRack}>+ New rack</button>
+                <button className={`${styles.btn} ${styles.primary}`} onClick={createRack}>+ New rack</button>{' '}
+                <button className={styles.btn} onClick={() => setNewArea([])}>+ New room</button>
               </div>
             </div>
             <div className={styles.templatesWrap}>
@@ -678,57 +766,474 @@ export function RackDesigner() {
             </div>
           </div>
         </div>
+        {roomOverlays()}
       </div>
     );
   }
 
+  /** Adding racks and rooms, in the toolbar of both screens. */
+  function roomButtons() {
+    return (
+      <>
+        <button className={styles.btn} title="Add racks, on the floor or on a wall, in the room you are looking at" onClick={() => startRack()}>+ Rack</button>
+        <button className={styles.btn} title="Make a room for racks, such as Reception" onClick={() => setNewArea([])}>+ Room</button>
+        <button className={`${styles.btn} ${showTemplates ? styles.primary : ''}`} title="Insert a pre-made rack template" onClick={() => setShowTemplates((v) => !v)}>Templates</button>
+      </>
+    );
+  }
+
+  function templatesOverlay() {
+    return showTemplates && (
+      <div className={styles.templateOverlay} onClick={() => setShowTemplates(false)} onKeyDown={overlayEscape}>
+        <div onClick={(e) => e.stopPropagation()}>
+          <RackTemplatePicker into={here()?.name} onApply={applyTemplate} onClose={() => setShowTemplates(false)} />
+        </div>
+      </div>
+    );
+  }
+
+  /** What the row needs to show rooms and to work with them. */
+  function rowProps() {
+    return {
+      index,
+      areas: shownAreas,
+      alone: alone !== undefined,
+      onShowArea: showArea,
+      onPlaceRacks: placeRacks,
+      onMoveArea: (id: string, dir: -1 | 1) => moveRoom(id, dir),
+      onNewArea: (ids: readonly string[]) => setNewArea(ids),
+      onRoom: openRoom,
+      onAddRack: (id: string | null) => startRack(id),
+      onMenu: openMenu,
+      onRowMenu: (x: number, y: number) => setMenu({ x, y, items: rowMenu() }),
+      renaming,
+      onRenaming: setRenaming,
+      onRename: (id: string, name: string) => {
+        const place = s().locationsAll().find((l) => l.id === id);
+        if (!place) return;
+        s().updateLocation(id, { name: place.name }, { name });
+        s().endEdit();
+        announce(`Renamed to ${name}.`);
+      },
+      picked,
+      onPick: pickRack,
+      onPickBox: (ids: string[], add: boolean) => setPicked((p) => new Set(add ? [...p, ...ids] : ids)),
+      onPlaceInRoom: (id: string) => {
+        if (placing) setAdding({ areaId: id, gear: placing });
+        setArmed(null);
+        setDragPreset(null);
+      },
+      roomKey,
+      revealRoom,
+      onFocusRack: (id: string) => { setRackId(id); setRoomKey(null); setView('focus'); },
+    };
+  }
+
+  /** The room somebody means without saying so: the one picked, the one shown alone, or the rack's. */
+  function here(): RackArea | undefined {
+    return room ?? alone ?? index.areaOf(rack?.id);
+  }
+
+  /** The details of the picked room, then the list of all of them. */
+  function roomPanels() {
+    return (
+      <>
+        {room && <RoomDetails key={areaKey(room)} area={room} index={index} alone={room === alone} actions={roomActions()} onClose={() => setRoomKey(null)} />}
+        <details ref={roomsRef} className={styles.places} open={index.areas.length > 0}>
+          <summary>Rooms</summary>
+          <RoomsList index={index} openKey={roomKey} aloneKey={alone ? aloneKey : null} actions={roomActions()} onNew={() => setNewArea([])} />
+        </details>
+        <details className={styles.places}>
+          <summary>Locations</summary>
+          <LocationsPanel picks="gear" />
+        </details>
+      </>
+    );
+  }
+
+  function roomActions(): RoomActions {
+    return {
+      open: (a) => {
+        openRoom(a);
+        if (alone && alone !== a) setAloneKey(null);
+        toRoom(areaKey(a));
+      },
+      addRack: startRack,
+      alone: showArea,
+      duplicate: duplicateRoom,
+      merge: (a) => setAsk({ merge: a.id! }),
+      remove: removeRoom,
+      menu: (a, x, y) => openMenu({ room: a.id }, x, y),
+      openRack: (id) => { setRackId(id); setRoomKey(null); setView('focus'); setPane('rack'); },
+    };
+  }
+
+  /** The windows and menus about racks and rooms. */
+  function roomOverlays() {
+    const asked = ask && !('move' in ask) ? index.areas.find((a) => a.id === ('delete' in ask ? ask.delete : ask.merge)) : undefined;
+    const inside = newArea?.length ? s().locationsAll().find((l) => l.id === index.areaOf(newArea[0])?.id)?.parentId : undefined;
+    return (
+      <>
+        {adding && <AddRackDialog areaId={adding.areaId} gear={adding.gear?.label} onAdd={addRacks} onClose={() => setAdding(null)} />}
+        {newArea && <NewAreaDialog index={index} rackIds={newArea} insideId={inside} onMake={makeArea} onClose={() => setNewArea(null)} />}
+        {ask && 'delete' in ask && asked && (
+          <DeleteRoomDialog area={asked} index={index} onClose={() => setAsk(null)} onDelete={(how) => { setAsk(null); deleteRoom(asked, how); }} />
+        )}
+        {ask && 'merge' in ask && asked && (
+          <PickRoomDialog
+            title={`Merge ${asked.name} into`}
+            hint={`Everything in ${asked.name} goes to the room you pick, with its note. Then ${asked.name} is gone.`}
+            index={index}
+            without={asked.id!}
+            onClose={() => setAsk(null)}
+            onPick={(id) => {
+              const into = index.areas.find((a) => a.id === id);
+              setAsk(null);
+              if (!into?.id) return;
+              s().mergeRooms(asked.id!, into.id);
+              setRoomKey(areaKey(into));
+              toRoom(areaKey(into));
+              announce(`Merged ${asked.name} into ${into.name}.`);
+              playFx('place');
+            }}
+          />
+        )}
+        {ask && 'move' in ask && (
+          <PickRoomDialog
+            title={ask.move.length === 1 ? `Move ${racks.find((r) => r.id === ask.move[0])?.name || 'the rack'} to` : `Move ${ask.move.length} racks to`}
+            index={index}
+            noRoom
+            onClose={() => setAsk(null)}
+            onNew={() => { const ids = ask.move; setAsk(null); setNewArea(ids); }}
+            onPick={(id) => { const ids = ask.move; setAsk(null); placeRacks(ids, id); toRoom(id ?? ''); }}
+          />
+        )}
+        {menu && createPortal(<ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />, document.body)}
+      </>
+    );
+  }
+
+  /** On a narrow screen, the tabs that show one pane at a time. */
+  function paneTabs(panes: typeof RACK_PANES) {
+    return (
+      <div className={styles.paneTabs} role="tablist" aria-label="Rack designer panels">
+        {panes.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`rack-tab-${id}`}
+            ref={(el) => {
+              paneTabRefs.current[id] = el;
+            }}
+            aria-selected={pane === id}
+            aria-controls={`rack-pane-${id}`}
+            aria-label={id === 'inspect' && selection.size > 0 ? `Inspect, ${selection.size} selected` : undefined}
+            tabIndex={pane === id ? 0 : -1}
+            className={styles.paneTab}
+            onClick={() => choosePane(id)}
+            onKeyDown={(e) => {
+              const i = panes.findIndex((x) => x.id === id);
+              const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? panes.length - 1 : null;
+              if (n == null) return;
+              e.preventDefault();
+              const next = panes[(n + panes.length) % panes.length]!.id;
+              setPane(next);
+              paneTabRefs.current[next]?.focus();
+            }}
+          >
+            {label}
+            {id === 'inspect' && selection.size > 0 && (
+              <span className={styles.paneBadge} aria-hidden="true">{selection.size}</span>
+            )}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  /** Open Add a rack for a room, or for the one that is in view. */
+  function startRack(areaId: string | null = here()?.id ?? null) {
+    setAdding({ areaId });
+  }
+
+  /** Bring a room into view in the row. */
+  function toRoom(key: string) {
+    if (view === 'focus') setView('row');
+    setRevealRoom((t) => ({ key, tick: (t?.tick ?? 0) + 1 }));
+  }
+
+  function openRoom(area: RackArea) {
+    s().select([]);
+    setSelCable(null);
+    setRoomKey(areaKey(area));
+  }
+
+  /** The list of all rooms, wherever it is hidden at the moment. */
+  function showRooms() {
+    s().select([]);
+    setSelCable(null);
+    setArmed(null);
+    if (!docked.details) togglePanel('details');
+    if (narrow) setPane('inspect');
+    // After the panel is there.
+    window.setTimeout(() => {
+      const el = roomsRef.current;
+      if (!el) return;
+      el.open = true;
+      el.scrollIntoView({ block: 'nearest' });
+      el.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
+    }, 60);
+  }
+
+  function renameRoom(key: string) {
+    if (view !== 'row') setView('row');
+    setPane('rack');
+    setRevealRoom((t) => ({ key, tick: (t?.tick ?? 0) + 1 }));
+    setRenaming(key);
+  }
+
+  function moveRoom(id: string, dir: -1 | 1 | 'start' | 'end') {
+    const named = index.areas.filter((a) => a.id !== null);
+    const at = named.findIndex((a) => a.id === id);
+    s().moveArea(id, dir === 'start' ? 0 : dir === 'end' ? named.length - 1 : at + dir);
+    const now = rackAreas(s().racksAll(), s().locationsAll(), s().emptyRooms()).areas.findIndex((a) => a.id === id);
+    announce(`${named[at]?.name ?? 'The room'} is now room ${now + 1} of ${named.length}.`);
+  }
+
+  function duplicateRoom(area: RackArea) {
+    if (area.id === null) return;
+    const id = s().cloneRoom(area.id);
+    if (!id) return;
+    const name = s().locationsAll().find((l) => l.id === id)?.name ?? '';
+    setAloneKey(null);
+    setRoomKey(id);
+    toRoom(id);
+    announce(`Made ${name}, a copy of ${area.name}.`);
+    playFx('place');
+  }
+
+  /** Delete a room: at once when nothing is in it, else after asking what becomes of that. */
+  function removeRoom(area: RackArea) {
+    if (area.id === null) return;
+    if (isBare(contentsOf(area.id))) deleteRoom(area, 'keep');
+    else setAsk({ delete: area.id });
+  }
+
+  function deleteRoom(area: RackArea, racks: 'keep' | 'delete' | { to: string }) {
+    s().deleteRoom(area.id!, racks);
+    if (roomKey === area.id) setRoomKey(null);
+    const text = `Deleted ${area.name}. Undo brings it back.`;
+    if (!s().flash) s().setFlash(text);
+    announce(text);
+    playFx('remove');
+  }
+
+  /** Click with Shift: from the last one to this. With Ctrl, or a finger: this one, on or off. */
+  function pickRack(id: string, how: PickHow) {
+    const from = shownRacks.findIndex((r) => r.id === pickFrom.current);
+    const to = shownRacks.findIndex((r) => r.id === id);
+    const next = new Set(picked);
+    if (how === 'range' && from >= 0 && picked.has(pickFrom.current!)) {
+      for (const r of shownRacks.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(r.id);
+    } else {
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      pickFrom.current = id;
+    }
+    s().select([]);
+    setPicked(next);
+    announce(next.size === 0 ? 'No racks picked.' : `${count(next.size, 'rack')} picked.`);
+  }
+
+  /** The racks a command is about: the picked ones, else the one that is open by itself. */
+  function racksInHand(): string[] {
+    if (picked.size > 0 && view === 'row') return [...picked];
+    return view === 'focus' && rack ? [rack.id] : [];
+  }
+
+  function copyRacks(ids: readonly string[]) {
+    setClip(s().clipRacks(ids));
+    announce(`Copied ${count(ids.length, 'rack')}. Paste puts ${ids.length === 1 ? 'it' : 'them'} in the room you pick.`);
+  }
+
+  function pasteRacks(areaId: string | null, what: RackClip | null = clip) {
+    if (!what) return;
+    const ids = s().pasteRacks(what, areaId);
+    if (!ids[0]) return;
+    setRackId(ids[0]);
+    setPicked(new Set());
+    const to = rackAreas(s().racksAll(), s().locationsAll()).areaOf(ids[0]);
+    if (to) {
+      if (alone && areaKey(to) !== aloneKey) setAloneKey(null);
+      toRoom(areaKey(to));
+    }
+    announce(`Added ${count(ids.length, 'rack')}${to?.id ? ` in ${to.name}` : ''}.`);
+    playFx('place');
+  }
+
+  function deletePicked(ids: readonly string[]) {
+    announce(`Deleted ${count(ids.length, 'rack')}. Undo brings ${ids.length === 1 ? 'it' : 'them'} back.`);
+    s().deleteRacks(ids);
+    setPicked(new Set());
+    playFx('remove');
+  }
+
+  function openMenu(what: SignOf, x: number, y: number) {
+    if ('rack' in what) return setMenu({ x, y, items: rackMenu(what.rack) });
+    const area = index.areas.find((a) => a.id === what.room);
+    if (area) setMenu({ x, y, items: roomMenu(area) });
+  }
+
+  function pasteItem(areaId: string | null): MenuItem[] {
+    return clip ? [{ label: `Paste ${count(clip.racks.length, 'rack')}`, shortcut: keys('⌘V'), onClick: () => pasteRacks(areaId) }] : [];
+  }
+
+  function roomMenu(area: RackArea): MenuItem[] {
+    const { id } = area;
+    const named = index.areas.filter((a) => a.id !== null);
+    const at = named.indexOf(area);
+    const look: MenuItem = { label: alone === area ? 'Show all rooms' : 'Look at it alone', separatorBefore: true, onClick: () => showArea(area) };
+    if (id === null) {
+      return [
+        { label: 'Add a rack…', onClick: () => startRack(null) },
+        ...pasteItem(null),
+        { label: 'Make a room of these racks…', onClick: () => setNewArea(area.racks.map((r) => r.id)) },
+        { label: 'Move these racks to a room…', disabled: named.length === 0, onClick: () => setAsk({ move: area.racks.map((r) => r.id) }) },
+        look,
+      ];
+    }
+    return [
+      { label: 'Add a rack…', onClick: () => startRack(id) },
+      ...pasteItem(id),
+      { label: 'Details', separatorBefore: true, onClick: () => { openRoom(area); if (!docked.details) togglePanel('details'); if (narrow) setPane('inspect'); } },
+      { label: 'Rename', shortcut: 'F2', onClick: () => renameRoom(id) },
+      { ...look, separatorBefore: false },
+      { label: 'Move left', separatorBefore: true, disabled: at <= 0, onClick: () => moveRoom(id, -1) },
+      { label: 'Move right', disabled: at === named.length - 1, onClick: () => moveRoom(id, 1) },
+      ...(named.length > 3
+        ? [
+            { label: 'Move to the start', disabled: at <= 0, onClick: () => { moveRoom(id, 'start'); toRoom(id); } },
+            { label: 'Move to the end', disabled: at === named.length - 1, onClick: () => { moveRoom(id, 'end'); toRoom(id); } },
+          ]
+        : []),
+      { label: 'Duplicate', separatorBefore: true, onClick: () => duplicateRoom(area) },
+      { label: 'Merge into…', disabled: named.length < 2, onClick: () => setAsk({ merge: id }) },
+      { label: 'Delete room…', separatorBefore: true, onClick: () => removeRoom(area) },
+    ];
+  }
+
+  function rackMenu(id: string): MenuItem[] {
+    const ids = picked.has(id) ? racks.filter((r) => picked.has(r.id)).map((r) => r.id) : [id];
+    const many = ids.length > 1;
+    const them = many ? `these ${ids.length} racks` : 'this rack';
+    return [
+      { label: 'Open', disabled: many, onClick: () => { setRackId(id); setRoomKey(null); setView('focus'); } },
+      { label: picked.has(id) ? 'Take out of the pick' : 'Pick it, to do more at once', onClick: () => pickRack(id, 'toggle') },
+      { label: `Move ${them} to a room…`, separatorBefore: true, onClick: () => setAsk({ move: ids }) },
+      { label: `Make a room of ${them}…`, onClick: () => setNewArea(ids) },
+      { label: 'Duplicate', separatorBefore: true, onClick: () => pasteRacks(index.areaOf(id)?.id ?? null, s().clipRacks(ids)) },
+      { label: 'Copy', shortcut: keys('⌘C'), onClick: () => copyRacks(ids) },
+      { label: many ? `Delete ${ids.length} racks` : 'Delete rack', separatorBefore: true, onClick: () => deletePicked(ids) },
+    ];
+  }
+
+  function rowMenu(): MenuItem[] {
+    return [
+      { label: 'Add a rack…', onClick: () => startRack() },
+      { label: 'New room…', onClick: () => setNewArea([]) },
+      ...pasteItem(here()?.id ?? null),
+      { label: 'All rooms', separatorBefore: true, onClick: showRooms },
+    ];
+  }
+
   function createRack() {
     const preset = RACK_PRESETS.find((p) => p.id === newType) ?? DEFAULT_RACK_PRESET;
-    addRack(rackName(preset), rackFieldsFromPreset(preset), { id: null });
+    addRacks({ name: rackName(preset), count: 1, fields: rackFieldsFromPreset(preset) }, { id: null });
   }
 
-  /** Add a rack from the window: its kind, its name and the area it goes in, as one step. */
-  function addRack(name: string, fields: Partial<Rack>, area: { id: string | null } | { name: string }) {
-    const id = s().addRackIn(name, fields, area);
+  /** Add racks from the window: their kind, their names and the room they go in, as one step. */
+  function addRacks(what: NewRacks, to: RoomChoice) {
+    const gear = adding?.gear;
+    const ids = s().asOneStep('Add rack', () => {
+      const made = s().addRacks(what, to);
+      if (gear) mountInNew(gear, made[0]!);
+      return made;
+    });
+    const id = ids[0]!;
     const made = rackAreas(s().racksAll(), s().locationsAll()).areaOf(id);
-    if (alone && made && areaKey(made) !== aloneKey) setAloneKey(areaKey(made));
+    if (made) {
+      if (alone && areaKey(made) !== aloneKey) setAloneKey(areaKey(made));
+      setRevealRoom((t) => ({ key: areaKey(made), tick: (t?.tick ?? 0) + 1 }));
+    }
     setRackId(id);
-    setAdding(false);
-    announce(`Added ${name}${made?.id ? ` in ${made.name}` : ''}.`);
+    setAdding(null);
+    announce(`Added ${ids.length > 1 ? `${ids.length} racks` : what.name}${made?.id ? ` in ${made.name}` : ''}.`);
     playFx('place');
   }
 
-  function makeArea(name: string, opts: { parentId?: string; rackIds: string[] }) {
+  /** Gear that was let go in an empty room, into the rack made for it. */
+  function mountInNew(gear: PlacingGear, id: string) {
+    const target = s().racksAll().find((r) => r.id === id)!;
+    const existing = gear.deviceId ? devices.find((d) => d.id === gear.deviceId) : undefined;
+    const preset = existing ? placingFor(existing, target.ruHeight) : gear;
+    const span = presetSpan(preset, target.ruHeight);
+    const mount = preset.mount ?? 'rack';
+    const depth = isFullDepth(preset.type) ? 'full' : 'shallow';
+    const inIt = s().devicesAll().filter((d) => d.rackId === id);
+    const want = Math.min(21, target.ruHeight);
+    const rail = mount === 'rail' ? nearestFreeRail(target, inIt, span, want, 'front', 'full') : null;
+    const ru = mount === 'rail' ? rail?.ru : nearestFreeU(target, inIt, span, want, 'front', 'full', depth);
+    if (ru == null) return s().setFlash(`${preset.label} doesn’t fit in ${target.name}. Add a taller rack for it.`);
+    mountPreset(preset, id, { ru, ruSpan: span, mount, side: 'front', bay: rail?.bay ?? 'full', depth });
+  }
+
+  function makeArea(name: string, opts: { parentId?: string; parentName?: string; rackIds: string[] }) {
     const id = s().addArea(name, opts);
-    if (opts.rackIds.length === 0) setEmptyAreas((e) => [...e, id]);
     setNewArea(null);
     setAloneKey(null);
-    if (view === 'focus') setView('row');
-    announce(`Made the area ${name.trim()}.`);
+    setPicked(new Set());
+    s().select([]);
+    setRoomKey(id);
+    toRoom(id);
+    announce(`Made the room ${name.trim()}${opts.rackIds.length ? ` with ${count(opts.rackIds.length, 'rack')}` : ''}.`);
     playFx('place');
   }
 
-  /** A rack let go over the row: into that area, before that rack. */
-  function placeRack(id: string, areaId: string | null, before?: string) {
-    const from = index.areaOf(id);
-    // An area whose last rack just left stays on the screen, to drag one back.
-    if (from?.id && from.racks.length === 1 && from.id !== areaId) setEmptyAreas((e) => [...e, from.id!]);
-    s().placeRacks([id], areaId, before);
-    const to = index.areas.find((a) => a.id === areaId);
-    if (from !== to && to) announce(`Moved ${racks.find((r) => r.id === id)?.name ?? 'the rack'} to ${to.name}.`);
+  /** Racks let go over the row, or sent to a room: at this place of it, before that rack. */
+  function placeRacks(ids: readonly string[], placeId: string | null, before?: string) {
+    const from = new Set(ids.map((id) => index.areaOf(id)));
+    // Let go before a rack, they stand in its row; sent to their own room, they stay in theirs.
+    s().placeRacks(ids, placeId, before, before !== undefined || !index.areas.some((a) => a.id === placeId));
+    const to = rackAreas(s().racksAll(), s().locationsAll()).areaOf(ids[0]);
+    if (to && (from.size > 1 || !from.has(index.areas.find((a) => a.id === to.id)))) {
+      announce(`Moved ${ids.length === 1 ? racks.find((r) => r.id === ids[0])?.name || 'the rack' : `${ids.length} racks`} to ${to.name}.`);
+    }
+    if (ids.some((id) => picked.has(id))) setPicked(new Set());
     playFx('place');
   }
 
   function showArea(area: RackArea | null) {
     setAloneKey(area && aloneKey !== areaKey(area) ? areaKey(area) : null);
     if (area && !area.racks.some((r) => r.id === rack?.id) && area.racks[0]) setRackId(area.racks[0].id);
-    announce(area && aloneKey !== areaKey(area) ? `Showing ${area.name} alone.` : 'Showing all areas.');
+    if (area && view === 'focus') setView('row');
+    announce(area && aloneKey !== areaKey(area) ? `Showing ${area.name} alone.` : 'Showing all rooms.');
   }
 
   function runRackAction(action: RackAction) {
-    if (action === 'add-rack') return rack ? setAdding(true) : createRack();
+    if (action === 'add-rack') return startRack();
     if (action === 'new-area') return setNewArea([]);
     if (action === 'all-areas') return showArea(null);
+    if (action === 'rooms') return showRooms();
+    if (action === 'rename-room' || action === 'duplicate-room' || action === 'merge-room' || action === 'delete-room') {
+      const area = here();
+      if (!area || area.id === null) return s().setFlash('Click the name of a room first. There is none in view.');
+      if (action === 'rename-room') return renameRoom(area.id);
+      if (action === 'duplicate-room') return duplicateRoom(area);
+      if (action === 'merge-room') return setAsk({ merge: area.id });
+      return removeRoom(area);
+    }
+    if (action === 'paste-racks') return clip ? pasteRacks(here()?.id ?? null) : s().setFlash('No racks are copied yet. Copy one first, from its menu.');
     if (!rack) {
       if (action === 'export') s().setFlash('There is no rack to export yet. Add one first.');
       return;
@@ -737,6 +1242,8 @@ export function RackDesigner() {
       case 'templates': return setShowTemplates(true);
       case 'parts-list': return setShowParts(true);
       case 'clone': return cloneCurrentRack();
+      case 'move-racks': return setAsk({ move: picked.size > 0 ? [...picked] : [rack.id] });
+      case 'copy-racks': return copyRacks(picked.size > 0 ? [...picked] : [rack.id]);
       case 'connect': return openConnectFromSelected();
       case 'cable-tool': return toggleCableTool();
       case 'export': return openExport();
@@ -791,8 +1298,11 @@ export function RackDesigner() {
   }
 
   function applyTemplate(t: RackTemplate) {
-    const ids = s().applyRackTemplate(t);
+    const ids = s().applyRackTemplate(t, here()?.id ?? null);
+    const made = rackAreas(s().racksAll(), s().locationsAll()).areaOf(ids[0]);
+    if (alone && areaKey(made ?? { id: null }) !== aloneKey) setAloneKey(null);
     if (ids[0]) setRackId(ids[0]);
+    if (made) toRoom(areaKey(made));
     setView('row');
     setShowTemplates(false);
   }
@@ -1020,6 +1530,7 @@ export function RackDesigner() {
   function focusDevice(deviceId: string) {
     const d = devices.find((x) => x.id === deviceId);
     if (!d) return;
+    setPicked(new Set());
     if (d.rackId) setRackId(d.rackId);
     // Looking at another area alone, the unit would be selected out of sight.
     const home = index.areaOf(d.rackId);
@@ -1295,14 +1806,16 @@ export function RackDesigner() {
     );
   }
 
-  /** Move a rack one place left or right among the racks of its area. */
+  /** Move a rack one place left or right in its room, into the next row where its own ends. */
   function reorderRack(id: string, dir: -1 | 1) {
     const area = index.areaOf(id);
     const mates = area?.racks ?? racks;
     const i = mates.findIndex((r) => r.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= mates.length) return;
-    s().placeRacks([id], area?.id ?? null, dir < 0 ? mates[j]!.id : mates[j + 1]?.id);
+    const next = mates[i + dir];
+    if (i < 0 || !next) return;
+    const own = mates[i]!.locationId ?? null;
+    if (area?.rows.length && next.locationId !== own) s().placeRacks([id], next.locationId ?? null, mates[i + 1]?.id, true);
+    else s().placeRacks([id], own, dir < 0 ? next.id : mates[i + 2]?.id, true);
   }
 
   /** Drop a device into another rack at the nearest free U (keeps its span/side/bay).
@@ -1349,7 +1862,9 @@ export function RackDesigner() {
   function cloneCurrentRack() {
     if (!rack) return;
     const id = s().cloneRack(rack.id);
-    if (id) setRackId(id);
+    if (!id) return;
+    setRackId(id);
+    announce(`Added ${s().racksAll().find((r) => r.id === id)?.name ?? 'a copy'}.`);
   }
 
   /** Open the drawer scoped to what's on screen: the focused rack, or the whole row. */
@@ -1530,9 +2045,7 @@ export function RackDesigner() {
           ))}
         </div>}
         <div className={styles.commandGroup} aria-label="Rack commands">
-          <button className={styles.btn} title="Add a rack on the floor or on a wall" onClick={() => setAdding(true)}>+ Rack</button>
-          <button className={styles.btn} title="Make a room or corner for racks, such as Reception" onClick={() => setNewArea([])}>+ Area</button>
-          <button className={`${styles.btn} ${showTemplates ? styles.primary : ''}`} title="Insert a pre-made rack template" onClick={() => setShowTemplates((v) => !v)}>Templates</button>
+          {roomButtons()}
           <button className={`${styles.btn} ${showParts ? styles.primary : ''}`} title="Paste a parts list and mount it into this rack" disabled={!rack} onClick={() => setShowParts((v) => !v)}>Parts list</button>
           <button className={styles.btn} title="Duplicate the focused rack with its gear + cabling" onClick={cloneCurrentRack}>Clone</button>
         </div>
@@ -1540,13 +2053,14 @@ export function RackDesigner() {
           {index.areas.length > 0 && view !== 'focus' && (
             <select
               value={alone ? areaKey(alone) : 'all:'}
-              aria-label="Areas to show"
+              aria-label="Rooms to show"
               className={styles.areaPick}
-              title="Look at one area alone"
-              onChange={(e) => showArea(index.areas.find((a) => areaKey(a) === e.target.value) ?? null)}
+              title="Look at one room alone"
+              onChange={(e) => (e.target.value === 'list:' ? showRooms() : showArea(index.areas.find((a) => areaKey(a) === e.target.value) ?? null))}
             >
-              <option value="all:">All areas</option>
+              <option value="all:">All rooms</option>
               {index.areas.map((a) => <option key={areaKey(a)} value={areaKey(a)}>{a.name}</option>)}
+              <option value="list:">List of rooms…</option>
             </select>
           )}
           <div className={styles.seg} title="Workspace view">
@@ -1764,13 +2278,7 @@ export function RackDesigner() {
             </div>
           </div>
         )}
-        {showTemplates && (
-          <div className={styles.templateOverlay} onClick={() => setShowTemplates(false)} onKeyDown={overlayEscape}>
-            <div onClick={(e) => e.stopPropagation()}>
-              <RackTemplatePicker onApply={applyTemplate} onClose={() => setShowTemplates(false)} />
-            </div>
-          </div>
-        )}
+        {templatesOverlay()}
         <div className={styles.stageBar}>
         <div className={styles.workflowRail} aria-label="Next actions">
           <button
@@ -1893,14 +2401,8 @@ export function RackDesigner() {
               );
             })()}
             <RackRow
+              {...rowProps()}
               racks={shownRacks}
-              index={index}
-              areas={shownAreas}
-              alone={alone !== undefined}
-              onShowArea={showArea}
-              onPlaceRack={placeRack}
-              onMoveArea={(id, dir) => s().moveArea(id, dir)}
-              onNewArea={(id) => setNewArea([id])}
               devices={devices}
               cables={cables}
               activeRackId={rack.id}
@@ -1910,7 +2412,6 @@ export function RackDesigner() {
               showRear={showRear}
               colorBy={colorBy}
               failure={failure}
-              onFocusRack={(id) => { setRackId(id); setView('focus'); }}
               onSelect={(id, additive) => {
                 if (additive && id) { selectDevice(id, true); return; }
                 if (id) focusDevice(id);
@@ -1951,8 +2452,8 @@ export function RackDesigner() {
         ) : (
           <>
             {awayRuns.length > 0 && (
-              <div className={styles.runsOut} role="group" aria-label="Cables to other areas">
-                <span>Cables to other areas</span>
+              <div className={styles.runsOut} role="group" aria-label="Cables to other rooms">
+                <span>Cables to other rooms</span>
                 {awayRuns.map((g) => (
                   <button key={g.key} type="button" title="Go to that rack" onClick={() => { setRackId(g.farRack.id); setSelCable(null); }}>
                     <b>{g.runs.length}</b> to {farLabel(g)} <span aria-hidden="true">→</span>
@@ -2005,7 +2506,7 @@ export function RackDesigner() {
             </div>
           </>
         )}
-        {(rowReject || run || cableTool || (armed && view !== 'focus')) && (
+        {(rowReject || run || cableTool || (armed && view !== 'focus') || (picked.size > 0 && view === 'row')) && (
           <div className={styles.strip} data-canvas-chrome>
             {rowReject ? (
               <span className={styles.stripBad} role="status">{rowReject}</span>
@@ -2019,6 +2520,16 @@ export function RackDesigner() {
                   </button>
                 )}
                 <button className={styles.stripBtn} onClick={() => setArmed(null)}>Cancel</button>
+              </>
+            ) : picked.size > 0 && view === 'row' && !run ? (
+              <>
+                <NexIcon name="rack" size={15} />
+                <span className={styles.stripText}>{count(picked.size, 'rack')} picked</span>
+                <button className={`${styles.stripBtn} ${styles.stripGo}`} onClick={() => setAsk({ move: racks.filter((r) => picked.has(r.id)).map((r) => r.id) })}>Move to room…</button>
+                <button className={styles.stripBtn} onClick={() => setNewArea([...picked])}>Make a room of {picked.size === 1 ? 'it' : 'these'}…</button>
+                <button className={styles.stripBtn} onClick={() => copyRacks([...picked])}>Copy</button>
+                <button className={styles.stripBtn} onClick={() => deletePicked([...picked])}>Delete</button>
+                <button className={styles.stripBtn} onClick={() => setPicked(new Set())}>Clear</button>
               </>
             ) : run ? (
               <>
@@ -2077,7 +2588,7 @@ export function RackDesigner() {
         onKeyDown={paneEscape}
       >
         <div className={styles.sec}>
-          <h3>{multi ? `Bulk edit · ${selection.size} devices` : selected || armed ? 'Selected device' : 'This rack'}</h3>
+          <h3>{multi ? `Bulk edit · ${selection.size} devices` : selected || armed ? 'Selected device' : room ? 'This room' : 'This rack'}</h3>
           {multi ? (
             <div className={styles.inspectorPane}>
               <p className={styles.bulkHint}>
@@ -2433,7 +2944,7 @@ export function RackDesigner() {
                       <div key={c.id} className={`${styles.cable} ${selCable === c.id ? styles.cableOn : ''}`} onClick={() => setSelCable(selCable === c.id ? null : c.id)}>
                         <span className={styles.sw} style={{ background: c.color }} />
                         <span className={styles.ep}>{a?.name}:{pn(a, c.aEnd.ifaceId)} → {b?.name}:{pn(b, c.bEnd.ifaceId)}</span>
-                        {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two areas. Measure the way it takes.">length not known</span>}
+                        {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two rooms. Measure the way it takes.">length not known</span>}
                       </div>
                     );
                   })}
@@ -2465,15 +2976,8 @@ export function RackDesigner() {
             <div className={styles.emptyMicro}>Click a U slot to drop {armed.label}, or drag it from the left.</div>
           ) : (
             <>
-              <RackSettings key={rack.id} rack={rack} onDelete={deleteCurrentRack} />
-              <details className={styles.places} open={index.areas.length > 0}>
-                <summary>Areas</summary>
-                <AreasList index={index} aloneId={alone?.id} onShow={showArea} onNew={() => setNewArea([])} />
-              </details>
-              <details className={styles.places}>
-                <summary>Locations</summary>
-                <LocationsPanel picks="gear" />
-              </details>
+              {!room && <RackSettings key={rack.id} rack={rack} onDelete={deleteCurrentRack} />}
+              {roomPanels()}
               <div className={styles.emptyMicro}>Select gear to manage it, or drag equipment from the library to build the rack.</div>
             </>
           )}
@@ -2579,7 +3083,7 @@ export function RackDesigner() {
                 <span className={styles.sw} style={{ background: c.color }} />
                 <span className={styles.ep}>{a?.name}:{pn(a, c.aEnd.ifaceId)} → {b?.name}:{pn(b, c.bEnd.ifaceId)}</span>
                 {c.label && <span className={styles.lbl}>{c.label}</span>}
-                {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two areas. Measure the way it takes.">length not known</span>}
+                {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two rooms. Measure the way it takes.">length not known</span>}
                 <button
                   className={styles.x}
                   aria-label="Remove cable"
@@ -2597,8 +3101,7 @@ export function RackDesigner() {
         </div>
       </div>
 
-      {adding && <AddRackDialog areaId={(alone ?? index.areaOf(rack.id))?.id ?? null} onAdd={addRack} onClose={() => setAdding(false)} />}
-      {newArea && <NewAreaDialog index={index} rackIds={newArea} onMake={makeArea} onClose={() => setNewArea(null)} />}
+      {roomOverlays()}
       {exportOpen && handoff && (
         <div className={styles.exportBackdrop} onClick={() => setExportOpen(false)} onKeyDown={overlayEscape}>
           <div className={styles.exportDrawer} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Export handoff">
@@ -2617,7 +3120,7 @@ export function RackDesigner() {
                 </button>
                 {index.areas.length > 0 && areaToExport && (
                   <button className={exportScope === 'area' ? styles.on : ''} aria-pressed={exportScope === 'area'} onClick={() => setExportScope('area')}>
-                    One area
+                    One room
                   </button>
                 )}
                 <button className={exportScope === 'fleet' ? styles.on : ''} aria-pressed={exportScope === 'fleet'} onClick={() => setExportScope('fleet')}>
@@ -2627,7 +3130,7 @@ export function RackDesigner() {
             </div>
             {exportScope === 'area' && areaToExport && (
               <div className={styles.field}>
-                <label htmlFor="export-area">Area</label>
+                <label htmlFor="export-area">Room</label>
                 <select id="export-area" value={areaKey(areaToExport)} onChange={(e) => setExportArea(e.target.value)}>
                   {index.areas.filter((a) => a.racks.length > 0).map((a) => <option key={areaKey(a)} value={areaKey(a)}>{a.name}</option>)}
                 </select>
@@ -2711,39 +3214,7 @@ export function RackDesigner() {
         </div>
       )}
 
-      <div className={styles.paneTabs} role="tablist" aria-label="Rack designer panels">
-        {RACK_PANES.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`rack-tab-${id}`}
-            ref={(el) => {
-              paneTabRefs.current[id] = el;
-            }}
-            aria-selected={pane === id}
-            aria-controls={`rack-pane-${id}`}
-            aria-label={id === 'inspect' && selection.size > 0 ? `Inspect, ${selection.size} selected` : undefined}
-            tabIndex={pane === id ? 0 : -1}
-            className={styles.paneTab}
-            onClick={() => choosePane(id)}
-            onKeyDown={(e) => {
-              const i = RACK_PANES.findIndex((x) => x.id === id);
-              const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? RACK_PANES.length - 1 : null;
-              if (n == null) return;
-              e.preventDefault();
-              const next = RACK_PANES[(n + RACK_PANES.length) % RACK_PANES.length]!.id;
-              setPane(next);
-              paneTabRefs.current[next]?.focus();
-            }}
-          >
-            {label}
-            {id === 'inspect' && selection.size > 0 && (
-              <span className={styles.paneBadge} aria-hidden="true">{selection.size}</span>
-            )}
-          </button>
-        ))}
-      </div>
+      {paneTabs(RACK_PANES)}
 
       {connecting && (
         <ConnectPortsDialog

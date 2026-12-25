@@ -41,7 +41,7 @@ This guide describes version 0.8.0 of the web app. The
 | Know what is wrong with a design | [Checking your design](checks.md), [Every finding explained](findings.md) |
 | Hold a design to a standard | [Rules](rules.md) |
 | See what a failure would do | [Health, path check and stress test](failures.md) |
-| Plan a rack, without drawing a network | [The Rack Designer](racks.md), [Wall racks and areas](areas.md), [Cable a rack](cabling.md), [Power, space and health](power.md) |
+| Plan a rack, without drawing a network | [The Rack Designer](racks.md), [Rooms and wall racks](areas.md), [Cable a rack](cabling.md), [Power, space and health](power.md) |
 | Go back to how it was | [Earlier versions](versions.md) |
 | Bring something in | [Import](import.md) |
 | Hand something over | [Export](export.md), [Hand over a rack](rack-lists.md), [Print labels](labels.md) |

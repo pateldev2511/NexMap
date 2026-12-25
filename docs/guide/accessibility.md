@@ -19,8 +19,10 @@ To **connect two devices** without dragging, set **Connect behavior** to **Click
 [NexText](nextext.md), such as `R1 - SW1`. Whole networks can be written that way.
 
 In the Rack Designer, **+ Connect ports…** cables from lists, and <kbd>↑</kbd> and
-<kbd>↓</kbd> move a selected device. A rack changes its area with the list **Area** in its
-details, and **Areas** on the right lists every area with its racks, power, weight and cables.
+<kbd>↓</kbd> move a selected device. A rack changes its room with the list **Room** in its
+details. <kbd>Shift</kbd>+<kbd>Enter</kbd> on the name of a rack picks it, to move or delete several.
+**Rooms** on the right lists every room with its racks, power, weight and cables. The three
+dots beside a room or a rack open its menu, and <kbd>↑</kbd> and <kbd>↓</kbd> move through it.
 
 All keys are in [Keyboard shortcuts](shortcuts.md).
 

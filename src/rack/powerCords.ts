@@ -427,7 +427,7 @@ type AreaOf = (rackId: string) => string;
 
 /** One CSV row per PDU and per UPS-backed feed: rating, load, and load if the other feed fails. */
 export function powerStripCsv(racks: readonly Rack[], devices: readonly Device[], areaOf?: AreaOf): string {
-  const rows = [`${areaOf ? 'Area,' : ''}Rack,PDU / UPS,Feed,Rating,Load,If other feed fails,Status`];
+  const rows = [`${areaOf ? 'Room,' : ''}Rack,PDU / UPS,Feed,Rating,Load,If other feed fails,Status`];
   for (const rack of racks) for (const r of powerStripRows([rack], devices)) rows.push([...(areaOf ? [areaOf(rack.id)] : []), r.rack, r.pdu, r.feed, r.rating, r.normal, r.failover, r.status].map(csvQuoted).join(','));
   return rows.join('\n');
 }
@@ -435,7 +435,7 @@ export function powerStripCsv(racks: readonly Rack[], devices: readonly Device[]
 /** One CSV row per cord across every rack: where each unit plugs in. */
 export function powerCordCsv(racks: readonly Rack[], devices: readonly Device[], areaOf?: AreaOf): string {
   const byId = new Map(devices.map((d) => [d.id, d]));
-  const rows = [`${areaOf ? 'Area,' : ''}Rack,Device,U,Feed,PDU,Outlet`];
+  const rows = [`${areaOf ? 'Room,' : ''}Rack,Device,U,Feed,PDU,Outlet`];
   for (const rack of racks) {
     for (const c of planPowerCords(rack, devices)) {
       const d = byId.get(c.deviceId)!;

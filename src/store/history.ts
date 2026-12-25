@@ -8,7 +8,7 @@
  * - Bounded: the past stack is capped so a long session can't exhaust memory.
  * - A new dispatch clears the redo stack (standard linear history).
  */
-import type { Command } from './commands';
+import { transaction, type Command } from './commands';
 import type { ModelState } from './modelState';
 
 const DEFAULT_LIMIT = 200;
@@ -87,6 +87,14 @@ export class History {
     this.breakCoalesce = true;
     this.mark('undo', first);
     return true;
+  }
+
+  /** Join every entry pushed since `cp` into one, so that one undo takes all of them back. */
+  squash(cp: { pushes: number; travels: number }, label: string): void {
+    const n = this.pushes - cp.pushes;
+    if (this.travels !== cp.travels || n < 2 || n > this.past.length) return;
+    this.past.push(transaction(label, this.past.splice(-n)));
+    this.pushes = cp.pushes + 1;
   }
 
   private mark(kind: 'do' | 'undo' | 'redo', command: Command | null): void {

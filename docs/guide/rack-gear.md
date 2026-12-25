@@ -6,7 +6,7 @@ models come from the makers' data sheets where they publish them.
 
 ## Rack types
 
-Choose one when you add a rack: it stands on the floor, or [hangs on a wall](areas.md).
+Choose one when you add a rack: it stands on the floor, or [hangs on a wall](areas.md#on-the-floor-or-on-a-wall).
 
 The depth is the space between the front rail and the rear. You can change it, and the
 height, in the details of the rack. NexMap

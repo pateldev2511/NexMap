@@ -64,7 +64,7 @@ export function handoffPages(
       const rows = cableScheduleRows(devices, runs, { ...h.schedule, homeRackIds: ids });
       const parts = chunk(rows, (part) => buildConnectionsTableSvg(part, { background }), opts.pageSize);
       parts.forEach((svg, i) =>
-        pages.push({ title: `${area.name}, cables to other areas${parts.length > 1 ? `, part ${i + 1} of ${parts.length}` : ''}`, svg, orientation: 'landscape' }),
+        pages.push({ title: `${area.name}, cables to other rooms${parts.length > 1 ? `, part ${i + 1} of ${parts.length}` : ''}`, svg, orientation: 'landscape' }),
       );
       area.racks.forEach(rackPages);
     }

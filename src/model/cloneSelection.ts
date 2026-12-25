@@ -34,7 +34,7 @@ export function linksWithin(ids: ReadonlySet<string>, links: Iterable<Link>): Li
 }
 
 /** Fresh ids for a device's ports, pass-through pairs kept paired, addresses left behind. */
-function cloneInterfaces(from: readonly Interface[]): { interfaces: Interface[]; ids: Map<string, string> } {
+export function cloneInterfaces(from: readonly Interface[]): { interfaces: Interface[]; ids: Map<string, string> } {
   const ids = new Map(from.map((i) => [i.id, nanoid()]));
   const interfaces = from.map((i) => {
     const { ip: _ip, throughTo, ...rest } = i;

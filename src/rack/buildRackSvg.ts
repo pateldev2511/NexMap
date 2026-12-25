@@ -240,7 +240,8 @@ export function buildRackRowSvg(
     const home = index.areaOf(p.rack.id);
     return home ? groupRuns(index, home, runsOut(index, new Set([p.rack.id]), devices, cables)) : [];
   });
-  const floorY = rowH + (rooms ? FLOOR_H + 4 : 0);
+  const rowNames = zones.some((z) => z.rows.length > 0);
+  const floorY = rowH + (rooms ? FLOOR_H + 4 : 0) + (rowNames ? 26 : 0);
   const width = Math.round(layout.width + left * 2 + (away.length > 0 && !rooms ? 40 : 0));
   const height = Math.round(top + floorY + (away.length > 0 ? 12 + away.length * SIGN.run : 0));
   // deviceId → {device, placement} for every mounted device across all racks.
@@ -261,6 +262,12 @@ export function buildRackRowSvg(
   parts.push(`<g transform="translate(${left},${top})">`);
   if (rooms) parts.push(roomParts(layout, paint, opts.background ?? '#ffffff'));
   zones.forEach((z, i) => parts.push(...signParts(z.area, z.x, z.w, signs[i]!, face, ink, muted)));
+  for (const r of zones.flatMap((z) => z.rows)) {
+    if (!r.name) continue;
+    const y = rowH + FLOOR_H + 6;
+    parts.push(`<path d="M${r.x.toFixed(1)} ${y}v5h${r.w.toFixed(1)}v-5" fill="none" stroke="${muted}" stroke-width="1.4"/>`);
+    parts.push(`<text data-row-name="1" x="${(r.x + r.w / 2).toFixed(1)}" y="${y + 21}" text-anchor="middle" font-family="${UI_FONT}" font-size="14" font-weight="600" fill="${ink}">${escapeXml(clampLabel(r.name, Math.floor(r.w / 9)))}</text>`);
+  }
   for (const p of placements) {
     const suffix = ` · ${p.rack.ruHeight}U · ${face}${isOnWall(p.rack) ? ` · ${standing(p.rack).toLowerCase()}` : ''}`;
     const name = clampLabel(p.rack.name, Math.floor(p.size.width / 9) - suffix.length);
@@ -381,6 +388,7 @@ function signParts(area: RackArea, x: number, w: number, sign: AreaSign, face: '
   const name = clampLabel(area.name, Math.floor(w / 16));
   const where = clampLabel([area.within, face === 'rear' ? 'rear' : ''].filter(Boolean).join(' · '), Math.max(0, Math.floor((w - name.length * 13 - 20) / 8)));
   const out = [
+    ...(area.color ? [`<rect x="${x.toFixed(1)}" y="${-AREA_TOP}" width="${w.toFixed(1)}" height="6" rx="3" fill="${area.color}"/>`] : []),
     `<text data-area-sign="1" x="${(x + 2).toFixed(1)}" y="${(y0 - 7).toFixed(1)}" font-family="${UI_FONT}" font-size="22" font-weight="700" fill="${ink}">${escapeXml(name)}` +
       `${where ? `<tspan dx="12" font-size="14" font-weight="400" fill="${muted}">${escapeXml(where)}</tspan>` : ''}</text>`,
     text(x + 2, y0 + 13, 14, muted, clampLabel(sign.facts.join(' · '), Math.floor(w / 7))),
@@ -525,7 +533,7 @@ export function cableScheduleCsv(devices: Device[], cables: RackCable[], opts: C
   // Qualified paths only exist once the design has a location tree.
   const withPaths = rows.some((r) => r.fromPath !== '' || r.toPath !== '');
   const withAreas = rows.some((r) => r.fromArea !== '' || r.toArea !== '');
-  const header = ['Color', 'Color name', 'Label', ...(withAreas ? ['From area'] : []), 'From rack', 'From U', 'From', ...(withAreas ? ['To area'] : []), 'To rack', 'To U', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
+  const header = ['Color', 'Color name', 'Label', ...(withAreas ? ['From room'] : []), 'From rack', 'From U', 'From', ...(withAreas ? ['To room'] : []), 'To rack', 'To U', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
   const body = rows.map((r) =>
     [r.color, cableColorName(r.color), r.label, ...(withAreas ? [r.fromArea] : []), r.fromRack, r.fromU, r.from, ...(withAreas ? [r.toArea] : []), r.toRack, r.toU, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(csvQuoted).join(','),
   );

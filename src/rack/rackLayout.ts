@@ -72,6 +72,8 @@ export function rackLifts(racks: readonly Rack[]): { lifts: number[]; cut: boole
 
 /** Between one area and the next, where cables between them are seen to leave. */
 export const AREA_GAP = 130;
+/** Between two rows of racks in one room, on top of what is between two racks. */
+const ROW_GAP = 70;
 /** From an area's edge to the first cabinet in it. */
 export const AREA_PAD = 64;
 /** From the top of the highest rack to the ceiling of an area: cables to other areas run here. */
@@ -105,6 +107,8 @@ export interface RowZone {
   area: RackArea;
   x: number;
   w: number;
+  /** The rows its racks stand in, under them; empty when the room has none. */
+  rows: { id: string; name: string; x: number; w: number }[];
 }
 
 export interface RowLayout {
@@ -135,9 +139,11 @@ export function rowLayout(
   const height = Math.max(areas.length > 0 ? 420 : 0, ...sizes.map((s, i) => s.height + lifts[i]!));
   const placements: RackPlacement[] = [];
   const zones: RowZone[] = [];
-  const stand = (from: number, count: number, x: number): number => {
+  const newRow = (i: number, from: number, rows: RackArea['rows']) => rows.length > 0 && i > from && ordered[i]!.locationId !== ordered[i - 1]!.locationId;
+  const stand = (from: number, count: number, x: number, rows: RackArea['rows'] = []): number => {
     for (let i = from; i < from + count; i++) {
       const size = sizes[i]!;
+      if (newRow(i, from, rows)) x += ROW_GAP;
       placements.push({ rack: ordered[i]!, offsetX: x, y: height - lifts[i]! - size.height, size });
       x += span(ordered[i]!, size.width) + RACK_GUTTER;
     }
@@ -148,10 +154,16 @@ export function rowLayout(
   let from = 0;
   for (const area of areas) {
     const n = area.racks.length;
-    const wide = area.racks.reduce((w, r, i) => w + span(r, sizes[from + i]!.width) + RACK_GUTTER, 0) - (n > 0 ? RACK_GUTTER : 0);
+    const gaps = area.racks.filter((_, i) => newRow(from + i, from, area.rows)).length * ROW_GAP;
+    const wide = area.racks.reduce((w, r, i) => w + span(r, sizes[from + i]!.width) + RACK_GUTTER, gaps) - (n > 0 ? RACK_GUTTER : 0);
     const w = Math.max(AREA_MIN_W, wide + AREA_PAD * 2);
-    zones.push({ area, x, w });
-    stand(from, n, x + (w - wide) / 2);
+    stand(from, n, x + (w - wide) / 2, area.rows);
+    const rows = area.rows.flatMap(({ id, name }) => {
+      const own = placements.slice(from).filter((p) => p.rack.locationId === id);
+      const [first, last] = [own[0], own[own.length - 1]];
+      return first && last ? [{ id, name, x: first.offsetX, w: last.offsetX + span(last.rack, last.size.width) - first.offsetX }] : [];
+    });
+    zones.push({ area, x, w, rows });
     from += n;
     x += w + AREA_GAP;
   }

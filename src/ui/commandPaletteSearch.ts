@@ -42,7 +42,7 @@ export function matchScore(label: string, hint: string | undefined, q: string): 
  * Filter + rank commands for a query. Empty query returns the list untouched;
  * otherwise matches are ordered by score, ties keeping their original order.
  */
-export function rankCommands<T extends { label: string; hint?: string }>(
+export function rankCommands<T extends { label: string; hint?: string; also?: string }>(
   commands: readonly T[],
   query: string,
 ): T[] {
@@ -50,7 +50,8 @@ export function rankCommands<T extends { label: string; hint?: string }>(
   if (!q) return [...commands];
   const scored: { c: T; s: number; i: number }[] = [];
   commands.forEach((c, i) => {
-    const s = matchScore(c.label, c.hint, q);
+    // `also`: other words for it, found but not shown.
+    const s = matchScore(c.label, [c.hint, c.also].filter(Boolean).join(' '), q);
     if (s !== null) scored.push({ c, s, i });
   });
   scored.sort((a, b) => a.s - b.s || a.i - b.i);
@@ -62,7 +63,7 @@ export function rankCommands<T extends { label: string; hint?: string }>(
  * commands read out of the query itself (`intent`, e.g. a rule typed as a
  * sentence) first, then the ranked matches.
  */
-export function paletteResults<T extends { label: string; hint?: string }>(
+export function paletteResults<T extends { label: string; hint?: string; also?: string }>(
   commands: readonly T[],
   query: string,
   intent?: (query: string) => T[],

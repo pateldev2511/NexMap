@@ -574,16 +574,26 @@ export class UpdateRackCommand implements Command {
   }
 }
 
+/** Back into a map where it was: a rack without an order of its own stands by its place there. */
+function putBack<T>(map: Map<string, T>, id: string, item: T, at: number): void {
+  const after = [...map].slice(at);
+  for (const [key] of after) map.delete(key);
+  map.set(id, item);
+  for (const [key, value] of after) map.set(key, value);
+}
+
 export class DeleteRackCommand implements Command {
   readonly label = 'Delete rack';
   private removed?: Rack;
+  private at = 0;
   constructor(private readonly id: string) {}
   apply(s: ModelState) {
     this.removed = s.racks.get(this.id);
+    this.at = [...s.racks.keys()].indexOf(this.id);
     s.racks.delete(this.id);
   }
   undo(s: ModelState) {
-    if (this.removed) s.racks.set(this.id, this.removed);
+    if (this.removed) putBack(s.racks, this.id, this.removed, this.at);
   }
 }
 
@@ -635,13 +645,15 @@ export class UpdateLocationCommand implements Command {
 export class DeleteLocationCommand implements Command {
   readonly label = 'Delete location';
   private removed?: Location;
+  private at = 0;
   constructor(private readonly id: string) {}
   apply(s: ModelState) {
     this.removed = s.locations.get(this.id);
+    this.at = [...s.locations.keys()].indexOf(this.id);
     s.locations.delete(this.id);
   }
   undo(s: ModelState) {
-    if (this.removed) s.locations.set(this.id, this.removed);
+    if (this.removed) putBack(s.locations, this.id, this.removed, this.at);
   }
 }
 

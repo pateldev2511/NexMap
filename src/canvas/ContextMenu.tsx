@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { keyboardRouter } from '@/input/router';
 import styles from './ContextMenu.module.css';
 
@@ -50,12 +50,39 @@ export function ContextMenu({
     };
   }, [onClose]);
 
-  // Keep the menu on-screen.
-  const left = Math.max(8, Math.min(x, window.innerWidth - 200));
-  const top = Math.max(8, Math.min(y, window.innerHeight - items.length * 30 - 16));
+  // For a keyboard and a screen reader: the first command has the focus, the arrows move along,
+  // and what had it before gets it back.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const menu = ref.current;
+    menu?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    return () => {
+      const at = document.activeElement;
+      if ((!at || at === document.body || menu?.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const all = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === 'Tab') onClose();
+    if (to === undefined || all.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    all[(to + all.length) % all.length]!.focus();
+  };
+
+  // Keep the menu on-screen, whatever its size turned out to be.
+  const [size, setSize] = useState({ w: 200, h: items.length * 30 + 8 });
+  useLayoutEffect(() => {
+    const b = ref.current?.getBoundingClientRect();
+    if (b?.width) setSize({ w: b.width, h: b.height });
+  }, [items]);
+  const left = Math.max(8, Math.min(x, window.innerWidth - size.w - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - size.h - 8));
 
   return (
-    <div ref={ref} className={styles.menu} style={{ left, top }} role="menu">
+    <div ref={ref} className={styles.menu} style={{ left, top }} role="menu" onKeyDown={onKeyDown}>
       {items.map((item, i) => (
         <div key={i}>
           {item.separatorBefore && <div className={styles.sep} />}

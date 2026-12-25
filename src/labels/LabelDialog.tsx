@@ -369,7 +369,7 @@ export function LabelDialog({ rackId, areaId, onClose }: { /** Open on this rack
               <select id={`${uid}-scope`} value={scopeRack || scopeArea || scopeKey === 'selected' ? scopeKey : 'all'} onChange={(e) => { setScopeKey(e.target.value); setPageIndex(0); }}>
                 <option value="all">All racks ({racks.length})</option>
                 {areas.length > 0 && (
-                  <optgroup label="One area">
+                  <optgroup label="One room">
                     {areas.map((a) => <option key={areaKey(a)} value={`area:${areaKey(a)}`}>{a.name}</option>)}
                   </optgroup>
                 )}
@@ -457,7 +457,7 @@ export function LabelDialog({ rackId, areaId, onClose }: { /** Open on this rack
                 {flag && <p className={styles.hint}>Folds around the cable and sticks to itself, with the same text on both faces.</p>}
                 {scope.kind !== 'all' && (
                   <Field label="Cable ends">
-                    <Segmented label="Cable ends" value={cfg.ends} options={[{ key: 'both', label: 'Both ends' }, { key: 'scope', label: scopeRack ? 'In this rack' : scopeArea ? 'In this area' : 'At the selection' }]} onChange={(ends) => patch({ ends })} />
+                    <Segmented label="Cable ends" value={cfg.ends} options={[{ key: 'both', label: 'Both ends' }, { key: 'scope', label: scopeRack ? 'In this rack' : scopeArea ? 'In this room' : 'At the selection' }]} onChange={(ends) => patch({ ends })} />
                   </Field>
                 )}
               </>

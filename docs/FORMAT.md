@@ -58,10 +58,12 @@ The authoritative TypeScript types live in
   source, 1 at the target). Builds that don't know a value ignore it.
 - **Rack cables are physical, links are logical.** A `RackCable` joins two
   mounted devices' ports; the patch planner relates the two.
-- **Racks on a wall and areas need no fields of their own.** A rack hangs on a
+- **Racks on a wall and rooms need no fields of their own.** A rack hangs on a
   wall when `postType` is `wall`; a `presetId` that starts with `wall-open` makes
-  it an open frame. Its area is the nearest `room` round its `locationId`, or that
-  location itself. The height above the floor is not stored.
+  it an open frame. Its room is the nearest `room` round its `locationId`, or that
+  location itself. The place's `extra` may hold `roomColor` (`#rrggbb`), `rackRoom` (`true`: it stays
+  among the racks when it is empty) and `rackRoomAt` (which room of the row it is while it is empty,
+  from 0). Builds that don't know them keep them. The height above the floor is not stored.
 - **Text objects carry ordered `blocks`** (v4), not flat `text`/`heading` fields.
 
 ## A complete v8 file

@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 
 describe('adding a rack', () => {
-  it('asks floor or wall, offers the sizes for it, and makes an area on the way', () => {
+  it('asks floor or wall, offers the sizes for it, and makes a room on the way', () => {
     s().addRack('Core');
     render(<RackDesigner />);
     click('+ Rack');
@@ -25,13 +25,13 @@ describe('adding a rack', () => {
     fireEvent.keyDown(dialog.getByRole('radio', { name: 'On the floor' }), { key: 'ArrowRight' });
     click(/^15U/, dialog);
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Desk' } });
-    fireEvent.change(dialog.getByLabelText('Area'), { target: { value: 'new:' } });
-    fireEvent.change(dialog.getByLabelText('Area'), { target: { value: 'Reception' } });
-    fireEvent.keyDown(dialog.getByLabelText('Area'), { key: 'Enter' });
+    fireEvent.change(dialog.getByLabelText('Room'), { target: { value: 'new:' } });
+    fireEvent.change(dialog.getByLabelText('Room'), { target: { value: 'Reception' } });
+    fireEvent.keyDown(dialog.getByLabelText('Room'), { key: 'Enter' });
     click('Add rack', dialog);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(s().racksAll()[1]).toMatchObject({ name: 'Desk', ruHeight: 15, postType: 'wall', depthMm: 500 });
-    expect(shape()).toEqual([['Reception', 'Desk'], ['No area yet', 'Core']]);
+    expect(shape()).toEqual([['Reception', 'Desk'], ['No room yet', 'Core']]);
     expect(screen.getByRole('button', { name: 'Desk, 15U, on the wall. Open it.' })).toBeTruthy();
     s().undo();
     expect(s().racksAll()).toHaveLength(1);
@@ -51,48 +51,53 @@ describe('adding a rack', () => {
   });
 });
 
-describe('areas', () => {
-  it('a new area needs only a name; one without racks waits in the row', () => {
+describe('rooms', () => {
+  it('a new room needs only a name; one without racks waits in the row', () => {
     s().addRack('Core');
     render(<RackDesigner />);
-    click('+ Area');
-    const dialog = within(screen.getByRole('dialog', { name: 'New area' }));
+    click('+ Room');
+    const dialog = within(screen.getByRole('dialog', { name: 'New room' }));
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Server room' } });
     fireEvent.click(dialog.getByRole('checkbox', { name: /Core/ }));
-    click('Make area', dialog);
+    click('Make room', dialog);
     expect(shape()).toEqual([['Server room', 'Core']]);
-    click('+ Area');
+    click('+ Room');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Hall' } });
-    click('Make area');
-    expect(screen.getByRole('region', { name: 'Area: Hall' }).textContent).toContain('Hall');
+    click('Make room');
+    expect(screen.getByRole('region', { name: 'Room: Hall' }).textContent).toContain('Hall');
   });
 
   it('one can be looked at alone, and the cables out of it still say where they go', () => {
     s().applyRackTemplate(templateById('site-company')!);
     render(<RackDesigner />);
     expect(screen.getByText('2 racks · row view')).toBeTruthy();
-    const reception = within(screen.getByRole('region', { name: 'Area: Reception' }));
+    const reception = within(screen.getByRole('region', { name: 'Room: Reception' }));
     fireEvent.click(reception.getByRole('button', { name: 'Look at Reception alone' }));
-    expect(screen.queryByRole('region', { name: 'Area: Server room' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Room: Server room' })).toBeNull();
     expect(screen.getByText('1 rack · row view')).toBeTruthy();
     click('2 cables to Main rack, Server room. Go there.');
-    expect(screen.getByRole('region', { name: 'Area: Server room' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Area: Reception' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Areas to show'), { target: { value: 'all:' } });
-    expect(screen.getAllByRole('region', { name: /^Area: / })).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Room: Server room' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Room: Reception' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Rooms to show'), { target: { value: 'all:' } });
+    expect(screen.getAllByRole('region', { name: /^Room: / })).toHaveLength(2);
   });
 
-  it('an area is renamed, moved and removed from the list; its racks stay', () => {
+  it('a room is renamed, moved and deleted from its details; its racks stay', () => {
     s().applyRackTemplate(templateById('site-company')!);
     render(<RackDesigner />);
-    fireEvent.change(screen.getByLabelText('Name of the area Reception'), { target: { value: 'Front desk' } });
+    click('Reception');
+    fireEvent.change(screen.getByLabelText('Room name'), { target: { value: 'Front desk' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Move Front desk left along the row' })[0]!);
     expect(shape()).toEqual([['Front desk', 'Reception'], ['Server room', 'Main rack']]);
-    click('Remove the area Front desk');
-    expect(shape()).toEqual([['Server room', 'Main rack'], ['No area yet', 'Reception']]);
+    click('Delete room…');
+    expect(screen.getByRole('dialog', { name: 'Delete Front desk?' }).textContent).toContain('Reception is in it.');
+    click('Delete room');
+    expect(shape()).toEqual([['Server room', 'Main rack'], ['No room yet', 'Reception']]);
+    s().undo();
+    expect(shape()).toEqual([['Front desk', 'Reception'], ['Server room', 'Main rack']]);
   });
 
-  it('a cable between areas is drawn out of each, not across, and asks for its length', () => {
+  it('a cable between rooms is drawn out of each, not across, and asks for its length', () => {
     s().applyRackTemplate(templateById('site-company')!);
     const tie = s().rackCablesAll().find((c) => c.label === 'T-01')!;
     s().updateRackCable(tie.id, { lengthFt: tie.lengthFt }, { lengthFt: undefined });
@@ -101,7 +106,7 @@ describe('areas', () => {
     expect(path.match(/M /g)).toHaveLength(2);
     expect(container.querySelectorAll('[data-sleeve]')).toHaveLength(2);
     expect(screen.getByText('length not known')).toBeTruthy();
-    expect(screen.getByText('1 cable between areas without a length')).toBeTruthy();
+    expect(screen.getByText('1 cable between rooms without a length')).toBeTruthy();
     click('Type a length');
     expect(screen.getByLabelText('Cable length in feet')).toBeTruthy();
   });
@@ -111,8 +116,8 @@ describe('areas', () => {
     s().addRack('B');
     const before = JSON.stringify(s().racksAll());
     render(<RackDesigner />);
-    expect(screen.queryByRole('region', { name: /^Area: / })).toBeNull();
-    expect(screen.queryByLabelText('Areas to show')).toBeNull();
+    expect(screen.queryByRole('region', { name: /^Room: / })).toBeNull();
+    expect(screen.queryByLabelText('Rooms to show')).toBeNull();
     expect(JSON.stringify(s().racksAll())).toBe(before);
   });
 });

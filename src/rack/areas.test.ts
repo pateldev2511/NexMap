@@ -30,8 +30,8 @@ const after = (patches: RackPatch[]) => racks.map((r) => ({ ...r, ...patches.fin
 
 describe('rackAreas', () => {
   it('puts racks in their rooms, a row with its room, and those without one at the end', () => {
-    expect(shape(racks)).toEqual([['server', 'a c d'], ['reception', 'b'], [NO_AREA, 'e']]);
-    expect(rackAreas(racks, places).racks.map((r) => r.id)).toEqual(['a', 'c', 'd', 'b', 'e']);
+    expect(shape(racks)).toEqual([['server', 'a d c'], ['reception', 'b'], [NO_AREA, 'e']]);
+    expect(rackAreas(racks, places).racks.map((r) => r.id)).toEqual(['a', 'd', 'c', 'b', 'e']);
     expect(rackAreas(racks, places).areas[0]!.within).toBe('hq');
   });
 
@@ -54,13 +54,13 @@ describe('rackAreas', () => {
 });
 
 describe('cables between areas', () => {
-  const cables = [cable('same', 'sa', 'sc', 0, 10), cable('far', 'sa', 'sb', 1), cable('out', 'sb', 'se', 2, 33)];
+  const cables = [cable('same', 'sa', 'sc', 0, 15), cable('far', 'sa', 'sb', 1), cable('out', 'sb', 'se', 2, 33)];
   const index = rackAreas(racks, places);
 
   it('are counted at both ends, with those nobody measured', () => {
     const facts = index.areas.map((a) => areaFacts(index, a, devices, cables));
     expect(facts.map((f) => [f.runs, f.unmeasured])).toEqual([[1, 1], [2, 1], [1, 0]]);
-    expect(factLines(facts[1]!)).toEqual(['1 rack on the wall', '1 of 12U in use', '0.05 kW', '4.1 kg', '2 cables to other areas, 1 without a length']);
+    expect(factLines(facts[1]!)).toEqual(['1 rack on the wall', '1 of 12U in use', '0.05 kW', '4.1 kg', '2 cables to other rooms, 1 without a length']);
   });
 
   it('are named with the far rack and area, on the side that faces it', () => {
@@ -71,7 +71,7 @@ describe('cables between areas', () => {
 
   it('get no estimated length, while cables inside an area still do', () => {
     expect(estimateCableLengthFt(devices[0]!, devices[1]!, index)).toBeNull();
-    expect(estimateCableLengthFt(devices[0]!, devices[2]!, index)).toBe(10);
+    expect(estimateCableLengthFt(devices[0]!, devices[2]!, index)).toBe(15);
   });
 
   it('lose an estimate when a rack moves away, but never a measured length', () => {
@@ -84,18 +84,18 @@ describe('cables between areas', () => {
 
 describe('moving', () => {
   it('puts a rack where it is let go, and keeps the row of one that only moves along', () => {
-    expect(shape(after(planPlaceRacks(racks, places, ['b'], 'server', 'c')))).toEqual([['server', 'a b c d'], [NO_AREA, 'e']]);
+    expect(shape(after(planPlaceRacks(racks, places, ['b'], 'server', { before: 'c' })))).toEqual([['server', 'a d b c'], [NO_AREA, 'e']]);
     const along = after(planPlaceRacks(racks, places, ['c'], 'server'));
     expect(shape(along)[0]).toEqual(['server', 'a d c']);
     expect(along.find((r) => r.id === 'c')!.locationId).toBe('row');
-    expect(shape(after(planPlaceRacks(racks, places, ['a'], null)))).toEqual([['server', 'c d'], ['reception', 'b'], [NO_AREA, 'e a']]);
+    expect(shape(after(planPlaceRacks(racks, places, ['a'], null)))).toEqual([['server', 'd c'], ['reception', 'b'], [NO_AREA, 'e a']]);
   });
 
   it('moves a whole area, but not past the racks without one', () => {
     const index = rackAreas(racks, places);
-    expect(shape(after(planMoveArea(index, 'reception', -1)))).toEqual([['reception', 'b'], ['server', 'a c d'], [NO_AREA, 'e']]);
-    expect(planMoveArea(index, 'reception', 1)).toEqual([]);
-    expect(planMoveArea(index, 'gone', 1)).toEqual([]);
+    expect(shape(after(planMoveArea(index, 'reception', 0).racks))).toEqual([['reception', 'b'], ['server', 'a d c'], [NO_AREA, 'e']]);
+    expect(planMoveArea(index, 'reception', 5).racks).toEqual([]);
+    expect(planMoveArea(index, 'gone', 1)).toEqual({ racks: [] });
   });
 });
 
@@ -106,10 +106,10 @@ describe('lists limited to an area', () => {
 
   it('the handoff covers its racks, their gear, and every cable with an end there', () => {
     const h = handoffScope('area', undefined, racks, devices, cables, index, server);
-    expect([h.label, h.racks.map((r) => r.id), h.mounted.map((d) => d.id), h.cables.map((c) => c.id)]).toEqual(['server', ['a', 'c', 'd'], ['sa', 'sc'], ['same', 'far']]);
+    expect([h.label, h.racks.map((r) => r.id), h.mounted.map((d) => d.id), h.cables.map((c) => c.id)]).toEqual(['server', ['a', 'd', 'c'], ['sa', 'sc'], ['same', 'far']]);
     expect(handoffFileName(h, 'cables', 'csv')).toBe('server-cables.csv');
     const csv = cableScheduleCsv(devices, h.cables, h.schedule).split('\n');
-    expect(csv[0]).toContain('From area,From rack');
+    expect(csv[0]).toContain('From room,From rack');
     // Its own end first, the far rack and area named, and the length left open.
     const far = csv.find((l) => l.includes('b, reception'))!;
     expect(far).toContain('"server","a"');
@@ -119,7 +119,7 @@ describe('lists limited to an area', () => {
   it('the packet has a section for each area: the room, its runs, then its racks', () => {
     const h = handoffScope('fleet', undefined, racks, devices, cables, index);
     const titles = handoffPages(h, devices, cables, { mode: 'diagram+table', background: '#ffffff', showRear: false, callouts: [], pageSize: 'a4' }).map((p) => p.title);
-    expect(titles.slice(0, 5)).toEqual(['server, hq', 'server, cables to other areas', 'a', 'c', 'd']);
+    expect(titles.slice(0, 5)).toEqual(['server, hq', 'server, cables to other rooms', 'a', 'd', 'c']);
     expect(titles).toContain('reception, hq');
   });
 
