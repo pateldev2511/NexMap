@@ -5,8 +5,8 @@
  * so the cable schedule is directly orderable. The live editor never had real lengths —
  * this turns the manual "Length (ft)" field into a one-click estimate.
  */
-import type { Device, Rack } from '@/model/types';
-import { orderRacks } from './rackModel';
+import type { Device } from '@/model/types';
+import type { AreaIndex } from './areas';
 
 /** A rack U is 1.75 inches tall. */
 export const U_HEIGHT_FT = 1.75 / 12;
@@ -21,19 +21,19 @@ export function roundUpToStockFt(ft: number): number {
 
 /**
  * Estimate a cable length in feet from where its two devices sit. Returns null when either
- * endpoint isn't mounted (no `ru`) — there's no geometry to measure.
+ * endpoint isn't mounted (no `ru`), or when they are in different areas: the row says nothing
+ * about how far one room is from another.
  */
-export function estimateCableLengthFt(a: Device, b: Device, racks: Rack[]): number | null {
-  if (a.ru == null || b.ru == null) return null;
+export function estimateCableLengthFt(a: Device, b: Device, index: AreaIndex): number | null {
+  if (a.ru == null || b.ru == null || index.apart(a.rackId, b.rackId)) return null;
   const vertical = Math.abs(a.ru - b.ru) * U_HEIGHT_FT;
   const sameRack = a.rackId != null && a.rackId === b.rackId;
 
   let horizontal = 0;
   let slack = 3; // intra-rack: routing to the rails + a small service loop
   if (!sameRack) {
-    const ordered = orderRacks(racks);
-    const ia = ordered.findIndex((r) => r.id === a.rackId);
-    const ib = ordered.findIndex((r) => r.id === b.rackId);
+    const ia = index.racks.findIndex((r) => r.id === a.rackId);
+    const ib = index.racks.findIndex((r) => r.id === b.rackId);
     const racksApart = ia >= 0 && ib >= 0 ? Math.abs(ia - ib) : 1;
     horizontal = Math.max(1, racksApart) * 2.5; // ~2.5 ft per cabinet of overhead travel
     slack = 6; // cross-rack: longer service loops + tray routing

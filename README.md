@@ -137,7 +137,8 @@ color in the legend to pick out one group. The colors can go into your exports.
 
 The **Rack Designer** shows real-looking equipment in real racks. Mount gear
 at any height, plug cables port to port, check that power and space add up,
-and export an installation packet for whoever does the work.
+and export an installation packet for whoever does the work. Racks can stand on the
+floor or hang on a wall, and be in [several rooms](docs/guide/areas.md).
 
 <p align="center">
   <picture>

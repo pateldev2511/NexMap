@@ -12,6 +12,7 @@ test('rack designer opens into the side-by-side canvas; +Rack in place; hide rea
 
   // +Rack drops another cabinet in place (still the canvas)
   await page.getByRole('button', { name: /^\+ Rack$/ }).click();
+  await page.getByRole('button', { name: 'Add rack', exact: true }).click();
   await expect(page.getByText('2 racks · row view')).toBeVisible();
 
   // hide-rear toggle flips the label

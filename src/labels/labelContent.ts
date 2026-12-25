@@ -7,12 +7,13 @@ import { locationPath } from '@/model/location';
 import { safeColor } from '@/model/schema';
 import type { Device, Interface, Location, Rack, RackCable, RackCableEnd } from '@/model/types';
 import { cableColorName } from '@/rack/cableColors';
-import { orderRacks, slotOf } from '@/rack/rackModel';
+import { areaKey, farLabel, rackAreas, type AreaIndex } from '@/rack/areas';
+import { slotOf } from '@/rack/rackModel';
 
 export type LabelKind = 'cables' | 'devices' | 'ports';
 
 /** Which part of the project to print. */
-export type LabelScope = { kind: 'all' } | { kind: 'rack'; rackId: string } | { kind: 'devices'; ids: ReadonlySet<string> };
+export type LabelScope = { kind: 'all' } | { kind: 'rack'; rackId: string } | { kind: 'area'; areaKey: string } | { kind: 'devices'; ids: ReadonlySet<string> };
 
 export interface LabelLine {
   /** Kept in front whatever happens ("To "). */
@@ -99,6 +100,8 @@ export interface LabelIndex {
   src: LabelSource;
   device: Map<string, Device>;
   rack: Map<string, Rack>;
+  /** The racks by the area they are in. */
+  areas: AreaIndex;
   /** Devices in walking order: racks left to right, top U first, then unracked gear. */
   ordered: Device[];
   rank: Map<string, number>;
@@ -110,7 +113,8 @@ export interface LabelIndex {
 
 export function labelIndex(src: LabelSource): LabelIndex {
   const device = new Map(src.devices.map((d) => [d.id, d]));
-  const racks = orderRacks([...src.racks]);
+  const areas = rackAreas(src.racks, src.locations);
+  const racks = areas.racks;
   const rack = new Map(racks.map((r) => [r.id, r]));
   const rackRank = new Map(racks.map((r, i) => [r.id, i]));
   const rankOf = (d: Device) => (d.rackId != null ? rackRank.get(d.rackId) : undefined) ?? racks.length;
@@ -121,6 +125,7 @@ export function labelIndex(src: LabelSource): LabelIndex {
     src,
     device,
     rack,
+    areas,
     ordered,
     rank: new Map(ordered.map((d, i) => [d.id, i])),
     port(end) {
@@ -160,6 +165,7 @@ const rackAndU = (ix: LabelIndex, d: Device): LabelLine | null => {
 /** Devices a scope covers. "All" is racked gear: a cloud or a laptop has nothing to stick a label on. */
 export function scopedDevices(ix: LabelIndex, scope: LabelScope): Device[] {
   if (scope.kind === 'devices') return ix.ordered.filter((d) => scope.ids.has(d.id));
+  if (scope.kind === 'area') return ix.ordered.filter((d) => { const a = ix.areas.areaOf(d.rackId); return !!a && areaKey(a) === scope.areaKey; });
   if (scope.kind === 'rack') return ix.ordered.filter((d) => d.rackId === scope.rackId);
   return ix.ordered.filter((d) => d.rackId != null && ix.rack.has(d.rackId));
 }
@@ -193,7 +199,9 @@ function cableItems(ix: LabelIndex, scope: LabelScope, f: LabelFields, ends: 'bo
       const e = ix.device.get(to.deviceId)!;
       const dPort = clean(ix.port(from).iface?.name);
       const ePort = clean(ix.port(to).iface?.name);
-      const farRack = e.rackId && e.rackId !== d.rackId ? clean(ix.rack.get(e.rackId)?.name) : '';
+      // In another area the rack's name alone doesn't say where to go.
+      const there = e.rackId && e.rackId !== d.rackId ? ix.rack.get(e.rackId) : undefined;
+      const farRack = clean(there && ix.areas.apart(d.rackId, there.id) ? farLabel({ farRack: there, farArea: ix.areas.areaOf(there.id)! }) : there?.name);
       const here = rackAndU(ix, d);
       const eU = uLabel(e);
       const lines: LabelLine[] = [];

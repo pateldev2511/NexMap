@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { clampRackUnits } from '@/model/schema';
 import type { Rack } from '@/model/types';
-import { PlaceSelect } from '@/ui/PlaceSelect';
 import { announce } from '@/ui/announce';
 import { positiveOrNone } from './numberField';
 import { slotOf, topU } from './rackModel';
+import { AreaPicker, StandChoice } from './AreaForms';
+import { NO_AREA } from './areas';
+import { isOnWall, isOpenRack, rebuilt } from './wall';
 import styles from './RackDesigner.module.css';
 
 /** The focused rack itself: its name, size, place and limits, and deleting it. Shown when no gear is selected. */
 export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => void }) {
-  const { updateRack, endEdit, setRackLocation, addLocation, devicesAll, locationsAll } = useProjectStore.getState();
+  const { updateRack, endEdit, setRackLocation, addArea, devicesAll } = useProjectStore.getState();
   /** The height being typed: applied when it is finished, so that "42" is never 4 on the way. */
   const [height, setHeight] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -32,6 +34,15 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
     setNote(why);
     if (why) announce(why);
     if (next !== rack.ruHeight) updateRack(rack.id, { ruHeight: rack.ruHeight }, { ruHeight: next });
+    endEdit();
+  }
+
+  /** Off the floor and onto a wall, or back; a cabinet, or an open frame. */
+  function rebuild(to: { wall: boolean; open: boolean }) {
+    const after = rebuilt(rack, to);
+    const before = Object.fromEntries(Object.keys(after).map((k) => [k, rack[k as keyof Rack]])) as Partial<Rack>;
+    if (Object.keys(after).length === 0) return;
+    updateRack(rack.id, before, after);
     endEdit();
   }
 
@@ -60,6 +71,24 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
           onBlur={endEdit}
         />
       </div>
+      <StandChoice wall={isOnWall(rack)} onChange={(wall) => rebuild({ wall, open: isOpenRack(rack) })} label="Floor or wall" />
+      <div className={styles.field}>
+        <label htmlFor="rack-build">How it is built</label>
+        <select id="rack-build" value={isOpenRack(rack) ? 'open' : 'closed'} onChange={(e) => rebuild({ wall: isOnWall(rack), open: e.target.value === 'open' })}>
+          <option value="closed">{isOnWall(rack) ? 'Wall cabinet' : 'Cabinet'}</option>
+          <option value="open">{isOnWall(rack) ? 'Open wall frame' : 'Open two-post rack'}</option>
+        </select>
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="rack-area">Area</label>
+        <AreaPicker
+          id="rack-area"
+          value={rack.locationId ?? null}
+          none={NO_AREA}
+          suggest={rack.site?.trim()}
+          onPick={(to) => ('name' in to ? addArea(to.name, { rackIds: [rack.id] }) : setRackLocation(rack.id, to.id ?? undefined))}
+        />
+      </div>
       <div className={styles.limitPair}>
         <div className={styles.field}>
           <label htmlFor="rack-height">Height (U)</label>
@@ -81,21 +110,6 @@ export function RackSettings({ rack, onDelete }: { rack: Rack; onDelete: () => v
       <div className={styles.limitPair}>
         {amount('maxWatts', 'Power cap (W)')}
         {amount('maxWeightKg', 'Weight cap (kg)')}
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={locationsAll().length > 0 ? 'rack-place' : undefined}>Place</label>
-        {locationsAll().length > 0 ? (
-          <PlaceSelect id="rack-place" value={rack.locationId} onChange={(at) => setRackLocation(rack.id, at)} />
-        ) : (
-          <button
-            type="button"
-            className={styles.btn}
-            title="Say where this rack stands. You can add buildings and rooms under Locations."
-            onClick={() => setRackLocation(rack.id, addLocation(rack.site?.trim() || 'New site', 'site'))}
-          >
-            Add a site for it
-          </button>
-        )}
       </div>
       <div className={styles.rowBtns}>
         <button className={styles.btn} title="Its gear stays in the project, under Unplaced gear" onClick={onDelete}>Delete rack</button>

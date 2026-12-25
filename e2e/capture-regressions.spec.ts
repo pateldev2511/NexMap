@@ -96,6 +96,7 @@ test('rack row view: a left-drag pan does not steal the next click (drill-in sti
   await page.getByRole('button', { name: /Rack designer/i }).first().click();
   await page.getByRole('button', { name: /New rack/i }).click();
   await page.getByRole('button', { name: /^\+ Rack$/ }).click();
+  await page.getByRole('button', { name: 'Add rack', exact: true }).click();
   const row = page.getByRole('img', { name: 'All racks' });
   await expect(row).toBeVisible();
 

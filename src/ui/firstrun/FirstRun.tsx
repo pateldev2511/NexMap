@@ -4,7 +4,7 @@ import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from '@/ui/dialogs/useModalDialog';
 import { TEMPLATES, CATEGORY_LABEL, type TemplateCategory } from '@/model/templates';
 import { RACK_TIERS, TIER_LABEL, templatesByTier } from '@/rack/rackTemplates';
-import { RACK_PRESETS } from '@/rack/rackTypes';
+import { FLOOR_PRESETS, WALL_PRESETS } from '@/rack/rackTypes';
 import type { ProjectKind, ProjectStart } from './projectStart';
 import styles from './FirstRun.module.css';
 
@@ -136,8 +136,12 @@ export function FirstRun({
               )
             : [
                 section(
-                  what === 'both' ? 'An empty rack and an empty diagram' : 'An empty rack',
-                  RACK_PRESETS.map((p) => card(p.id, p.label, p.hint, { what, size: p.id })),
+                  what === 'both' ? 'An empty rack on the floor, and an empty diagram' : 'An empty rack on the floor',
+                  FLOOR_PRESETS.map((p) => card(p.id, p.label, p.hint, { what, size: p.id })),
+                ),
+                section(
+                  what === 'both' ? 'An empty rack on a wall, and an empty diagram' : 'An empty rack on a wall',
+                  WALL_PRESETS.map((p) => card(p.id, p.label, p.hint, { what, size: p.id })),
                 ),
                 ...RACK_TIERS.map((tier) =>
                   section(

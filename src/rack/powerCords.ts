@@ -422,22 +422,25 @@ export function powerStripRows(racks: readonly Rack[], devices: readonly Device[
   return rows;
 }
 
+/** The name of the area a rack is in, for lists that have a column for it. */
+type AreaOf = (rackId: string) => string;
+
 /** One CSV row per PDU and per UPS-backed feed: rating, load, and load if the other feed fails. */
-export function powerStripCsv(racks: readonly Rack[], devices: readonly Device[]): string {
-  const rows = ['Rack,PDU / UPS,Feed,Rating,Load,If other feed fails,Status'];
-  for (const r of powerStripRows(racks, devices)) rows.push([r.rack, r.pdu, r.feed, r.rating, r.normal, r.failover, r.status].map(csvQuoted).join(','));
+export function powerStripCsv(racks: readonly Rack[], devices: readonly Device[], areaOf?: AreaOf): string {
+  const rows = [`${areaOf ? 'Area,' : ''}Rack,PDU / UPS,Feed,Rating,Load,If other feed fails,Status`];
+  for (const rack of racks) for (const r of powerStripRows([rack], devices)) rows.push([...(areaOf ? [areaOf(rack.id)] : []), r.rack, r.pdu, r.feed, r.rating, r.normal, r.failover, r.status].map(csvQuoted).join(','));
   return rows.join('\n');
 }
 
 /** One CSV row per cord across every rack: where each unit plugs in. */
-export function powerCordCsv(racks: readonly Rack[], devices: readonly Device[]): string {
+export function powerCordCsv(racks: readonly Rack[], devices: readonly Device[], areaOf?: AreaOf): string {
   const byId = new Map(devices.map((d) => [d.id, d]));
-  const rows = ['Rack,Device,U,Feed,PDU,Outlet'];
+  const rows = [`${areaOf ? 'Area,' : ''}Rack,Device,U,Feed,PDU,Outlet`];
   for (const rack of racks) {
     for (const c of planPowerCords(rack, devices)) {
       const d = byId.get(c.deviceId)!;
       const pdu = c.pduId ? byId.get(c.pduId)?.name ?? c.pduId : 'no free outlet';
-      rows.push([rack.name, d.name, `U${d.ru}`, c.feed, pdu, c.outlet ?? ''].map(csvQuoted).join(','));
+      rows.push([...(areaOf ? [areaOf(rack.id)] : []), rack.name, d.name, `U${d.ru}`, c.feed, pdu, c.outlet ?? ''].map(csvQuoted).join(','));
     }
   }
   return rows.join('\n');

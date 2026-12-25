@@ -7,8 +7,8 @@ cords. Press **Export handoff** in the [Rack Designer](racks.md).
 
 ## Choose what it covers
 
-- **This rack** or **All racks**. Cables that lead to another rack are included, with the
-  name of the rack they go to.
+- **This rack** or **All racks**, and **One area** if your racks are in [areas](areas.md). Cables that
+  lead to another rack are included, with the name of the rack and the area they go to.
 - **Diagram content**: **Diagram**, **Diagram + cable table** or **Cable table only**.
 
 Each file is named after what it covers, such as `all-racks-cables.csv`.
@@ -17,8 +17,8 @@ Each file is named after what it covers, such as `all-racks-cables.csv`.
 
 | Card | Buttons | What you get |
 | --- | --- | --- |
-| **Install packet** | **PDF**, **PNG** | The drawing, and tables of every cable, power cord and power strip. The PDF puts each face on a page of its own, and the tables at a size you can read on site |
-| **Cable schedule** | **CSV** | Every cable: rack, U and port at both ends, colour, label and length |
+| **Install packet** | **PDF**, **PNG** | The drawing, and tables of every cable, power cord and power strip. The PDF puts each face on a page of its own, and the tables at a size you can read on site. With areas, each has a section: its room, its racks with their space, power and weight, its note, and the cables to other areas |
+| **Cable schedule** | **CSV** | Every cable: area, rack, U and port at both ends, colour, label and length. The length of a cable between areas that nobody has measured is `not known` |
 | | **Power cords** | Which outlet each cord goes into (CSV) |
 | | **Power strips** | The rating and load of each strip and UPS, now and if the other feed fails (CSV) |
 | | **Auto-length** | Not an export: fills in missing cable lengths first |
@@ -56,7 +56,7 @@ text or its line.
 
 - **Documentation (HTML)** and **Documentation (Markdown)** in the
   [Network Designer's export](export.md#the-documentation) have a chapter for each rack,
-  with what is mounted at which U.
+  with what is mounted at which U, under the area it is in.
 - The [ZIP package](export.md#the-zip-package) holds the whole project, with its racks.
 
 In the Rack Designer, <kbd>Ctrl</kbd>+<kbd>E</kbd> (<kbd>Cmd</kbd>+<kbd>E</kbd> on a Mac) opens

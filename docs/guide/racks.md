@@ -16,15 +16,16 @@ Mac.
 - **From an example**: pick one under **Templates**. See
   [Rack examples](templates.md#rack-examples).
 - **From nothing**: choose a [rack type](rack-gear.md#rack-types) and press **+ New
-  rack**, or pick a size under **New → Racks**. Later, **+ Rack** adds one more.
+  rack**, or pick a size under **New → Racks**. Later, **+ Rack** adds one more: choose **On the
+  floor** or **On a wall**, a size, a name and an area.
 - **From one you have**: **Clone** copies the rack with its gear and cabling.
 
-Select nothing, and the panel on the right shows the rack itself: its **Rack name**, **Height
-(U)**, **Depth (mm)**, **Power cap (W)**, **Weight cap (kg)** and **Place**, and **Delete
-rack**. A rack can't be made lower than its highest gear.
+Select nothing, and the panel on the right shows the rack itself: its **Rack name**, whether it
+is **On the floor** or **On a wall**, **How it is built**, its **Area**, **Height (U)**, **Depth
+(mm)**, **Power cap (W)** and **Weight cap (kg)**, and **Delete rack**. A rack can't be made lower
+than its highest gear.
 
-**Place** is where the rack stands. **Add a site for it** makes the first one. The list of
-[locations](places.md#locations) below it adds buildings, floors and rooms.
+Racks in several rooms, or on a wall? See [Wall racks and areas](areas.md).
 
 Racks are measured in **U** ([rack units](glossary.md#u-rack-unit)). One U is 1.75 inches,
 the height of a thin switch. U1 is at the bottom.
@@ -48,7 +49,8 @@ You can place gear, move it and pull cables in all three.
 - **Show rear** and **Hide rear** switch the back of every rack on and off.
 - **Color** tints the gear: **Gear (realistic)** as it looks, by **Status** or **Owner**, or
   by what happens **If feed A fails** or **If feed B fails**.
-- The arrows under a rack move it left or right in the row.
+- Racks stand on one floor line, and racks [on a wall](areas.md) hang above it.
+- Drag a rack by its name to another place in the row, or use the arrows under it.
 - Click a rack's name to open it in **Single rack**.
 
 ### Look at one rack
@@ -161,6 +163,7 @@ under **Rack placement**.
 
 ## What's next
 
+- [Racks on a wall and in several rooms](areas.md)
 - [Cable the rack](cabling.md)
 - [Check power, space and health](power.md)
 - [Hand it over](rack-lists.md): drawings, schedules and parts lists

@@ -46,6 +46,11 @@
 
   /* ── Surfaces — light theme ────────────────────────────────────────── */
   --canvas-bg: #eef1f6;
+  /* The room round the racks: plaster, its edges, the floor line and steel brackets. */
+  --room-wall: #f0efeb;
+  --room-line: #c4c2bb;
+  --room-floor: #67655f;
+  --room-metal: #aab3be;
   --canvas-grid: #dce2ec;
   --grid-ink: var(--canvas-grid); /* what grids are drawn with; Settings sets its strength */
   --chrome-bg: #ffffff;
@@ -164,6 +169,10 @@
 :root[data-theme='dark'] {
   /* Surfaces */
   --canvas-bg: #0d1117;
+  --room-wall: #1c232e;
+  --room-line: #3a4656;
+  --room-floor: #7d8a9c;
+  --room-metal: #566273;
   --canvas-grid: #1b2430;
   --chrome-bg: #11161f;
   --chrome-bg-2: #0b0f16;

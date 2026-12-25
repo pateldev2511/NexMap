@@ -1,13 +1,14 @@
 /** Cables and connectors: where a run goes, how it is drawn, and how it is clicked. */
 import * as THREE from 'three';
 import { U_PX } from './rackLayout';
-import { CHANNEL_X, DEPTH, FACE_Z } from './rack3dCabinet';
+import { CHANNEL_X } from './rack3dCabinet';
+import type { Spot } from './rack3dRoom';
 import { Batch, jitter, mergeChunks, noPick, paint } from './rack3dKit';
 
 export interface CableEnd {
   pos: THREE.Vector3;
   normal: THREE.Vector3;
-  rackX: number;
+  spot: Spot;
   top: number;
   power: boolean;
   /** Jack size, so the plug fits the hole it is in. */
@@ -30,22 +31,23 @@ export function route(a: CableEnd, q: THREE.Vector3, b: CableEnd | null, lane: n
   const dist = p.distanceTo(q);
   const [r1, r2, r3] = [jitter(seed, 1), jitter(seed, 2), jitter(seed, 3)];
   // Three points in line through the boot, or the spline would start to turn inside it.
+  const at = a.spot;
   const pts = [p.clone().addScaledVector(a.normal, 10), p.clone().addScaledVector(a.normal, 22), p1];
   const same = a.normal.dot(nb) > 0;
-  if (b && same && a.rackX === b.rackX && Math.abs(p.y - q.y) > U_PX * 4) {
+  if (b && same && a.spot === b.spot && Math.abs(p.y - q.y) > U_PX * 4) {
     const z = a.normal.z;
-    const mid = (p.x + q.x) / 2 - a.rackX;
-    const s = (Math.abs(mid) > 1 ? mid : p.x - a.rackX) >= 0 ? 1 : -1;
+    const mid = (p.x + q.x) / 2 - at.x;
+    const s = (Math.abs(mid) > 1 ? mid : p.x - at.x) >= 0 ? 1 : -1;
     const down = Math.sign(q.y - p.y);
-    const lx = a.rackX + s * (CHANNEL_X - 5 + r1 * 10);
-    const lz = z * (FACE_Z - 4 + r2 * 26);
+    const lx = at.x + s * (CHANNEL_X - 5 + r1 * 10);
+    const lz = at.z + z * (at.faceZ - 4 + r2 * 26);
     const leave = (from: THREE.Vector3, dir: number, k: number) => {
       const y = from.y - 9 - k * 9;
-      const out = z * (FACE_Z + 38 + r3 * 16);
-      const reach = Math.abs(a.rackX + s * (CHANNEL_X - 26) - from.x);
+      const out = at.z + z * (at.faceZ + 38 + r3 * 16);
+      const reach = Math.abs(at.x + s * (CHANNEL_X - 26) - from.x);
       return [
         new THREE.Vector3(from.x + s * Math.min(26, reach * 0.4), y, out),
-        new THREE.Vector3(a.rackX + s * (CHANNEL_X - 30), y - 2 + r1 * 4, out - z * 4),
+        new THREE.Vector3(at.x + s * (CHANNEL_X - 30), y - 2 + r1 * 4, out - z * 4),
         new THREE.Vector3(lx, y + dir * 24, lz),
       ];
     };
@@ -56,19 +58,19 @@ export function route(a: CableEnd, q: THREE.Vector3, b: CableEnd | null, lane: n
     mid.y -= 8 + r2 * 7 + Math.min(70, dist * 0.12);
     mid.x += (r3 - 0.5) * 9;
     pts.push(mid);
-  } else if (b && a.rackX === b.rackX) {
+  } else if (b && a.spot === b.spot) {
     // Front ↔ rear: down the side channel, through the cabinet.
-    const x = a.rackX + ((p.x + q.x) / 2 >= a.rackX ? 1 : -1) * (CHANNEL_X - 4 + r1 * 8);
+    const x = at.x + ((p.x + q.x) / 2 >= at.x ? 1 : -1) * (CHANNEL_X - 4 + r1 * 8);
     pts.push(
-      new THREE.Vector3(x, p.y - 8, a.normal.z * (FACE_Z + 26)),
-      new THREE.Vector3(x, (p.y + q.y) / 2, 0),
-      new THREE.Vector3(x, q.y - 8, nb.z * (FACE_Z + 26)),
+      new THREE.Vector3(x, p.y - 8, at.z + a.normal.z * (at.faceZ + 26)),
+      new THREE.Vector3(x, (p.y + q.y) / 2, at.z),
+      new THREE.Vector3(x, q.y - 8, at.z + nb.z * (at.faceZ + 26)),
     );
   } else {
     const top = Math.max(a.top, b?.top ?? 0) + 74 + lane * 8;
     pts.push(
-      new THREE.Vector3(p.x, top, a.normal.z * (DEPTH / 2 + 24)),
-      new THREE.Vector3(q.x, top, nb.z * (DEPTH / 2 + 24)),
+      new THREE.Vector3(p.x, top, at.z + a.normal.z * (at.depth / 2 + 24)),
+      new THREE.Vector3(q.x, top, (b?.spot ?? at).z + nb.z * ((b?.spot ?? at).depth / 2 + 24)),
     );
   }
   pts.push(q1, q.clone().addScaledVector(nb, 22), q.clone().addScaledVector(nb, 10));

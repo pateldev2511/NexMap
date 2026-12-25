@@ -38,7 +38,10 @@ import {
 import { landingRect, type AimAt, type Landing } from './placing';
 import { releaseCable, type CablingHost } from './cablingHost';
 
-import { BASE, CAB_W, CAP, CHANNEL_X, DEPTH, FACE_Z, GAP, createCabinetKit, isOpenFrame, rackX } from './rack3dCabinet';
+import { CHANNEL_X, DEPTH, GAP, createCabinetKit } from './rack3dCabinet';
+import { createRoomKit, exitCurve, exitSide, planRooms, type RoomPlan } from './rack3dRoom';
+import { groupRuns, rackAreas, runLabel, runsOut, type AreaIndex, type RackArea } from './areas';
+import { isOpenRack, isShutBehind } from './wall';
 import { cableMesh, createPlugKit, route, type CableEnd, type Run } from './rack3dCables';
 import { EAR_W, FACE_DEFS, buildGear, chassisLength, createGearKit, faceGeometry, holesFor, neutralMetal, readFace, type GearParts } from './rack3dGear';
 import { Batch, canvasTexture, clearGroup, mergeChunks, noPick } from './rack3dKit';
@@ -50,6 +53,9 @@ const BLINK_MS = 145;
 
 export interface Scene3DProps {
   racks: Rack[];
+  /** Every rack by area, and the areas to draw, each as a room. */
+  index?: AreaIndex;
+  areas?: readonly RackArea[];
   devices: Device[];
   cables: RackCable[];
   selectedId: string | null;
@@ -176,7 +182,9 @@ export function createRackScene(container: HTMLElement): RackScene {
   const gearKit = createGearKit(envMap);
   const cabinetKit = createCabinetKit(gearKit.materials);
   const plugKit = createPlugKit();
-  world.add(cabinetKit.group, gearKit.group, faces, gear, outlines, cords, live, shades, slotGhost);
+  const roomKit = createRoomKit();
+  let plan: RoomPlan = { spots: [], rooms: [], half: 0, tall: 0 };
+  world.add(roomKit.group, cabinetKit.group, gearKit.group, faces, gear, outlines, cords, live, shades, slotGhost);
   scene.add(world);
 
   const floorTex = tileFloor();
@@ -214,6 +222,7 @@ export function createRackScene(container: HTMLElement): RackScene {
   const places = new Map<string, PortPlace>();
   let fixtures: ReturnType<typeof cabinetKit.build> = { fans: [], screws: [] };
   const curves = new Map<string, THREE.Curve<THREE.Vector3>>();
+  let index: AreaIndex = rackAreas([], []);
   let rackSig = '';
   let cableSig = '';
   let flashTick = -1;
@@ -366,18 +375,20 @@ export function createRackScene(container: HTMLElement): RackScene {
 
   // ── Build ─────────────────────────────────────────────────────────────────
   function buildCabinets(racks: Rack[]) {
-    fixtures = cabinetKit.build(racks);
+    fixtures = cabinetKit.build(racks, plan.spots);
+    roomKit.build(plan, racks);
   }
 
-  function buildDevice(d: Device, rack: Rack, i: number, n: number) {
+  function buildDevice(d: Device, rack: Rack, i: number) {
+    const spot = plan.spots[i]!;
     const slot = slotOf(d);
     const r = deviceRect(rack, d);
     const rail = slot.mount === 'rail';
     const full = isFullDepth(d.type);
-    const len = chassisLength(d, FACE_Z * 2);
+    const len = chassisLength(d, spot.faceZ * 2);
     const front = artSvg(d, r.w, r.h, 'front');
     const rear = full && !rail ? artSvg(d, r.w, r.h, 'rear') : '';
-    const sig = `${rackX(i, n)}|${r.x},${r.y}|${rack.ruHeight}|${slot.side}|${len}|${d.type}|${d.name}|${front}|${rear}`;
+    const sig = `${spot.x},${spot.base},${spot.z},${spot.faceZ}|${r.x},${r.y}|${rack.ruHeight}|${slot.side}|${len}|${d.type}|${d.name}|${front}|${rear}`;
     const old = entries.get(d.id);
     if (old?.sig === sig) return false;
     if (old) dropDevice(d.id, old);
@@ -388,9 +399,9 @@ export function createRackScene(container: HTMLElement): RackScene {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, len), Array<THREE.Material>(6).fill(ghost));
     mesh.position.set(
       // 0U gear hangs in the side channel, where a power strip really goes.
-      rackX(i, n) + flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
-      BASE + rack.ruHeight * U_PX - (r.y + r.h / 2),
-      flip * (FACE_Z + (rail ? 20 : 0) - len / 2),
+      spot.x + flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
+      spot.base + rack.ruHeight * U_PX - (r.y + r.h / 2),
+      spot.z + flip * (spot.faceZ + (rail ? 20 : 0) - len / 2),
     );
     if (flip === -1) mesh.rotation.y = Math.PI;
     mesh.userData = { kind: 'device', id: d.id };
@@ -432,8 +443,8 @@ export function createRackScene(container: HTMLElement): RackScene {
         port: p,
         pos: new THREE.Vector3(p.x + p.w / 2 - r.w / 2, r.h / 2 - (p.y + p.h / 2), len / 2).applyMatrix4(mesh.matrix),
         normal: new THREE.Vector3(0, 0, flip),
-        rackX: rackX(i, n),
-        top: BASE + rack.ruHeight * U_PX,
+        spot,
+        top: spot.base + rack.ruHeight * U_PX,
         power: power.has(portKey(p)),
         w: p.w,
         h: p.h,
@@ -455,6 +466,18 @@ export function createRackScene(container: HTMLElement): RackScene {
     entries.delete(id);
   }
 
+  /** Tags on the bundles that leave each room: how many, and where to. */
+  function buildSigns() {
+    if (!props) return;
+    const list = plan.rooms.flatMap((room) => {
+      const runs = groupRuns(index, room.area, runsOut(index, new Set(room.area.racks.map((r) => r.id)), props!.devices, props!.cables));
+      return (['left', 'right'] as const).flatMap((side) =>
+        runs.filter((g) => g.side === side).map((g, row) => ({ room, side, row, text: side === 'left' ? `← ${runLabel(g)}` : `${runLabel(g)} →` })),
+      );
+    });
+    roomKit.signs(list, plan.half);
+  }
+
   function buildCables() {
     if (!props) return;
     clearGroup(cords);
@@ -465,14 +488,31 @@ export function createRackScene(container: HTMLElement): RackScene {
     const rest: Run[] = [];
     const ends: Record<'picked' | 'rest', { at: PortPlace; color: string }[]> = { picked: [], rest: [] };
     const linked = new Set<string>();
+    const homeOf = new Map(props.devices.map((d) => [d.id, d.rackId]));
     props.cables.forEach((c, i) => {
       const a = places.get(portKey(c.aEnd));
       const b = places.get(portKey(c.bEnd));
-      if (!a || !b || c.id === held) return;
+      if (c.id === held) return;
+      const [ra, rb] = [homeOf.get(c.aEnd.deviceId), homeOf.get(c.bEnd.deviceId)];
+      if (index.apart(ra, rb)) {
+        // Another room: each end goes out of its own. What lies between is nobody's drawing.
+        for (const [end, key, home, far] of [[a, portKey(c.aEnd), ra, rb], [b, portKey(c.bEnd), rb, ra]] as const) {
+          const room = end && plan.rooms[end.spot.room];
+          if (!end || !room) continue;
+          const curve = exitCurve(end, room, exitSide(index, index.areaOf(home)!, index.areaOf(far)!), i % 5);
+          if (!curves.has(c.id)) curves.set(c.id, curve);
+          linked.add(key);
+          const mine = c.id === sel;
+          (mine ? picked : rest).push({ id: c.id, curve, color: c.color, radius: 2.9 + (mine ? 1 : 0) });
+          ends[mine ? 'picked' : 'rest'].push({ at: end, color: c.color });
+        }
+        return;
+      }
+      if (!a || !b) return;
+      const mine = c.id === sel;
       const curve = route(a, b.pos, b, i % 5, i);
       curves.set(c.id, curve);
       linked.add(portKey(c.aEnd)).add(portKey(c.bEnd));
-      const mine = c.id === sel;
       (mine ? picked : rest).push({ id: c.id, curve, color: c.color, radius: (a.power || b.power ? 3.9 : 2.9) + (mine ? 1 : 0) });
       ends[mine ? 'picked' : 'rest'].push({ at: a, color: c.color }, { at: b, color: c.color });
     });
@@ -514,8 +554,8 @@ export function createRackScene(container: HTMLElement): RackScene {
   function view(preset: CameraPreset, instant = false) {
     const racks = props?.racks ?? [];
     if (!racks.length) return;
-    const wideHalf = (racks.length * (CAB_W + GAP) - GAP) / 2;
-    const tall = BASE + CAP + Math.max(...racks.map((r) => r.ruHeight)) * U_PX;
+    const wideHalf = plan.half;
+    const { tall } = plan;
     const box = new THREE.Box3(
       new THREE.Vector3(-wideHalf, 0, -DEPTH / 2).multiplyScalar(SCALE),
       new THREE.Vector3(wideHalf, tall, DEPTH / 2).multiplyScalar(SCALE),
@@ -743,9 +783,11 @@ export function createRackScene(container: HTMLElement): RackScene {
       for (const side of ['front', 'rear'] as const) {
         const flip = side === 'front' ? 1 : -1;
         if (dir.z * flip >= 0) continue; // facing away
-        const t = (flip * FACE_Z - o.z) / dir.z;
-        const x = o.x + dir.x * t - rackX(i, props!.racks.length);
-        const y = o.y + dir.y * t - BASE;
+        const spot = plan.spots[i]!;
+        if (side === 'rear' && isShutBehind(r)) continue; // the wall is there
+        const t = (spot.z + flip * spot.faceZ - o.z) / dir.z;
+        const x = o.x + dir.x * t - spot.x;
+        const y = o.y + dir.y * t - spot.base;
         if (t < 0 || Math.abs(x) > BAY_W / 2 || y < 0 || y > r.ruHeight * U_PX) continue;
         if (!best || t < best.t) best = { t, l: ask(r.id, side, Math.floor(y / U_PX) + 1) };
       }
@@ -762,15 +804,16 @@ export function createRackScene(container: HTMLElement): RackScene {
     if (l && props) {
       const i = props.racks.findIndex((r) => r.id === l.rackId);
       const rack = props.racks[i]!;
+      const spot = plan.spots[i]!;
       const r = landingRect(rack, l);
       const flip = l.slot.side === 'rear' ? -1 : 1;
-      const len = l.slot.depth === 'full' ? FACE_Z * 2 : 120;
+      const len = l.slot.depth === 'full' ? spot.faceZ * 2 : 120;
       const rail = l.slot.mount === 'rail';
       slotGhost.scale.set(r.w + 2, r.h, rail ? 40 : len + 4);
       slotGhost.position.set(
-        rackX(i, props.racks.length) + flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
-        BASE + rack.ruHeight * U_PX - (r.y + r.h / 2),
-        flip * (FACE_Z - (rail ? 0 : len / 2)),
+        spot.x + flip * (rail ? CHANNEL_X : r.x + r.w / 2 - BAY_W / 2),
+        spot.base + rack.ruHeight * U_PX - (r.y + r.h / 2),
+        spot.z + flip * (spot.faceZ - (rail ? 0 : len / 2)),
       );
       slotGhost.material.color.set(l.ok ? '#22c55e' : '#ef4444');
     }
@@ -941,6 +984,11 @@ export function createRackScene(container: HTMLElement): RackScene {
     camera.updateProjectionMatrix();
     invalidate();
   };
+  // The rooms have the colours of the theme.
+  const themes = new MutationObserver(() => {
+    if (roomKit.repaint()) invalidate();
+  });
+  themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   resize();
@@ -949,14 +997,19 @@ export function createRackScene(container: HTMLElement): RackScene {
     props = next;
     if (!next.aimAt && !moving && slotGhost.visible) showSlot(null);
     const { racks, devices, cables } = next;
-    const rs = racks.map((r) => `${r.id}:${r.name}:${r.ruHeight}:${isOpenFrame(r)}`).join('|');
+    index = next.index ?? rackAreas(racks, []);
+    const areas = next.areas ?? [];
+    const rs =
+      racks.map((r) => `${r.id}:${r.name}:${r.ruHeight}:${isOpenRack(r)}:${r.postType === 'wall' ? r.depthMm ?? 0 : ''}`).join('|') +
+      areas.map((a) => `#${a.id}:${a.name}:${a.racks.map((r) => r.id).join()}`).join('');
     let dirty = false;
     if (rs !== rackSig) {
       dirty = true;
       rackSig = rs;
+      plan = planRooms(racks, areas);
       buildCabinets(racks);
-      const tall = Math.max(...racks.map((r) => r.ruHeight), 1) * U_PX * SCALE + 1;
-      const span = racks.length * (CAB_W + GAP) * SCALE;
+      const tall = Math.max(plan.tall * SCALE, 1);
+      const span = (plan.half * 2 + GAP) * SCALE;
       sun.position.set(span * 0.25 + 6, tall + 7, 15);
       sun.target.position.set(0, tall / 2, 0);
       const reach = Math.max(span, tall) * 0.8 + 4;
@@ -970,7 +1023,7 @@ export function createRackScene(container: HTMLElement): RackScene {
       const i = d.rackId != null ? at.get(d.rackId) : undefined;
       if (i === undefined || d.ru == null) continue;
       seen.add(d.id);
-      if (buildDevice(d, racks[i]!, i, racks.length)) dirty = true;
+      if (buildDevice(d, racks[i]!, i)) dirty = true;
     }
     for (const [id, e] of [...entries])
       if (!seen.has(id)) {
@@ -997,6 +1050,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     if (cs !== cableSig) {
       cableSig = cs;
       buildCables();
+      buildSigns();
     }
     if (next.host.flash && next.host.flash.tick !== flashTick) {
       if (flashTick !== -1 || framed) flash(next.host.flash.ids);
@@ -1040,7 +1094,8 @@ export function createRackScene(container: HTMLElement): RackScene {
       controls.dispose();
       for (const [id, e] of [...entries]) dropDevice(id, e);
       for (const g of [cords, live]) clearGroup(g);
-      for (const k of [cabinetKit, gearKit, plugKit]) k.dispose();
+      for (const k of [roomKit, cabinetKit, gearKit, plugKit]) k.dispose();
+      themes.disconnect();
       for (const t of textures.values()) t.dispose();
       for (const m of [floor, shade]) {
         m.geometry.dispose();

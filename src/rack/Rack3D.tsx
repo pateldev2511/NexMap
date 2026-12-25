@@ -37,7 +37,7 @@ export default function Rack3D({
     // Hover hints re-render this shell on every pointer move; only real inputs may
     // reach update(), which walks the whole room.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.racks, props.devices, props.cables, props.selectedId, props.selectedCableId, props.host, props.aimAt, props.aimMove]);
+  }, [props.racks, props.index, props.areas, props.devices, props.cables, props.selectedId, props.selectedCableId, props.host, props.aimAt, props.aimMove]);
 
   useEffect(() => {
     if (!gestureApi) return;

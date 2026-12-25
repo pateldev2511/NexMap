@@ -10,8 +10,12 @@ import {
   BAY_W,
   RAIL_PX,
   U_PX,
+  FLOOR_H,
+  rowLayout,
   type Rect,
 } from './rackLayout';
+import { pastSide, ROOM, roomParts } from './roomArt';
+import { isOnWall } from './wall';
 
 /** A rejected drop: the slot the user aimed at + why + the nearest U that WOULD fit. */
 export interface RejectInfo {
@@ -84,6 +88,8 @@ export interface RackCableActions {
 }
 import styles from './RackDesigner.module.css';
 
+const NOWHERE_AWAY: ReadonlyMap<string, string> = new Map();
+
 type ScenePanel = { d: Device; panel: Rect; jacks: ReturnType<typeof devicePortLayout> };
 interface RackLayout {
   mounted: Device[];
@@ -111,10 +117,13 @@ const RackFocusScene = memo(function RackFocusScene({
   selectedIds,
   selectedCableId,
   layout,
+  away,
   hiddenCableId,
   onDevDown,
   onCableDown,
 }: {
+  /** Cables to other areas, and where each goes. */
+  away: ReadonlyMap<string, string>;
   /** The cable currently in the user's hand; the live overlay draws it instead. */
   hiddenCableId: string | null;
   rack: Rack;
@@ -222,10 +231,12 @@ const RackFocusScene = memo(function RackFocusScene({
       {cables.map((c, i) => {
         const a = layout.portCenters.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`);
         const b = layout.portCenters.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`);
-        if (!a || !b || c.id === hiddenCableId) return null;
+        const to = away.get(c.id);
+        const near = a ?? b;
+        if (c.id === hiddenCableId || !near || ((!a || !b) && to === undefined)) return null;
         const sel = c.id === selectedCableId;
         const anySel = selectedCableId != null;
-        const { d: dPath, control } = cablePath(a, b, i, false);
+        const { d: dPath, control } = a && b ? cablePath(a, b, i, false) : { d: pastSide(near, { offsetX: 0, size: { width, height } }), control: near };
         const op = anySel ? (sel ? 1 : 0.16) : 0.94;
         const w = sel ? 4.4 : 3.1;
         return (
@@ -235,6 +246,7 @@ const RackFocusScene = memo(function RackFocusScene({
             style={{ cursor: 'pointer' }}
             onPointerDown={(e) => onCableDown(e, c.id)}
           >
+            {to !== undefined && <title>{`Goes to ${to}`}</title>}
             <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
             {/* layered cable: soft shadow, pale jacket highlight, colored core, plug ends */}
             <path d={dPath} fill="none" stroke="#020617" strokeWidth={w + 5} strokeLinecap="round" opacity={op * 0.28} transform="translate(0.6 2.2)" />
@@ -255,7 +267,7 @@ const RackFocusScene = memo(function RackFocusScene({
                 style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
               />
             )}
-            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: [a, b].map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
+            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: (a && b ? [a, b] : [near]).map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
             {sel && c.label && (
               <text
                 x={control.x} y={control.y - 5} textAnchor="middle"
@@ -282,6 +294,7 @@ export function RackCanvas({
   devices,
   cables,
   callouts = [],
+  away = NOWHERE_AWAY,
   selectedId,
   selectedIds,
   selectedCableId,
@@ -307,6 +320,8 @@ export function RackCanvas({
   cables: RackCable[];
   /** Rack-scoped callouts (objects with rackScope === rack.id). */
   callouts?: TextObject[];
+  /** Cables to other areas, and where each goes: "Wall cabinet, Reception". */
+  away?: ReadonlyMap<string, string>;
   selectedId: string | null;
   /** Full multi-selection (for bulk edit highlight). Falls back to selectedId when absent. */
   selectedIds?: Set<string>;
@@ -347,6 +362,9 @@ export function RackCanvas({
   const width = callouts.reduce((w, o) => Math.max(w, o.x + o.width + 8), cabinet.width);
   const height = callouts.reduce((h, o) => Math.max(h, o.y + o.height + 8), cabinet.height);
   const origin = bayOrigin();
+  const room = useMemo(() => rowLayout([rack]), [rack]);
+  /** The wall it hangs on, and the floor. */
+  const backdrop = useMemo(() => roomParts(room, ROOM, 'var(--chrome-bg)'), [room]);
   const svgRef = useRef<SVGSVGElement>(null);
   const [hoverU, setHoverU] = useState<number | null>(null);
   const [dragU, setDragU] = useState<number | null>(null); // external drag-from-library
@@ -390,14 +408,18 @@ export function RackCanvas({
   function fitNow() {
     userAdjusted.current = false;
     const r = rectOf();
-    if (r) setVp(fit(width, height, r.width, r.height));
+    if (!r) return;
+    // The wall round a rack that hangs, and the floor under any.
+    const edge = isOnWall(rack) ? 42 : 0;
+    const v = fit(width + edge * 2, height + edge + (room.height - cabinet.height) + FLOOR_H, r.width, r.height);
+    setVp({ ...v, tx: v.tx + edge * v.scale, ty: v.ty + edge * v.scale });
   }
   // Fit on mount AND whenever the rack (or its height) changes — switching
   // from a 12U to a 42U cabinet must never keep the old viewport.
   useEffect(() => {
     fitNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rack.id, rack.ruHeight]);
+  }, [rack.id, rack.ruHeight, isOnWall(rack)]);
   // Find jumped to a device: pan to it if the zoom has it out of view.
   const revealed = useRef(reveal?.tick);
   useEffect(() => {
@@ -892,13 +914,21 @@ export function RackCanvas({
       }}
     >
     <svg
+      className={styles.behind}
+      width={1}
+      height={1}
+      aria-hidden="true"
+      style={{ transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
+      dangerouslySetInnerHTML={{ __html: backdrop }}
+    />
+    <svg
       ref={svgRef}
       data-testid="rack-canvas"
       className={styles.svg}
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      style={{ transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
+      style={{ overflow: 'visible', transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
       onPointerDown={onCanvasDown}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('text/rack-preset')) return;
@@ -923,6 +953,7 @@ export function RackCanvas({
         selectedIds={selectedIds}
         selectedCableId={selectedCableId}
         layout={layout}
+        away={away}
         onDevDown={onDevDownStable}
         onCableDown={onCableDownStable}
         hiddenCableId={cabling.heldCableId}

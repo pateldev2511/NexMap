@@ -6,12 +6,15 @@
  * (store.applyRackTemplate) that APPENDS the racks to the current row — never destructive.
  *
  * Tiers: 'home' (wall cabinets, a few devices), 'office' (IDF / server closet),
- * 'enterprise' (full 42U cabinets, redundant gear). Names are meaningful so the cable
- * schedule and labels read well out of the box.
+ * 'enterprise' (full 42U cabinets, redundant gear), 'site' (several racks in several areas,
+ * cabled within and between them: rackSites.ts). Names are meaningful so the cable schedule
+ * and labels read well out of the box.
  */
+import type { LocationKind } from '@/model/types';
 import type { Side } from './rackModel';
+import { SITE_TEMPLATES } from './rackSites';
 
-export type RackTier = 'home' | 'office' | 'enterprise';
+export type RackTier = 'home' | 'office' | 'enterprise' | 'site';
 
 export interface TemplateDevice {
   /** References a RACK_DEVICE_PRESETS key. */
@@ -36,6 +39,19 @@ export interface TemplateRack {
   /** Every unit that cords into a PDU has redundant supplies, one cord on each feed. */
   dualCorded?: boolean;
   devices: TemplateDevice[];
+  /** Where it is, from the outside in; the last place is its area. */
+  area?: { path: readonly (readonly [name: string, kind: LocationKind])[]; note: string };
+  maxWeightKg?: number;
+}
+
+/** Cables side by side: from these two ports on, each port to the next. Counted from 1. */
+export interface TemplateCables {
+  from: readonly [device: string, port: number];
+  to: readonly [device: string, port: number];
+  count: number;
+  color: string;
+  /** Between the backs of two panels, over this many metres of building. */
+  metres?: number;
 }
 
 export interface RackTemplate {
@@ -44,6 +60,8 @@ export interface RackTemplate {
   label: string;
   hint: string;
   racks: TemplateRack[];
+  /** Its cables. A template with cables has the front and rear ports of its panels joined. */
+  cables?: readonly TemplateCables[];
 }
 
 /** Terse device-row helper. */
@@ -170,14 +188,16 @@ export const RACK_TEMPLATES: readonly RackTemplate[] = [
       },
     ],
   },
-] as const;
+  ...SITE_TEMPLATES,
+];
 
-export const RACK_TIERS: readonly RackTier[] = ['home', 'office', 'enterprise'];
+export const RACK_TIERS: readonly RackTier[] = ['site', 'home', 'office', 'enterprise'];
 
 export const TIER_LABEL: Record<RackTier, string> = {
   home: 'Home',
   office: 'Office',
   enterprise: 'Enterprise',
+  site: 'Several racks and areas',
 };
 
 export function templatesByTier(tier: RackTier): RackTemplate[] {

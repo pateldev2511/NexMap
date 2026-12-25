@@ -39,7 +39,7 @@ describe('buildRackSvg — names', () => {
     expect(title(dark)[2]).toContain('rear');
     expect(title(dark)[1]).not.toBe(title(light)[1]);
     // The cabinet is drawn below the title, not over it.
-    expect(light.indexOf('data-rack-title')).toBeLessThan(light.indexOf('<g transform="translate(0,26)">'));
+    expect(light.indexOf('data-rack-title')).toBeLessThan(light.indexOf('url(#rkRackFrame)', light.indexOf('</defs>')));
   });
 
   it('a 1U front leads with the hostname, then the model', () => {
@@ -154,6 +154,8 @@ describe('cable schedule (E3)', () => {
         vlan: '',
         crossRack: '',
         route: '',
+        fromArea: '',
+        toArea: '',
         // No rack list given: the id stands in for the name.
         fromRack: sw.rackId,
         fromU: 'U40',

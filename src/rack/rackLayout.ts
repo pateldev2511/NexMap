@@ -7,7 +7,9 @@
  * jacks, and U position are computed in exactly ONE place. Pure + deterministic.
  */
 import type { Device, Rack } from '@/model/types';
+import type { RackArea } from './areas';
 import { railChannel, slotOf, topU } from './rackModel';
+import { isOnWall } from './wall';
 
 /** Pixels per rack unit. Generous so a 1U panel + its jacks read clearly. */
 export const U_PX = 30;
@@ -44,33 +46,116 @@ export const RACK_GUTTER = 48;
  * single-rack editor `offsetX` is 0; in the multi-rack row the cabinet is shifted right
  * by its placement offset (see `rowLayout`).
  */
-export function bayOrigin(offsetX = 0): { x: number; y: number } {
-  return { x: offsetX + FRAME_PAD + GUTTER_PX, y: FRAME_PAD };
+export function bayOrigin(offsetX = 0, offsetY = 0): { x: number; y: number } {
+  return { x: offsetX + FRAME_PAD + GUTTER_PX, y: offsetY + FRAME_PAD };
 }
+
+/** Drawn pixels per millimetre, up and down. */
+const PX_PER_MM = U_PX / 44.45;
+/** A rack on a wall hangs with its top about this high, so that people can reach it. */
+const REACH_PX = 2000 * PX_PER_MM;
+const LOWEST_PX = 300 * PX_PER_MM;
+/** With no floor rack to compare with, the empty wall under them is cut short to this. */
+const CUT_PX = 150;
+
+/**
+ * How far above the floor each rack's lower edge is drawn: 0 for one that stands there. To
+ * scale beside floor racks. When every rack is on a wall most of the bare wall is left out,
+ * and `cut` says so.
+ */
+export function rackLifts(racks: readonly Rack[]): { lifts: number[]; cut: boolean } {
+  const lifts = racks.map((r) => (isOnWall(r) ? Math.max(LOWEST_PX, REACH_PX - cabinetSize(r).height) : 0));
+  const low = Math.min(...lifts);
+  if (racks.length === 0 || low <= CUT_PX) return { lifts, cut: false };
+  return { lifts: lifts.map((l) => l - low + CUT_PX), cut: true };
+}
+
+/** Between one area and the next, where cables between them are seen to leave. */
+export const AREA_GAP = 130;
+/** From an area's edge to the first cabinet in it. */
+export const AREA_PAD = 64;
+/** From the top of the highest rack to the ceiling of an area: cables to other areas run here. */
+export const AREA_TOP = 72;
+/** The height those cables run at. */
+export const TRAY_Y = -30;
+const AREA_MIN_W = 640;
+/** What is drawn of the floor. */
+export const FLOOR_H = 12;
+
+/** How wide a rack is with the faces that are drawn of it, given the width of one. */
+export type RackSpan = (rack: Rack, width: number) => number;
+export const frontOnly: RackSpan = (_, width) => width;
 
 export interface RackPlacement {
   rack: Rack;
   offsetX: number;
+  /** Top of the cabinet. */
+  y: number;
   size: { width: number; height: number };
 }
 
+/** A rack's sign, which reaches over the ceiling of its area when zoomed out (screen px). */
+const RACK_SIGN = 34;
+/** Where the signs of an area begin, above the highest rack. */
+export const ceiling = (scale: number) => -Math.max(AREA_TOP * scale, RACK_SIGN);
+/** Room (screen px) the signs over an area need, with this many rows of cables out. */
+export const signsHeight = (rows: number): number => RACK_SIGN + 52 + rows * 29;
+
+export interface RowZone {
+  area: RackArea;
+  x: number;
+  w: number;
+}
+
+export interface RowLayout {
+  placements: RackPlacement[];
+  /** One per area, in order; empty when the racks have none. */
+  zones: RowZone[];
+  width: number;
+  /** From the top of the highest rack to the floor. */
+  height: number;
+  /** Bare wall was left out under racks that are all on a wall. */
+  cut: boolean;
+}
+
 /**
- * Lay cabinets left-to-right for the row view / multi-rack export. Each cabinet keeps
- * its own width (racks can differ); `offsetX` is the cumulative left edge. Returns the
- * placements plus the total row bounds (width = sum of cabinets + gutters, height = the
- * tallest cabinet). Pure + deterministic.
+ * Lay cabinets left-to-right over one floor, for the row view and the exports: those on the
+ * floor stand on it, those on a wall hang at their height above it. With `areas`, each area's
+ * racks stand together in a zone of their own. `span` is how wide a rack is with all the
+ * faces drawn. Pure + deterministic.
  */
-export function rowLayout(racks: Rack[]): { placements: RackPlacement[]; width: number; height: number } {
+export function rowLayout(
+  racks: readonly Rack[],
+  areas: readonly RackArea[] = [],
+  span: RackSpan = frontOnly,
+): RowLayout {
+  const ordered = areas.length > 0 ? areas.flatMap((a) => a.racks) : [...racks];
+  const { lifts, cut } = rackLifts(ordered);
+  const sizes = ordered.map(cabinetSize);
+  const height = Math.max(areas.length > 0 ? 420 : 0, ...sizes.map((s, i) => s.height + lifts[i]!));
   const placements: RackPlacement[] = [];
-  let offsetX = 0;
-  let height = 0;
-  racks.forEach((rack, i) => {
-    const size = cabinetSize(rack);
-    placements.push({ rack, offsetX, size });
-    height = Math.max(height, size.height);
-    offsetX += size.width + (i < racks.length - 1 ? RACK_GUTTER : 0);
-  });
-  return { placements, width: offsetX, height };
+  const zones: RowZone[] = [];
+  const stand = (from: number, count: number, x: number): number => {
+    for (let i = from; i < from + count; i++) {
+      const size = sizes[i]!;
+      placements.push({ rack: ordered[i]!, offsetX: x, y: height - lifts[i]! - size.height, size });
+      x += span(ordered[i]!, size.width) + RACK_GUTTER;
+    }
+    return count > 0 ? x - RACK_GUTTER : x;
+  };
+  if (areas.length === 0) return { placements, zones, width: stand(0, ordered.length, 0), height, cut };
+  let x = 0;
+  let from = 0;
+  for (const area of areas) {
+    const n = area.racks.length;
+    const wide = area.racks.reduce((w, r, i) => w + span(r, sizes[from + i]!.width) + RACK_GUTTER, 0) - (n > 0 ? RACK_GUTTER : 0);
+    const w = Math.max(AREA_MIN_W, wide + AREA_PAD * 2);
+    zones.push({ area, x, w });
+    stand(from, n, x + (w - wide) / 2);
+    from += n;
+    x += w + AREA_GAP;
+  }
+  return { placements, zones, width: x - AREA_GAP, height, cut };
 }
 
 /** y (top) of a given U row's top edge within the bay. U1 sits at the bottom. */

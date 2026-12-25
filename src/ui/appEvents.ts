@@ -18,6 +18,8 @@ export interface AppDialogRequest {
   cidr?: string;
   /** Labels only: the rack to open on (every rack when absent). */
   rackId?: string;
+  /** Labels only: the area to open on, by its key ('' for the racks without one). */
+  areaId?: string;
   /** Device configs only: the device to open on. */
   deviceId?: string;
   /** Import only: command output to review, as if pasted into the dialog. */

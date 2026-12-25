@@ -21,6 +21,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: /Enterprise core \(42U\)/ }).click();
   // Row view + a second, EMPTY cabinet as the move target.
   await page.getByRole('button', { name: /^\+ Rack$/ }).click();
+  await page.getByRole('button', { name: 'Add rack', exact: true }).click();
   await expect(page.getByRole('img', { name: 'All racks' })).toBeVisible();
 });
 

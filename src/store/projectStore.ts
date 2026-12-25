@@ -42,6 +42,7 @@ import { checkConnect, pruneCablesForInterfaces } from '@/rack/rackCables';
 import { presetByKey } from '@/rack/rackDevicePresets';
 import { planCatalogDepths } from '@/rack/rackCatalog';
 import { estimateCableLengthFt } from '@/rack/cableLength';
+import { areaPlace, count, lostEstimates, planMoveArea, planPlaceRacks, rackAreas, type RackPatch } from '@/rack/areas';
 import {
   isTransitive,
   planPassThroughPairs,
@@ -1045,6 +1046,21 @@ export interface ProjectStore {
   deleteLocation(id: string): DeleteBlockers | null;
   /** Point a rack at a location (`undefined` unplaces it). One undoable edit. */
   setRackLocation(rackId: string, locationId: string | undefined): void;
+  // Areas: racks grouped by the room they are in (rack/areas.ts). Each is one undoable edit,
+  // and drops estimated lengths of cables that come to run between two areas.
+  /** Add a rack at the end of an area (`null`: in none), or of a new area of this name. */
+  addRackIn(name: string, fields: Partial<Rack>, area: { id: string | null } | { name: string }): string;
+  /** Make a room for racks, with these racks in it. Returns its id. */
+  addArea(name: string, opts?: { parentId?: string; rackIds?: readonly string[] }): string;
+  /** Put racks in an area (`null`: in none), before another rack or at its end. */
+  placeRacks(rackIds: readonly string[], areaId: string | null, beforeRackId?: string): void;
+  /** Move a whole area one step along the row. */
+  moveArea(areaId: string, dir: -1 | 1): void;
+  /**
+   * Take the racks out of an area. Its place goes too, unless something else is in it; then
+   * it stays under Locations, and the answer is false.
+   */
+  removeArea(areaId: string): boolean;
   /** Point a device at a location (`undefined` unplaces it). One undoable edit. */
   setDeviceLocation(deviceId: string, locationId: string | undefined): void;
   /**
@@ -1252,6 +1268,44 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       { rackId: d.rackId, ru: d.ru, side: d.side, bay: d.bay },
       { rackId: undefined, ru: undefined, side: undefined, bay: undefined },
     );
+  }
+
+  /**
+   * Racks moving between places, and what comes with it, as one step. A length NexMap
+   * estimated says nothing once its cable runs between two rooms, so it goes.
+   */
+  function commitPlaces(
+    label: string,
+    changes: { racks?: readonly RackPatch[]; newRacks?: readonly Rack[]; newPlaces?: readonly Location[]; places?: readonly { id: string; after: Partial<Location> }[]; gone?: readonly string[] },
+  ): void {
+    const pick = <T extends object>(from: T, like: Partial<T>): Partial<T> =>
+      Object.fromEntries(Object.keys(like).map((k) => [k, from[k as keyof T]])) as Partial<T>;
+    const racks = [...model.racks.values()];
+    const locations = [...model.locations.values()];
+    const rackPatch = new Map((changes.racks ?? []).map((p) => [p.id, p.after]));
+    const placePatch = new Map((changes.places ?? []).map((p) => [p.id, p.after]));
+    const before = rackAreas(racks, locations);
+    const after = rackAreas(
+      [...racks.map((r) => ({ ...r, ...rackPatch.get(r.id) })), ...(changes.newRacks ?? []).map((r) => ({ ...r, ...rackPatch.get(r.id) }))],
+      [...locations.map((l) => ({ ...l, ...placePatch.get(l.id) })), ...(changes.newPlaces ?? [])],
+    );
+    const lost = lostEstimates([...model.devices.values()], [...model.rackCables.values()], before, after);
+    const cmds: Command[] = [
+      ...(changes.newPlaces ?? []).map((l) => new AddLocationCommand(l)),
+      ...(changes.newRacks ?? []).map((r) => new AddRackCommand({ ...r, ...rackPatch.get(r.id) })),
+      ...[...placePatch].map(([id, to]) => new UpdateLocationCommand(id, pick(model.locations.get(id)!, to), to)),
+      ...[...rackPatch].filter(([id]) => model.racks.has(id)).map(([id, to]) => new UpdateRackCommand(id, pick(model.racks.get(id)!, to), to)),
+      ...lost.map((c) => new UpdateRackCableCommand(c.id, { lengthFt: c.lengthFt }, { lengthFt: undefined })),
+      ...(changes.gone ?? []).map((id) => new DeleteLocationCommand(id)),
+    ];
+    if (cmds.length === 0) return;
+    history.commitCoalesceBoundary();
+    commit(cmds.length === 1 ? cmds[0]! : transaction(label, cmds));
+    history.commitCoalesceBoundary();
+    get().runValidation();
+    if (lost.length > 0) {
+      set({ flash: `${count(lost.length, 'cable now runs', 'cables now run')} between areas, so ${lost.length === 1 ? 'its' : 'their'} estimated length was removed. Measure the way ${lost.length === 1 ? 'it takes' : 'they take'}.` });
+    }
   }
 
   /** Generated content for a title-block / legend, from current project data. */
@@ -4781,6 +4835,8 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       return l.id;
     },
     updateLocation(id, before, after) {
+      // Another kind can make another area: a room is one, a row in it is not.
+      if (after.kind !== undefined) return commitPlaces('Change place', { places: [{ id, after }] });
       commit(new UpdateLocationCommand(id, before, after));
       get().runValidation();
     },
@@ -4792,15 +4848,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       if (wouldCycle(locs, id, parentId)) return false;
       const current = model.locations.get(id)!;
       if ((current.parentId ?? undefined) === (parentId ?? undefined)) return true;
-      commit(
-        new UpdateLocationCommand(
-          id,
-          { parentId: current.parentId },
-          { parentId: parentId },
-        ),
-      );
-      history.commitCoalesceBoundary();
-      get().runValidation();
+      commitPlaces('Move place', { places: [{ id, after: { parentId } }] });
       return true;
     },
     deleteLocation(id) {
@@ -4821,11 +4869,48 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       const r = model.racks.get(rackId);
       if (!r) return;
       if (locationId != null && !model.locations.has(locationId)) return;
-      commit(
-        new UpdateRackCommand(rackId, { locationId: r.locationId }, { locationId }),
-      );
-      history.commitCoalesceBoundary();
-      get().runValidation();
+      commitPlaces('Place rack', { racks: [{ id: rackId, after: { locationId } }] });
+    },
+    addRackIn(name, fields, area) {
+      const place = 'name' in area ? createLocation(area.name.trim(), 'room') : undefined;
+      const to = place?.id ?? ('id' in area ? area.id : null);
+      const rack = createRack(name, clampRackUnits(fields.ruHeight ?? 42), { ...fields, ...(to ? { locationId: to } : {}) });
+      const locations = [...model.locations.values(), ...(place ? [place] : [])];
+      commitPlaces('Add rack', {
+        newRacks: [rack],
+        newPlaces: place ? [place] : [],
+        racks: planPlaceRacks([...model.racks.values(), rack], locations, [rack.id], to),
+      });
+      return rack.id;
+    },
+    addArea(name, { parentId, rackIds = [] } = {}) {
+      const place = createLocation(name.trim(), 'room', parentId && model.locations.has(parentId) ? { parentId } : {});
+      commitPlaces('New area', {
+        newPlaces: [place],
+        racks: rackIds.length > 0 ? planPlaceRacks([...model.racks.values()], [...model.locations.values(), place], rackIds, place.id) : [],
+      });
+      return place.id;
+    },
+    placeRacks(rackIds, areaId, beforeRackId) {
+      if (areaId !== null && !model.locations.has(areaId)) return;
+      commitPlaces('Move rack', {
+        racks: planPlaceRacks([...model.racks.values()], [...model.locations.values()], rackIds, areaId, beforeRackId),
+      });
+    },
+    moveArea(areaId, dir) {
+      commitPlaces('Move area', { racks: planMoveArea(rackAreas([...model.racks.values()], [...model.locations.values()]), areaId, dir) });
+    },
+    removeArea(areaId) {
+      const locations = [...model.locations.values()];
+      const byId = new Map(locations.map((l) => [l.id, l]));
+      const inside = [...model.racks.values()].filter((r) => areaPlace(byId, r.locationId)?.id === areaId);
+      const others = [...model.racks.values()].filter((r) => !inside.includes(r));
+      const empty = !isBlocked(deleteBlockers(locations, others, [...model.devices.values()], areaId));
+      commitPlaces('Remove area', {
+        racks: inside.map((r) => ({ id: r.id, after: { locationId: undefined } })),
+        gone: empty ? [areaId] : [],
+      });
+      return empty;
     },
     setDeviceLocation(deviceId, locationId) {
       const d = model.devices.get(deviceId);
@@ -4850,21 +4935,10 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         (name) => roots.find((l) => token(l.name) === token(name)) ?? createLocation(name, 'site'),
       );
       const created = sites.filter((l) => !model.locations.has(l.id));
-      const cmds: Command[] = created.map((l) => new AddLocationCommand(l));
-      for (const [rackId, nameIdx] of plan.assign) {
-        const rack = model.racks.get(rackId);
-        if (!rack) continue;
-        cmds.push(
-          new UpdateRackCommand(
-            rackId,
-            { locationId: rack.locationId },
-            { locationId: sites[nameIdx]!.id },
-          ),
-        );
-      }
-      commit(transaction('Convert sites to locations', cmds));
-      history.commitCoalesceBoundary();
-      get().runValidation();
+      commitPlaces('Convert sites to locations', {
+        newPlaces: created,
+        racks: [...plan.assign].filter(([rackId]) => model.racks.has(rackId)).map(([id, nameIdx]) => ({ id, after: { locationId: sites[nameIdx]!.id } })),
+      });
       return { created: created.length, assigned: plan.assign.size };
     },
     locationsAll() {
@@ -4918,11 +4992,13 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     },
     applyRackTemplate(template) {
       // Append to the end of the current row so applying a template is never destructive.
-      const { racks, devices: newDevices } = templateRacks(template, model.racks.size, firstLayerId());
+      const { racks, devices: newDevices, locations, cables } = templateRacks(template, model.racks.size, firstLayerId());
       const newRackIds = racks.map((r) => r.id);
       const cmds: Command[] = [
+        ...locations.map((l) => new AddLocationCommand(l)),
         ...racks.map((r) => new AddRackCommand(r)),
         ...newDevices.map((d) => new AddDeviceCommand(d)),
+        ...cables.map((c) => new AddRackCableCommand(c)),
       ];
       if (!cmds.length) return [];
       history.dispatch(transaction('Apply template', cmds), model);
@@ -5174,17 +5250,21 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       commit(new UpdateRackCableCommand(id, before, after));
     },
     autoLengthRackCables() {
-      const racks = [...model.racks.values()];
+      const areas = rackAreas([...model.racks.values()], [...model.locations.values()]);
       const cmds: Command[] = [];
+      let apart = 0;
       for (const c of model.rackCables.values()) {
         if (c.lengthFt != null) continue; // respect a length the user typed
         const a = model.devices.get(c.aEnd.deviceId);
         const b = model.devices.get(c.bEnd.deviceId);
         if (!a || !b) continue;
-        const est = estimateCableLengthFt(a, b, racks);
+        const est = estimateCableLengthFt(a, b, areas);
+        if (areas.apart(a.rackId, b.rackId)) apart++;
         if (est == null) continue;
         cmds.push(new UpdateRackCableCommand(c.id, { lengthFt: undefined }, { lengthFt: est }));
       }
+      const left = apart > 0 ? `${count(apart, 'cable runs', 'cables run')} between areas and ${apart === 1 ? 'has' : 'have'} no length. The drawing can’t tell it: measure the way ${apart === 1 ? 'it takes' : 'they take'}.` : null;
+      if (left) set({ flash: left });
       if (!cmds.length) return 0;
       history.dispatch(transaction('Auto-length cables', cmds), model);
       history.commitCoalesceBoundary();
@@ -5197,7 +5277,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
         [...model.devices.values()],
         [...model.links.values()],
         [...model.rackCables.values()],
-        [...model.racks.values()],
+        rackAreas([...model.racks.values()], [...model.locations.values()]),
       );
       const tail = [
         plan.notRacked > 0

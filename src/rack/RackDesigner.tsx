@@ -37,12 +37,13 @@ import { cableMisfit } from '@/model/portFit';
 import { rackBudget, fleetBudget } from './rackBudget';
 import { cordsIntoPdu, isPdu, isRackUps, nextPduFeed, powerFeedAnalysis } from './rackPower';
 import { analyzeRackPower, feedFailure, feedFailureSummary, kw, powerCordCsv, powerStripCsv, unitFate } from './powerCords';
-import { slotOf, canFit, nearestFreeU, nearestFreeRail, isFullDepth, isFullHeightRail, orderRacks, type FitResult, type Slot } from './rackModel';
+import { slotOf, canFit, nearestFreeU, nearestFreeRail, isFullDepth, isFullHeightRail, type FitResult, type Slot } from './rackModel';
 import { RACK_DEVICE_PRESETS, RACK_PRESET_GROUPS, presetSpan, type RackDevicePreset } from './rackDevicePresets';
 import { cableLanes, managerSpanLabel, routeLabel } from './cableLanes';
 import { isCableManager } from './panelKind';
 import { planPatches } from './patchPlan';
-import { RACK_PRESETS, rackFieldsFromPreset, DEFAULT_RACK_PRESET } from './rackTypes';
+import { FLOOR_PRESETS, RACK_PRESETS, WALL_PRESETS, rackFieldsFromPreset, DEFAULT_RACK_PRESET } from './rackTypes';
+import { rackName } from './rackProject';
 import { RackTemplatePicker } from './RackTemplatePicker';
 import { catalogById, catalogForType, catalogPatch, catalogSpecLabel } from './rackCatalog';
 import type { RackTemplate } from './rackTemplates';
@@ -55,6 +56,8 @@ import { rackHits, stepHit } from './rackSearch';
 import { gearSpan, isMounted, placingFor, positionLabel, unplacedGear, type PlacingGear } from './unplaced';
 import { onRackAction, type RackAction } from './rackCommands';
 import { RackSettings } from './RackSettings';
+import { AddRackDialog, AreasList, NewAreaDialog } from './AreaForms';
+import { areaKey, farLabel, groupRuns, rackAreas, runsOut, type RackArea } from './areas';
 import { amountOrNone, positiveOrNone } from './numberField';
 import { panelSockets } from '@/model/coupling';
 import { PairPorts } from '@/ui/PairPorts';
@@ -63,7 +66,7 @@ import { hasBulkChanges } from './rackBulk';
 import { validatePhoto, isRasterPhotoDataUri, PHOTO_ACCEPT } from './rackPhotoUpload';
 import { deviceFaceParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { estimateCableLengthFt } from './cableLength';
-import type { Device, RackCableEnd, TextObject } from '@/model/types';
+import type { Device, Rack, RackCableEnd, TextObject } from '@/model/types';
 import styles from './RackDesigner.module.css';
 
 /** Human-readable reason for a rejected drop. */
@@ -179,6 +182,32 @@ function inventoryCompleteness(devices: Device[]) {
  * preset to arm it, click a U slot to drop (auto-populated ports), click a device to
  * select, drag it vertically to reposition. List-first cabling. Export PNG + CSV.
  */
+/** Asks how long a cable between two areas is, right after it was made. */
+function LengthAsk({ onFocus, onDone }: { onFocus: () => void; onDone: (ft: number | null) => void }) {
+  const [text, setText] = useState('');
+  const feet = Math.round(Number(text));
+  const ok = text.trim() !== '' && Number.isFinite(feet) && feet > 0;
+  return (
+    <form className={styles.lengthAsk} onSubmit={(e) => { e.preventDefault(); if (ok) onDone(feet); }}>
+      <label>
+        How long is it?
+        <input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          placeholder="ft"
+          aria-label="Length of the new cable in feet"
+          value={text}
+          onFocus={onFocus}
+          onBlur={(e) => { if (!e.currentTarget.form?.contains(e.relatedTarget)) onDone(ok ? feet : null); }}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <button type="submit" className={styles.stripBtn} disabled={!ok}>Save</button>
+    </form>
+  );
+}
+
 type RackPane = 'library' | 'rack' | 'inspect';
 const RACK_PANES: { id: RackPane; label: string }[] = [
   { id: 'library', label: 'Library' },
@@ -192,8 +221,20 @@ export function RackDesigner() {
   const s = useProjectStore.getState;
 
   // Racks in left-to-right row order (the optional `order` field, else insertion order).
+  // Area by area: racks grouped by the room they are in (areas.ts).
+  /** Areas made here that no rack is in yet: shown so that one can be dragged in. */
+  const [emptyAreas, setEmptyAreas] = useState<string[]>([]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const racks = useMemo(() => orderRacks(s().racksAll()), [rev]);
+  const index = useMemo(() => rackAreas(s().racksAll(), s().locationsAll(), emptyAreas), [rev, emptyAreas]);
+  const racks = index.racks;
+  /** The one area looked at, by key; null for all of them. */
+  const [aloneKey, setAloneKey] = useState<string | null>(null);
+  const alone = aloneKey === null ? undefined : index.areas.find((a) => areaKey(a) === aloneKey);
+  const shownAreas = useMemo(() => (alone ? [alone] : index.areas), [alone, index]);
+  const shownRacks = alone ? alone.racks : racks;
+  const [adding, setAdding] = useState(false);
+  /** The New area window, with the racks to put in it. */
+  const [newArea, setNewArea] = useState<string[] | null>(null);
   const [rackId, setRackId] = useState<string>(racks[0]?.id ?? '');
   const rack = racks.find((r) => r.id === rackId) ?? racks[0];
   // The side-by-side canvas (all racks, both faces) is the DEFAULT; clicking a rack drills
@@ -216,6 +257,8 @@ export function RackDesigner() {
   const [flash, setFlash] = useState<CablingHost['flash']>(null);
   /** The cable just made, so the same run can be repeated or filled in one click. */
   const [lastRun, setLastRun] = useState<{ pair: PortPair; color: string; note: string; rev: number; id?: string } | null>(null);
+  /** The strip is being asked for a length. */
+  const [asking, setAsking] = useState(false);
   const [showRear, setShowRear] = useState(true);
   const [armed, setArmed] = useState<PlacingGear | null>(null);
   /** Preset being dragged out of the library (a drop target can't read it mid-drag). */
@@ -244,6 +287,7 @@ export function RackDesigner() {
   const [assetPrefix, setAssetPrefix] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScopeKind>('fleet');
+  const [exportArea, setExportArea] = useState<string | null>(null);
   const [exportNote, setExportNote] = useState<{ kind: 'busy' | 'error'; text: string; retry?: () => void } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'placement' | 'hardware' | 'power' | 'cabling' | 'asset'>('placement');
@@ -340,6 +384,12 @@ export function RackDesigner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rev, rack?.id],
   );
+  /** The focused rack's cables to other areas, and where each goes. */
+  const awayRuns = useMemo(() => {
+    const home = index.areaOf(rack?.id);
+    return home && rack ? groupRuns(index, home, runsOut(index, new Set([rack.id]), devices, cables)) : [];
+  }, [index, rack, devices, cables]);
+  const away = useMemo(() => new Map(awayRuns.flatMap((g) => g.runs.map((r) => [r.cable.id, farLabel(g)] as const))), [awayRuns]);
   const budget = useMemo(() => (rack ? rackBudget(rack, devices) : null), [rack, devices]);
   // "If feed A fails" color mode: what the failure takes down across every rack.
   const failure = useMemo(() => {
@@ -370,23 +420,25 @@ export function RackDesigner() {
   );
   // Logical links between racked gear that don't have a patch cable yet.
   const patchable = useMemo(
-    () => planPatches(devices, s().linksAll(), cables, racks).items.length,
+    () => planPatches(devices, s().linksAll(), cables, index).items.length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [devices, cables, racks, rev],
+    [devices, cables, index, rev],
   );
   const insights = useMemo(
-    () => rackInsights({ racks, devices, cables, links, issues: cabling.issues, activeRackId: rack?.id, selectedDeviceId: selectedId }),
-    [racks, devices, cables, links, cabling.issues, rack?.id, selectedId],
+    () => rackInsights({ racks, devices, cables, links, issues: cabling.issues, activeRackId: rack?.id, selectedDeviceId: selectedId, areas: index }),
+    [index, racks, devices, cables, links, cabling.issues, rack?.id, selectedId],
   );
   // Rack health score for the focused rack's header chip (0-100 + biggest risk).
   const health = useMemo(
     () => (rack ? rackHealthScore(rack, devices, cables, cabling.issues) : null),
     [rack, devices, cables, cabling.issues],
   );
+  // The area the drawer covers: the one picked there, else the one on screen.
+  const areaToExport = index.areas.find((a) => areaKey(a) === exportArea && a.racks.length > 0) ?? alone ?? index.areaOf(rack?.id);
   // What the Export handoff drawer's artifacts cover: the focused rack, or every rack.
   const handoff = useMemo(
-    () => (rack ? handoffScope(exportScope, rack, racks, devices, cables) : null),
-    [exportScope, rack, racks, devices, cables],
+    () => (rack ? handoffScope(exportScope, rack, racks, devices, cables, index, areaToExport) : null),
+    [exportScope, rack, racks, devices, cables, index, areaToExport],
   );
   // Device counts per face — surfaced on the Front/Rear toggle so flipping to an empty
   // face never looks like your gear vanished.
@@ -528,10 +580,10 @@ export function RackDesigner() {
   }, []);
 
   useEffect(() => {
-    if (!lastRun) return;
+    if (!lastRun || asking) return; // never while somebody types in it
     const t = window.setTimeout(() => setLastRun(null), RUN_STRIP_MS);
     return () => window.clearTimeout(t);
-  }, [lastRun]);
+  }, [lastRun, asking]);
   useEffect(() => {
     if (!flash) return;
     const t = window.setTimeout(() => setFlash(null), 900); // don't replay on a view switch
@@ -614,8 +666,9 @@ export function RackDesigner() {
               No racks yet. Pick a rack type and start mounting gear.
               {unplaced.length > 0 && ` ${unplaced.length} unplaced unit${unplaced.length === 1 ? ' is' : 's are'} waiting for one.`}
               <div className={styles.cta}>
-                <select value={newType} onChange={(e) => setNewType(e.target.value)}>
-                  {RACK_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                <select aria-label="Kind of rack" value={newType} onChange={(e) => setNewType(e.target.value)}>
+                  <optgroup label="On the floor">{FLOOR_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
+                  <optgroup label="On a wall">{WALL_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
                 </select>{' '}
                 <button className={`${styles.btn} ${styles.primary}`} onClick={createRack}>+ New rack</button>
               </div>
@@ -631,13 +684,51 @@ export function RackDesigner() {
 
   function createRack() {
     const preset = RACK_PRESETS.find((p) => p.id === newType) ?? DEFAULT_RACK_PRESET;
-    const id = s().addRack(preset.label.split(' · ')[0] ?? 'Rack');
-    s().updateRack(id, {}, rackFieldsFromPreset(preset));
+    addRack(rackName(preset), rackFieldsFromPreset(preset), { id: null });
+  }
+
+  /** Add a rack from the window: its kind, its name and the area it goes in, as one step. */
+  function addRack(name: string, fields: Partial<Rack>, area: { id: string | null } | { name: string }) {
+    const id = s().addRackIn(name, fields, area);
+    const made = rackAreas(s().racksAll(), s().locationsAll()).areaOf(id);
+    if (alone && made && areaKey(made) !== aloneKey) setAloneKey(areaKey(made));
     setRackId(id);
+    setAdding(false);
+    announce(`Added ${name}${made?.id ? ` in ${made.name}` : ''}.`);
+    playFx('place');
+  }
+
+  function makeArea(name: string, opts: { parentId?: string; rackIds: string[] }) {
+    const id = s().addArea(name, opts);
+    if (opts.rackIds.length === 0) setEmptyAreas((e) => [...e, id]);
+    setNewArea(null);
+    setAloneKey(null);
+    if (view === 'focus') setView('row');
+    announce(`Made the area ${name.trim()}.`);
+    playFx('place');
+  }
+
+  /** A rack let go over the row: into that area, before that rack. */
+  function placeRack(id: string, areaId: string | null, before?: string) {
+    const from = index.areaOf(id);
+    // An area whose last rack just left stays on the screen, to drag one back.
+    if (from?.id && from.racks.length === 1 && from.id !== areaId) setEmptyAreas((e) => [...e, from.id!]);
+    s().placeRacks([id], areaId, before);
+    const to = index.areas.find((a) => a.id === areaId);
+    if (from !== to && to) announce(`Moved ${racks.find((r) => r.id === id)?.name ?? 'the rack'} to ${to.name}.`);
+    playFx('place');
+  }
+
+  function showArea(area: RackArea | null) {
+    setAloneKey(area && aloneKey !== areaKey(area) ? areaKey(area) : null);
+    if (area && !area.racks.some((r) => r.id === rack?.id) && area.racks[0]) setRackId(area.racks[0].id);
+    announce(area && aloneKey !== areaKey(area) ? `Showing ${area.name} alone.` : 'Showing all areas.');
   }
 
   function runRackAction(action: RackAction) {
-    if (action === 'add-rack') return createRack();
+    if (action === 'add-rack') return rack ? setAdding(true) : createRack();
+    if (action === 'new-area') return setNewArea([]);
+    if (action === 'all-areas') return showArea(null);
     if (!rack) {
       if (action === 'export') s().setFlash('There is no rack to export yet. Add one first.');
       return;
@@ -930,6 +1021,9 @@ export function RackDesigner() {
     const d = devices.find((x) => x.id === deviceId);
     if (!d) return;
     if (d.rackId) setRackId(d.rackId);
+    // Looking at another area alone, the unit would be selected out of sight.
+    const home = index.areaOf(d.rackId);
+    if (alone && home && home !== alone) setAloneKey(areaKey(home));
     setSideState(slotOf(d).side);
     setSelCable(null);
     s().select([deviceId]);
@@ -1049,6 +1143,17 @@ export function RackDesigner() {
       focusDevice(insight.deviceId);
       return;
     }
+    if (insight.action === 'measure-cable' && insight.cableId) {
+      const c = cables.find((x) => x.id === insight.cableId);
+      setAloneKey(null);
+      if (view === '3d') setView('row');
+      setSelCable(insight.cableId);
+      s().select([]);
+      setPane('rack');
+      announce(c?.label ? `Selected ${c.label}. Type its length.` : 'Selected the cable. Type its length.');
+      window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Cable length in feet"]')?.focus(), 60);
+      return;
+    }
     if (insight.action === 'review-cabling') {
       const deviceId = insight.deviceId ?? insight.objectIds?.find((id) => devices.some((d) => d.id === id));
       if (deviceId) focusDevice(deviceId);
@@ -1084,8 +1189,14 @@ export function RackDesigner() {
   function lengthBetween(a: RackCableEnd, b: RackCableEnd): number | undefined {
     const da = devices.find((d) => d.id === a.deviceId);
     const db = devices.find((d) => d.id === b.deviceId);
-    return da && db ? estimateCableLengthFt(da, db, racks) ?? undefined : undefined;
+    return da && db ? estimateCableLengthFt(da, db, index) ?? undefined : undefined;
   }
+
+  /** Whether a cable's ends are in different areas, so that nothing here can tell its length. */
+  const endsApart = (a: RackCableEnd, b: RackCableEnd) => {
+    const rackAt = (e: RackCableEnd) => devices.find((d) => d.id === e.deviceId)?.rackId;
+    return index.apart(rackAt(a), rackAt(b));
+  };
 
   const misfitOf = (a: RackCableEnd, b: RackCableEnd) => cableMisfit((id) => devices.find((d) => d.id === id), a, b);
 
@@ -1123,7 +1234,7 @@ export function RackDesigner() {
       [id],
       { a, b },
       color,
-      `${portLabel(a)} → ${portLabel(b)}${lengthFt ? ` · ${lengthFt} ft` : ''}`,
+      `${portLabel(a)} → ${portLabel(b)}${lengthFt ? ` · ${lengthFt} ft` : endsApart(a, b) ? ' · length not known' : ''}`,
     );
     return true;
   }
@@ -1184,17 +1295,14 @@ export function RackDesigner() {
     );
   }
 
-  /** Move a rack one slot left/right in the row by swapping `order` with its neighbor. */
+  /** Move a rack one place left or right among the racks of its area. */
   function reorderRack(id: string, dir: -1 | 1) {
-    const i = racks.findIndex((r) => r.id === id);
+    const area = index.areaOf(id);
+    const mates = area?.racks ?? racks;
+    const i = mates.findIndex((r) => r.id === id);
     const j = i + dir;
-    if (i < 0 || j < 0 || j >= racks.length) return;
-    const a = racks[i]!;
-    const b = racks[j]!;
-    const ao = a.order ?? i;
-    const bo = b.order ?? j;
-    s().updateRack(a.id, { order: a.order }, { order: bo });
-    s().updateRack(b.id, { order: b.order }, { order: ao });
+    if (i < 0 || j < 0 || j >= mates.length) return;
+    s().placeRacks([id], area?.id ?? null, dir < 0 ? mates[j]!.id : mates[j + 1]?.id);
   }
 
   /** Drop a device into another rack at the nearest free U (keeps its span/side/bay).
@@ -1246,7 +1354,8 @@ export function RackDesigner() {
 
   /** Open the drawer scoped to what's on screen: the focused rack, or the whole row. */
   function openExport() {
-    setExportScope(view === 'row' ? 'fleet' : 'rack');
+    setExportScope(alone && view !== 'focus' ? 'area' : view === 'row' ? 'fleet' : 'rack');
+    setExportArea(null);
     setExportNote(null);
     setExportOpen(true);
   }
@@ -1285,6 +1394,7 @@ export function RackDesigner() {
   const exportSvg = (background: string, mode: ExportMode) =>
     buildHandoffSvg(handoff!, devices, cables, svgOptions(background, mode));
 
+  const areaColumn = index.areas.length > 0 ? (id: string) => index.areaOf(id)?.name ?? '' : undefined;
   const csvBlob = (csv: string) => new Blob([csv], { type: 'text/csv' });
   const artifactName = (mode: ExportMode) => (mode === 'diagram' ? 'elevation' : 'install packet');
   function exportPng(mode: ExportMode = exportMode) {
@@ -1315,19 +1425,27 @@ export function RackDesigner() {
   function exportPowerCords() {
     if (!handoff) return;
     void runExport(`the ${handoff.label} power-cord list`, handoffFileName(handoff, 'power-cords', 'csv'), () =>
-      csvBlob(powerCordCsv(handoff.racks, devices)),
+      csvBlob(powerCordCsv(handoff.racks, devices, areaColumn)),
     );
   }
   function exportPowerStrips() {
     if (!handoff) return;
     void runExport(`the ${handoff.label} power-strip list`, handoffFileName(handoff, 'power-strips', 'csv'), () =>
-      csvBlob(powerStripCsv(handoff.racks, devices)),
+      csvBlob(powerStripCsv(handoff.racks, devices, areaColumn)),
     );
   }
   function exportBom() {
     if (!handoff) return;
     void runExport(`the ${handoff.bom.label} BOM`, handoffFileName(handoff, 'bom', 'csv'), () => csvBlob(bomCsv(handoff.bom.devices)));
   }
+
+  /** Every rack as a choice, under the area it is in. */
+  const rackOptions = (label: (r: Rack) => string) => {
+    const option = (r: Rack) => <option key={r.id} value={r.id}>{label(r)}</option>;
+    return index.areas.length > 0
+      ? index.areas.filter((a) => a.racks.length > 0).map((a) => <optgroup key={areaKey(a)} label={a.name}>{a.racks.map(option)}</optgroup>)
+      : racks.map(option);
+  };
 
   const cableActions = (() => {
   const c = selCable ? cables.find((x) => x.id === selCable) : null;
@@ -1396,7 +1514,7 @@ export function RackDesigner() {
       <div className={styles.toolbar}>
         <div className={styles.brandBlock}>
           <span className={styles.title}>Rack designer</span>
-          <span>{view === 'focus' ? `${rack.name} · ${side}` : `${racks.length} rack${racks.length === 1 ? '' : 's'} · ${view === '3d' ? '3D' : 'row'} view`}</span>
+          <span>{view === 'focus' ? `${rack.name} · ${side}` : `${shownRacks.length} rack${shownRacks.length === 1 ? '' : 's'} · ${view === '3d' ? '3D' : 'row'} view`}</span>
         </div>
         {!narrow && <div className={styles.commandGroup} aria-label="Panels">
           {([['library', 'Gear', 'library'], ['details', 'Details', 'inspector']] as const).map(([p, label, icon]) => (
@@ -1412,12 +1530,25 @@ export function RackDesigner() {
           ))}
         </div>}
         <div className={styles.commandGroup} aria-label="Rack commands">
-          <button className={styles.btn} onClick={createRack}>+ Rack</button>
+          <button className={styles.btn} title="Add a rack on the floor or on a wall" onClick={() => setAdding(true)}>+ Rack</button>
+          <button className={styles.btn} title="Make a room or corner for racks, such as Reception" onClick={() => setNewArea([])}>+ Area</button>
           <button className={`${styles.btn} ${showTemplates ? styles.primary : ''}`} title="Insert a pre-made rack template" onClick={() => setShowTemplates((v) => !v)}>Templates</button>
           <button className={`${styles.btn} ${showParts ? styles.primary : ''}`} title="Paste a parts list and mount it into this rack" disabled={!rack} onClick={() => setShowParts((v) => !v)}>Parts list</button>
           <button className={styles.btn} title="Duplicate the focused rack with its gear + cabling" onClick={cloneCurrentRack}>Clone</button>
         </div>
         <div className={styles.commandGroup} aria-label="Plan and view controls">
+          {index.areas.length > 0 && view !== 'focus' && (
+            <select
+              value={alone ? areaKey(alone) : 'all:'}
+              aria-label="Areas to show"
+              className={styles.areaPick}
+              title="Look at one area alone"
+              onChange={(e) => showArea(index.areas.find((a) => areaKey(a) === e.target.value) ?? null)}
+            >
+              <option value="all:">All areas</option>
+              {index.areas.map((a) => <option key={areaKey(a)} value={areaKey(a)}>{a.name}</option>)}
+            </select>
+          )}
           <div className={styles.seg} title="Workspace view">
             <button className={view === 'row' ? styles.on : ''} onClick={() => setView('row')}>Row view</button>
             <button className={view === 'focus' ? styles.on : ''} onClick={() => setView('focus')}>Single rack</button>
@@ -1438,14 +1569,14 @@ export function RackDesigner() {
               <button className={`${styles.btn} ${!showRear ? styles.primary : ''}`} title="Show or hide the rear face of every rack" onClick={() => setShowRear((v) => !v)}>
                 {showRear ? 'Hide rear' : 'Show rear'}
               </button>
-              <select value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorByMode)} title="Tint devices by an attribute to scan the fleet">
+              <select className={styles.colourPick} value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorByMode)} title="Tint devices by an attribute to scan the fleet">
                 {COLOR_BY_MODES.map((m) => <option key={m.value} value={m.value}>Color: {m.label}</option>)}
               </select>
             </>
           ) : (
             <>
               <select value={rack.id} onChange={(e) => setRackId(e.target.value)} title="Jump to another rack">
-                {racks.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.ruHeight}U</option>)}
+                {rackOptions((r) => `${r.name} · ${r.ruHeight}U`)}
               </select>
               <div className={styles.seg} title="Mounting face — devices on opposite faces don't collide.">
                 <button className={side === 'front' ? styles.on : ''} onClick={() => setSide('front')}>
@@ -1727,9 +1858,9 @@ export function RackDesigner() {
         {view === 'row' ? (
           <>
             {(() => {
-              const f = fleetBudget(racks, devices);
+              const f = fleetBudget(shownRacks, devices);
               const pct = f.totalU > 0 ? Math.round((f.usedU / f.totalU) * 100) : 0;
-              const pf = powerFeedAnalysis(devices);
+              const pf = powerFeedAnalysis(alone ? devices.filter((d) => alone.racks.some((r) => r.id === d.rackId)) : devices);
               return (
                 <div className={styles.capacityStrip} role="status" aria-label="Fleet capacity" data-demote="chrome">
                   <span><small>Racks</small><b>{f.rackCount}</b></span>
@@ -1762,7 +1893,14 @@ export function RackDesigner() {
               );
             })()}
             <RackRow
-              racks={racks}
+              racks={shownRacks}
+              index={index}
+              areas={shownAreas}
+              alone={alone !== undefined}
+              onShowArea={showArea}
+              onPlaceRack={placeRack}
+              onMoveArea={(id, dir) => s().moveArea(id, dir)}
+              onNewArea={(id) => setNewArea([id])}
               devices={devices}
               cables={cables}
               activeRackId={rack.id}
@@ -1793,7 +1931,9 @@ export function RackDesigner() {
         ) : view === '3d' ? (
           <Suspense fallback={<div className={styles.room3d}><p className={styles.hint}>Setting up the room…</p></div>}>
             <Rack3D
-              racks={racks}
+              racks={shownRacks}
+              index={index}
+              areas={shownAreas}
               devices={devices}
               cables={cables}
               selectedId={shownId}
@@ -1810,9 +1950,20 @@ export function RackDesigner() {
           </Suspense>
         ) : (
           <>
+            {awayRuns.length > 0 && (
+              <div className={styles.runsOut} role="group" aria-label="Cables to other areas">
+                <span>Cables to other areas</span>
+                {awayRuns.map((g) => (
+                  <button key={g.key} type="button" title="Go to that rack" onClick={() => { setRackId(g.farRack.id); setSelCable(null); }}>
+                    <b>{g.runs.length}</b> to {farLabel(g)} <span aria-hidden="true">→</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className={styles.focusCanvasWrap}>
               <RackCanvas
                 callouts={rackCallouts}
+                away={away}
                 onQuickPlace={(u) => {
                   const p = armed ?? lastPresetRef.current;
                   if (p) placePreset(p, u);
@@ -1882,6 +2033,17 @@ export function RackDesigner() {
                   <button className={`${styles.stripBtn} ${styles.stripGo}`} onClick={() => continueRun(nextPairs.length)}>
                     Fill {nextPairs.length} more
                   </button>
+                )}
+                {run.id && endsApart(run.pair.a, run.pair.b) && (
+                  <LengthAsk
+                    onFocus={() => setAsking(true)}
+                    onDone={(ft) => {
+                      setAsking(false);
+                      if (ft == null) return;
+                      s().updateRackCable(run.id!, { lengthFt: undefined }, { lengthFt: ft });
+                      announce(`Length noted: ${ft} ft.`);
+                    }}
+                  />
                 )}
                 {run.id && (
                   <button className={styles.stripBtn} title="Label, color and length" onClick={() => selectCable(run.id!)}>
@@ -2062,7 +2224,7 @@ export function RackDesigner() {
                         aria-label="Move device to another rack"
                       >
                         {!isMounted(selected, racks) && <option value="">{`Choose a rack (${gearSpan(selected)}U)…`}</option>}
-                        {racks.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                        {rackOptions((r) => r.name)}
                       </select>
                     </div>
                   )}
@@ -2271,7 +2433,7 @@ export function RackDesigner() {
                       <div key={c.id} className={`${styles.cable} ${selCable === c.id ? styles.cableOn : ''}`} onClick={() => setSelCable(selCable === c.id ? null : c.id)}>
                         <span className={styles.sw} style={{ background: c.color }} />
                         <span className={styles.ep}>{a?.name}:{pn(a, c.aEnd.ifaceId)} → {b?.name}:{pn(b, c.bEnd.ifaceId)}</span>
-                        {c.lengthFt != null && <span className={styles.lbl}>{c.lengthFt}ft</span>}
+                        {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two areas. Measure the way it takes.">length not known</span>}
                       </div>
                     );
                   })}
@@ -2304,6 +2466,10 @@ export function RackDesigner() {
           ) : (
             <>
               <RackSettings key={rack.id} rack={rack} onDelete={deleteCurrentRack} />
+              <details className={styles.places} open={index.areas.length > 0}>
+                <summary>Areas</summary>
+                <AreasList index={index} aloneId={alone?.id} onShow={showArea} onNew={() => setNewArea([])} />
+              </details>
               <details className={styles.places}>
                 <summary>Locations</summary>
                 <LocationsPanel picks="gear" />
@@ -2315,7 +2481,7 @@ export function RackDesigner() {
         <div className={styles.sec}>
           <h3 className={styles.secHead}>
             Smart suggestions · {insights.length}
-            {cables.some((c) => c.lengthFt == null) && (
+            {cables.some((c) => c.lengthFt == null && !endsApart(c.aEnd, c.bEnd)) && (
               <button
                 className={styles.btn}
                 style={{ fontSize: 11 }}
@@ -2352,7 +2518,7 @@ export function RackDesigner() {
         <div className={styles.sec} style={{ flex: 1 }}>
           <h3 className={styles.secHead}>
             Cable schedule · {cables.length}
-            {cables.some((c) => c.lengthFt == null) && (
+            {cables.some((c) => c.lengthFt == null && !endsApart(c.aEnd, c.bEnd)) && (
               <button
                 className={styles.btn}
                 style={{ fontSize: 11 }}
@@ -2413,7 +2579,7 @@ export function RackDesigner() {
                 <span className={styles.sw} style={{ background: c.color }} />
                 <span className={styles.ep}>{a?.name}:{pn(a, c.aEnd.ifaceId)} → {b?.name}:{pn(b, c.bEnd.ifaceId)}</span>
                 {c.label && <span className={styles.lbl}>{c.label}</span>}
-                {c.lengthFt != null && <span className={styles.lbl}>{c.lengthFt}ft</span>}
+                {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two areas. Measure the way it takes.">length not known</span>}
                 <button
                   className={styles.x}
                   aria-label="Remove cable"
@@ -2431,6 +2597,8 @@ export function RackDesigner() {
         </div>
       </div>
 
+      {adding && <AddRackDialog areaId={(alone ?? index.areaOf(rack.id))?.id ?? null} onAdd={addRack} onClose={() => setAdding(false)} />}
+      {newArea && <NewAreaDialog index={index} rackIds={newArea} onMake={makeArea} onClose={() => setNewArea(null)} />}
       {exportOpen && handoff && (
         <div className={styles.exportBackdrop} onClick={() => setExportOpen(false)} onKeyDown={overlayEscape}>
           <div className={styles.exportDrawer} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Export handoff">
@@ -2447,11 +2615,24 @@ export function RackDesigner() {
                 <button className={exportScope === 'rack' ? styles.on : ''} aria-pressed={exportScope === 'rack'} onClick={() => setExportScope('rack')}>
                   This rack · {rack.name}
                 </button>
+                {index.areas.length > 0 && areaToExport && (
+                  <button className={exportScope === 'area' ? styles.on : ''} aria-pressed={exportScope === 'area'} onClick={() => setExportScope('area')}>
+                    One area
+                  </button>
+                )}
                 <button className={exportScope === 'fleet' ? styles.on : ''} aria-pressed={exportScope === 'fleet'} onClick={() => setExportScope('fleet')}>
                   All racks · {racks.length}
                 </button>
               </div>
             </div>
+            {exportScope === 'area' && areaToExport && (
+              <div className={styles.field}>
+                <label htmlFor="export-area">Area</label>
+                <select id="export-area" value={areaKey(areaToExport)} onChange={(e) => setExportArea(e.target.value)}>
+                  {index.areas.filter((a) => a.racks.length > 0).map((a) => <option key={areaKey(a)} value={areaKey(a)}>{a.name}</option>)}
+                </select>
+              </div>
+            )}
             {exportNote && (
               <div className={exportNote.kind === 'error' ? styles.exportError : styles.exportBusy} role={exportNote.kind === 'error' ? 'alert' : 'status'}>
                 <span>{exportNote.text}</span>
@@ -2511,7 +2692,7 @@ export function RackDesigner() {
                 <span>Stickers and flags for cables, devices and patch panels, on Avery sheets or label-printer tape.</span>
                 <small className={styles.exportScope}>{handoff.label}: {cableCountLabel(handoff)}, {handoff.mounted.length} devices → PDF or print</small>
                 <div className={styles.rowBtns}>
-                  <button className={styles.btn} onClick={() => requestDialog({ dialog: 'labels', ...(handoff.rack ? { rackId: handoff.rack.id } : {}) })}>Print labels…</button>
+                  <button className={styles.btn} onClick={() => requestDialog({ dialog: 'labels', ...(handoff.rack ? { rackId: handoff.rack.id } : handoff.kind === 'area' ? { areaId: handoff.areas[0]!.id ?? '' } : {}) })}>Print labels…</button>
                 </div>
               </div>
               <div className={styles.exportPreset}>

@@ -15,15 +15,21 @@ import { portPath } from '@/model/location';
 import { calloutRowsOrPlaceholder, rowAnchor } from '@/model/callout';
 import { DEFAULT_LEADER, leaderDashArray, leaderGeometry, type LeaderRect } from '@/model/leader';
 import {
+  AREA_TOP,
   bayOrigin,
   rowLayout,
   deviceRect,
+  FLOOR_H,
   uLabelCenterY,
   BAY_W,
   U_PX,
   type Rect,
   type RackPlacement,
 } from './rackLayout';
+import { areaFacts, factLines, farLabel, groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
+import { exitPath, pastSide, roomParts, sleevePart, type RoomPaint } from './roomArt';
+import { rackBudget } from './rackBudget';
+import { isOnWall, rackBuild, showsRear, standing } from './wall';
 import { isFullDepth, slotOf, orderRacks, topU } from './rackModel';
 import { cableColorName } from './cableColors';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
@@ -41,8 +47,17 @@ const C = {
   titleOnDark: '#e7edf4',
 } as const;
 
+/** The room on paper, and on a dark page (the PNG). */
+const ROOM_LIGHT: RoomPaint = { wall: '#f4f3f0', line: '#c4c2bb', floor: '#67655f', metal: '#aab3be' };
+const ROOM_DARK: RoomPaint = { wall: '#1a202a', line: '#333d4b', floor: '#7d8a9c', metal: '#566273' };
+
 /** Headroom above each cabinet for its name. */
 const TITLE_H = 26;
+/** Left and right of racks that hang on a wall of their own. */
+const WALL_PAD = 44;
+/** Lines of an area's sign: its name, what it holds, then its cables out. */
+const SIGN = { name: 30, facts: 20, run: 18 } as const;
+const UI_FONT = 'ui-sans-serif,system-ui,sans-serif';
 /** Whether a `#rrggbb` background is dark enough to need light text. */
 function isDark(hex: string | null | undefined): boolean {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? '');
@@ -53,9 +68,9 @@ function isDark(hex: string | null | undefined): boolean {
 // identically by the live editor, the multi-rack canvas, and this export renderer.
 
 /** Center point of a cabled port in ABSOLUTE row coords (offsetX shifts the cabinet). */
-function portCenter(rack: Rack, device: Device, ifaceId: string, offsetX = 0): { x: number; y: number } | null {
+function portCenter(rack: Rack, device: Device, ifaceId: string, offsetX = 0, offsetY = 0): { x: number; y: number } | null {
   const panel = deviceRect(rack, device);
-  const origin = bayOrigin(offsetX);
+  const origin = bayOrigin(offsetX, offsetY);
   const layout = devicePortLayout(device, { x: origin.x + panel.x, y: origin.y + panel.y, w: panel.w, h: panel.h });
   const p = layout.find((l) => l.ifaceId === ifaceId);
   if (!p) return null;
@@ -76,6 +91,10 @@ export interface BuildRackSvgOptions {
   showFullDepthBacks?: boolean;
   /** Rack-scoped callouts (objects with rackScope) to draw beside their rack. */
   callouts?: TextObject[];
+  /** Every rack by area: a cable to another area is then drawn out of the room and named. */
+  index?: AreaIndex;
+  /** Draw these areas, each as a room of its own with what it holds. Absent: only the racks. */
+  areas?: readonly RackArea[];
   /** Suppress the per-cable labels on the elevation (they live in the cable schedule). */
   hideCableLabels?: boolean;
 }
@@ -133,8 +152,8 @@ function renderCabinet(
   ghostOpposite = false,
   showFullDepthBacks = false,
 ): string[] {
-  const { rack, offsetX, size } = placement;
-  const origin = bayOrigin(offsetX);
+  const { rack, offsetX, y: top, size } = placement;
+  const origin = bayOrigin(offsetX, top);
   const left = offsetX;
   const { height } = size;
   const parts: string[] = [];
@@ -145,7 +164,7 @@ function renderCabinet(
     ruHeight: rack.ruHeight,
     face,
     x: left,
-    y: 0,
+    y: top,
     width: size.width,
     height,
     bayX: origin.x,
@@ -201,8 +220,29 @@ export function buildRackRowSvg(
   opts: BuildRackSvgOptions = {},
 ): string {
   const face = opts.side ?? 'front';
-  const { placements, width, height: rowH } = rowLayout(racks);
-  const height = rowH + TITLE_H;
+  const index = opts.index ?? rackAreas(racks, []);
+  const layout = rowLayout(racks, opts.areas ?? []);
+  const { placements, zones, height: rowH } = layout;
+  const paint = isDark(opts.background) ? ROOM_DARK : ROOM_LIGHT;
+  const ink = isDark(opts.background) ? C.titleOnDark : C.title;
+  const muted = isDark(opts.background) ? '#9aa7ba' : '#5b6675';
+  const rooms = zones.length > 0 || placements.some((p) => isOnWall(p.rack));
+  const left = zones.length === 0 && rooms ? WALL_PAD : 0;
+  // Each area's sign, and with it how much room the signs take.
+  const signs = zones.map(({ area }) => {
+    const runs = groupRuns(index, area, runsOut(index, new Set(area.racks.map((r) => r.id)), devices, cables));
+    return { facts: factLines(areaFacts(index, area, devices, cables)), runs: { left: runs.filter((g) => g.side === 'left'), right: runs.filter((g) => g.side === 'right') } };
+  });
+  const runLines = Math.max(0, ...signs.map((x) => Math.max(x.runs.left.length, x.runs.right.length)));
+  const top = zones.length > 0 ? SIGN.name + SIGN.facts + runLines * SIGN.run + 8 + AREA_TOP : TITLE_H + (rooms ? 24 : 0);
+  // A rack on its own says under it where its cables to other areas go.
+  const away = zones.length > 0 ? [] : placements.flatMap((p) => {
+    const home = index.areaOf(p.rack.id);
+    return home ? groupRuns(index, home, runsOut(index, new Set([p.rack.id]), devices, cables)) : [];
+  });
+  const floorY = rowH + (rooms ? FLOOR_H + 4 : 0);
+  const width = Math.round(layout.width + left * 2 + (away.length > 0 && !rooms ? 40 : 0));
+  const height = Math.round(top + floorY + (away.length > 0 ? 12 + away.length * SIGN.run : 0));
   // deviceId → {device, placement} for every mounted device across all racks.
   const placeOf = new Map<string, RackPlacement>();
   const devOf = new Map<string, Device>();
@@ -218,15 +258,16 @@ export function buildRackRowSvg(
   const ghostOpposite = opts.ghostOpposite ?? false;
   const parts: string[] = [RACK_ART_DEFS];
   if (opts.background) parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(opts.background)}"/>`);
-  const ink = isDark(opts.background) ? C.titleOnDark : C.title;
+  parts.push(`<g transform="translate(${left},${top})">`);
+  if (rooms) parts.push(roomParts(layout, paint, opts.background ?? '#ffffff'));
+  zones.forEach((z, i) => parts.push(...signParts(z.area, z.x, z.w, signs[i]!, face, ink, muted)));
   for (const p of placements) {
-    const suffix = ` · ${p.rack.ruHeight}U · ${face}`;
+    const suffix = ` · ${p.rack.ruHeight}U · ${face}${isOnWall(p.rack) ? ` · ${standing(p.rack).toLowerCase()}` : ''}`;
     const name = clampLabel(p.rack.name, Math.floor(p.size.width / 9) - suffix.length);
     parts.push(
-      `<text data-rack-title="1" x="${(p.offsetX + 4).toFixed(1)}" y="18" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700" fill="${ink}">${escapeXml(name + suffix)}</text>`,
+      `<text data-rack-title="1" x="${(p.offsetX + 4).toFixed(1)}" y="${(p.y - 8).toFixed(1)}" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700" fill="${ink}">${escapeXml(name + suffix)}</text>`,
     );
   }
-  parts.push(`<g transform="translate(0,${TITLE_H})">`);
   const showFullDepthBacks = opts.showFullDepthBacks ?? false;
   for (const p of placements) parts.push(...renderCabinet(p, devices, face, ghostOpposite, showFullDepthBacks));
 
@@ -235,19 +276,42 @@ export function buildRackRowSvg(
     const d = devOf.get(deviceId);
     const p = placeOf.get(deviceId);
     if (!d || !p || slotOf(d).side !== face) return null;
-    return portCenter(p.rack, d, ifaceId, p.offsetX);
+    return portCenter(p.rack, d, ifaceId, p.offsetX, p.y);
+  };
+  const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
+  const draw = (d: string, color: string) => {
+    parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="7" stroke-linecap="round" opacity="0.26" transform="translate(0.6 2.2)"/>`);
+    parts.push(`<path d="${d}" fill="none" stroke="#f8fafc" stroke-width="5.2" stroke-linecap="round" opacity="0.82"/>`);
+    parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>`);
+    parts.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-width="0.8" stroke-linecap="round" opacity="0.45"/>`);
+  };
+  const sleeves = new Set<string>();
+  /** One end of a cable to another area: out of the room, or past the side of a rack on its own. */
+  const leave = (at: { x: number; y: number }, near: RackCableEnd, far: RackCableEnd, lane: number, color: string) => {
+    const p = placeOf.get(near.deviceId)!;
+    const [home, other] = [index.areaOf(rackOf.get(near.deviceId)), index.areaOf(rackOf.get(far.deviceId))];
+    const zone = zones.find((z) => z.area.id === home?.id);
+    if (!home || !other) return;
+    if (!zone) {
+      draw(pastSide(at, p), color);
+      return;
+    }
+    const side = index.areas.indexOf(other) < index.areas.indexOf(home) ? 'left' : 'right';
+    const wallX = side === 'left' ? zone.x : zone.x + zone.w;
+    draw(exitPath(at, p, side, wallX, lane), color);
+    sleeves.add(sleevePart(side, wallX, paint));
   };
   cables.forEach((c, i) => {
     const pa = endPoint(c.aEnd.deviceId, c.aEnd.ifaceId);
     const pb = endPoint(c.bEnd.deviceId, c.bEnd.ifaceId);
     const color = safeColor(c.color, '#64748b');
-    if (pa && pb) {
+    if (index.apart(rackOf.get(c.aEnd.deviceId), rackOf.get(c.bEnd.deviceId))) {
+      if (pa) leave(pa, c.aEnd, c.bEnd, i, color);
+      if (pb) leave(pb, c.bEnd, c.aEnd, i, color);
+    } else if (pa && pb) {
       const crossRack = placeOf.get(c.aEnd.deviceId) !== placeOf.get(c.bEnd.deviceId);
       const { d, control } = cablePath(pa, pb, i, crossRack);
-      parts.push(`<path d="${d}" fill="none" stroke="#020617" stroke-width="7" stroke-linecap="round" opacity="0.26" transform="translate(0.6 2.2)"/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="#f8fafc" stroke-width="5.2" stroke-linecap="round" opacity="0.82"/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>`);
-      parts.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-width="0.8" stroke-linecap="round" opacity="0.45"/>`);
+      draw(d, color);
       if (c.label && !opts.hideCableLabels) {
         parts.push(`<rect x="${(control.x - 28).toFixed(1)}" y="${(control.y - 13).toFixed(1)}" width="56" height="18" rx="5" fill="#ffffff" stroke="#bfdbfe" stroke-width="1"/>`);
         parts.push(`<text x="${control.x.toFixed(1)}" y="${(control.y - 1).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#2563eb">${escapeXml(c.label)}</text>`);
@@ -258,6 +322,13 @@ export function buildRackRowSvg(
         parts.push(plugPart(p.x, p.y, color));
       }
     }
+  });
+
+  parts.push(...sleeves);
+  away.forEach((g, i) => {
+    parts.push(
+      `<text x="4" y="${(floorY + 22 + i * SIGN.run).toFixed(1)}" font-family="${UI_FONT}" font-size="13" fill="${ink}">${escapeXml(`${g.runs.length} cable${g.runs.length === 1 ? '' : 's'} to ${farLabel(g)}`)}</text>`,
+    );
   });
 
   // Rack-scoped callouts (+ leaders), drawn beside their cabinet. Export bounds
@@ -277,15 +348,15 @@ export function buildRackRowSvg(
         const d = devOf.get(o.anchor.id);
         if (d && d.rackId === p.rack.id && slotOf(d).side === face) {
           const r = deviceRect(p.rack, d);
-          const origin = bayOrigin(p.offsetX);
+          const origin = bayOrigin(p.offsetX, p.y);
           target = { x: origin.x + r.x, y: origin.y + r.y, width: r.w, height: r.h };
         }
       } else if (o.anchor?.type === 'point') {
-        target = { x: o.anchor.x + p.offsetX, y: o.anchor.y, width: 0, height: 0 };
+        target = { x: o.anchor.x + p.offsetX, y: o.anchor.y + p.y, width: 0, height: 0 };
       }
-      parts.push(...calloutSvgParts(o, boxX, target));
-      outW = Math.max(outW, boxX + o.width + 8);
-      outH = Math.max(outH, o.y + o.height + 8 + TITLE_H);
+      parts.push(...calloutSvgParts({ ...o, y: o.y + p.y }, boxX, target));
+      outW = Math.max(outW, left + boxX + o.width + 8);
+      outH = Math.max(outH, o.y + p.y + o.height + 8 + top);
     }
   }
 
@@ -297,6 +368,29 @@ export function buildRackRowSvg(
     parts.join('') +
     `</svg>`
   );
+}
+
+type AreaSign = { facts: string[]; runs: Record<'left' | 'right', ReturnType<typeof groupRuns>> };
+
+/** An area's name, what it holds, and where its cables go, over its room. */
+function signParts(area: RackArea, x: number, w: number, sign: AreaSign, face: 'front' | 'rear', ink: string, muted: string): string[] {
+  const text = (at: number, y: number, size: number, fill: string, value: string, more = '') =>
+    `<text x="${at.toFixed(1)}" y="${y.toFixed(1)}" font-family="${UI_FONT}" font-size="${size}" fill="${fill}"${more}>${escapeXml(value)}</text>`;
+  const rows = Math.max(sign.runs.left.length, sign.runs.right.length);
+  const y0 = -AREA_TOP - 8 - rows * SIGN.run - SIGN.facts;
+  const name = clampLabel(area.name, Math.floor(w / 16));
+  const where = clampLabel([area.within, face === 'rear' ? 'rear' : ''].filter(Boolean).join(' · '), Math.max(0, Math.floor((w - name.length * 13 - 20) / 8)));
+  const out = [
+    `<text data-area-sign="1" x="${(x + 2).toFixed(1)}" y="${(y0 - 7).toFixed(1)}" font-family="${UI_FONT}" font-size="22" font-weight="700" fill="${ink}">${escapeXml(name)}` +
+      `${where ? `<tspan dx="12" font-size="14" font-weight="400" fill="${muted}">${escapeXml(where)}</tspan>` : ''}</text>`,
+    text(x + 2, y0 + 13, 14, muted, clampLabel(sign.facts.join(' · '), Math.floor(w / 7))),
+  ];
+  const half = Math.floor(w / (rows && sign.runs.left.length && sign.runs.right.length ? 15 : 7.5));
+  sign.runs.left.forEach((g, i) => out.push(text(x + 2, y0 + SIGN.facts + 14 + i * SIGN.run, 13, ink, clampLabel(`← ${g.runs.length} to ${farLabel(g)}`, half))));
+  sign.runs.right.forEach((g, i) =>
+    out.push(text(x + w - 2, y0 + SIGN.facts + 14 + i * SIGN.run, 13, ink, clampLabel(`${g.runs.length} to ${farLabel(g)} →`, half), ' text-anchor="end"')),
+  );
+  return out;
 }
 
 /** Single-rack elevation SVG — thin wrapper over the row builder (back-compat). */
@@ -334,6 +428,9 @@ export interface CableScheduleRow {
   vlan: string;
   /** Cable manager(s) the cord is dressed through, e.g. "cm-01 (U22)"; "" when none. */
   route: string;
+  /** The areas of the two ends, where the racks have places. */
+  fromArea: string;
+  toArea: string;
   /** Each end's rack and U ("Core", "U41-U42"); "" when that end isn't in a rack. */
   fromRack: string;
   fromU: string;
@@ -344,11 +441,18 @@ export interface CableScheduleRow {
 export interface CableScheduleOptions {
   /** Every rack, so a cross-rack run can name the far end's rack. */
   racks?: readonly Rack[];
+  /** The racks by area: a run between two areas names them, and its length is never guessed. */
+  areas?: AreaIndex;
+  /** List for these racks (an area): their end of each run goes first. */
+  homeRackIds?: ReadonlySet<string>;
   /** List for this rack: its end of each run goes first, and the far rack is named. */
   homeRackId?: string;
   /** The location tree: each row then also carries fully-qualified endpoint paths. */
   locations?: readonly Location[];
 }
+
+/** For a cable between two areas that nobody has measured. */
+export const LENGTH_UNKNOWN = 'not known';
 
 /** Derive the installer-facing patch list from drawn cables (E3). */
 export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: CableScheduleOptions = {}): CableScheduleRow[] {
@@ -384,23 +488,29 @@ export function cableScheduleRows(devices: Device[], cables: RackCable[], opts: 
       : '';
   return cables.map((c) => {
     // The home rack's end reads first, so a technician at that rack starts from their side.
-    const [near, far] = opts.homeRackId && rackOf(c.bEnd.deviceId) === opts.homeRackId && rackOf(c.aEnd.deviceId) !== opts.homeRackId
+    const isHome = (id: string | undefined) => id != null && (id === opts.homeRackId || !!opts.homeRackIds?.has(id));
+    const [near, far] = isHome(rackOf(c.bEnd.deviceId)) && !isHome(rackOf(c.aEnd.deviceId))
       ? [c.bEnd, c.aEnd]
       : [c.aEnd, c.bEnd];
     const ra = rackOf(near.deviceId);
     const rb = rackOf(far.deviceId);
     const cross = ra != null && rb != null && ra !== rb;
+    const apart = !!opts.areas?.apart(ra, rb);
+    const area = (id: string | undefined) => opts.areas?.areaOf(id)?.name ?? '';
+    const farRack = !cross ? '' : apart ? farLabel({ farRack: { name: nameOfRack(rb) }, farArea: opts.areas!.areaOf(rb)! }) : nameOfRack(rb);
     return {
       color: c.color,
       label: c.label ?? '',
       from: endLabel(near.deviceId, near.ifaceId),
       to: endLabel(far.deviceId, far.ifaceId),
-      crossRack: !cross ? '' : ra === opts.homeRackId ? `to ${nameOfRack(rb)}` : `${nameOfRack(ra)} → ${nameOfRack(rb)}`,
-      lengthFt: c.lengthFt != null ? String(c.lengthFt) : '',
+      crossRack: !cross ? '' : isHome(ra) && !isHome(rb) ? `to ${farRack}` : `${nameOfRack(ra)} → ${farRack}`,
+      lengthFt: c.lengthFt != null ? String(c.lengthFt) : apart ? LENGTH_UNKNOWN : '',
       vlan: vlanCol(near, far),
       fromPath: qualified(near.deviceId, near.ifaceId),
       toPath: qualified(far.deviceId, far.ifaceId),
       route: routeLabel(lanes.routes.get(c.id) ?? []),
+      fromArea: area(ra),
+      toArea: area(rb),
       fromRack: rackCol(near.deviceId),
       fromU: uCol(near.deviceId),
       toRack: rackCol(far.deviceId),
@@ -414,9 +524,10 @@ export function cableScheduleCsv(devices: Device[], cables: RackCable[], opts: C
   const rows = cableScheduleRows(devices, cables, opts);
   // Qualified paths only exist once the design has a location tree.
   const withPaths = rows.some((r) => r.fromPath !== '' || r.toPath !== '');
-  const header = ['Color', 'Color name', 'Label', 'From rack', 'From U', 'From', 'To rack', 'To U', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
+  const withAreas = rows.some((r) => r.fromArea !== '' || r.toArea !== '');
+  const header = ['Color', 'Color name', 'Label', ...(withAreas ? ['From area'] : []), 'From rack', 'From U', 'From', ...(withAreas ? ['To area'] : []), 'To rack', 'To U', 'To', ...(withPaths ? ['From path', 'To path'] : []), 'Cross-rack', 'VLAN', 'Length (ft)', 'Route'];
   const body = rows.map((r) =>
-    [r.color, cableColorName(r.color), r.label, r.fromRack, r.fromU, r.from, r.toRack, r.toU, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(csvQuoted).join(','),
+    [r.color, cableColorName(r.color), r.label, ...(withAreas ? [r.fromArea] : []), r.fromRack, r.fromU, r.from, ...(withAreas ? [r.toArea] : []), r.toRack, r.toU, r.to, ...(withPaths ? [r.fromPath, r.toPath] : []), r.crossRack, r.vlan, r.lengthFt, r.route].map(csvQuoted).join(','),
   );
   return [header.join(','), ...body].join('\n');
 }
@@ -450,11 +561,11 @@ const TBL_COLS: TableCol<'color' | 'from' | 'fromU' | 'to' | 'toU' | 'crossRack'
   { key: 'fromU', label: 'U', w: 66 },
   { key: 'to', label: 'To', w: 180 },
   { key: 'toU', label: 'U', w: 66 },
-  { key: 'crossRack', label: 'Cross-rack', w: 110 },
+  { key: 'crossRack', label: 'Cross-rack', w: 195 },
   { key: 'label', label: 'Label', w: 110 },
   { key: 'vlan', label: 'VLAN', w: 60 },
   { key: 'lengthFt', label: 'Length (ft)', w: 90 },
-  { key: 'route', label: 'Route', w: 210 },
+  { key: 'route', label: 'Route', w: 190 },
 ];
 
 /**
@@ -463,7 +574,41 @@ const TBL_COLS: TableCol<'color' | 'from' | 'fromU' | 'to' | 'toU' | 'crossRack'
  * so it rasterizes out of document context. Empty list still yields a valid header table.
  */
 export function buildConnectionsTableSvg(rows: CableScheduleRow[], opts: { background?: string | null; title?: string } = {}): string {
-  return buildTableSvg(TBL_COLS, rows, opts);
+  return buildTableSvg(TBL_COLS, rows.map((r) => ({ ...r, crossRack: clampLabel(r.crossRack, 26) })), opts);
+}
+
+/** One row of an area's own table: its racks, with what each holds. */
+interface AreaRackRow {
+  rack: string;
+  stands: string;
+  space: string;
+  power: string;
+  weight: string;
+  gear: string;
+}
+const AREA_COLS: TableCol<keyof AreaRackRow>[] = [
+  { key: 'rack', label: 'Rack', w: 190 },
+  { key: 'stands', label: 'Where', w: 200 },
+  { key: 'space', label: 'Space', w: 150 },
+  { key: 'power', label: 'Power', w: 170 },
+  { key: 'weight', label: 'Gear weight', w: 170 },
+  { key: 'gear', label: 'Units', w: 80 },
+];
+
+/** The racks of an area with their space, power and weight, and its note under them. */
+export function buildAreaTableSvg(area: RackArea, devices: Device[], opts: { background?: string | null; title?: string } = {}): string {
+  const rows = area.racks.map((r): AreaRackRow => {
+    const b = rackBudget(r, devices);
+    return {
+      rack: clampLabel(r.name, 24),
+      stands: `${rackBuild(r)}, ${standing(r).toLowerCase()}`,
+      space: `${b.usedU} of ${r.ruHeight}U in use`,
+      power: `${b.watts} W${b.maxWatts != null ? ` of ${b.maxWatts} W` : ''}`,
+      weight: `${Math.round(b.weightKg * 10) / 10} kg${b.maxWeightKg != null ? ` of ${b.maxWeightKg} kg` : ''}`,
+      gear: String(devices.filter((d) => d.rackId === r.id && d.ru != null).length),
+    };
+  });
+  return buildTableSvg(AREA_COLS, rows, { ...opts, ...(area.note ? { notes: [clampLabel(area.note, 130)] } : {}) });
 }
 
 /** One row of the install packet's power-cord table. */
@@ -635,19 +780,24 @@ export function buildRackRowFacesSvg(
   racks: Rack[],
   devices: Device[],
   cables: RackCable[],
-  opts: { showRear: boolean; background?: string | null; callouts?: TextObject[] },
+  opts: { showRear: boolean } & Pick<BuildRackSvgOptions, 'background' | 'callouts' | 'index' | 'areas'>,
 ): string {
+  const { index, areas } = opts;
   // Rear hidden → hint all rear gear on the front row. Rear shown → draw full-depth backs
   // on both rows so the rear aisle reads like physical hardware, without duplicating shallow gear.
   const front = buildRackRowSvg(racks, devices, cables, {
+    index,
+    areas,
     background: opts.background,
     side: 'front',
     ghostOpposite: !opts.showRear,
     showFullDepthBacks: opts.showRear,
     callouts: opts.callouts, // callouts anchor to front-face devices
   });
-  if (!opts.showRear) return front;
-  const rear = buildRackRowSvg(racks, devices, cables, { background: opts.background, side: 'rear', showFullDepthBacks: true });
+  const rears = racks.filter((r) => showsRear(r, devices));
+  if (!opts.showRear || rears.length === 0) return front;
+  const rearAreas = areas?.map((a) => ({ ...a, racks: a.racks.filter((r) => rears.includes(r)) })).filter((a) => a.racks.length > 0);
+  const rear = buildRackRowSvg(rears, devices, cables, { background: opts.background, side: 'rear', showFullDepthBacks: true, index, areas: rearAreas });
   return vstackSvg(front, rear, opts.background);
 }
 

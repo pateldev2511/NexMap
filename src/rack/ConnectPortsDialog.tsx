@@ -3,6 +3,7 @@ import { useProjectStore } from '@/store/projectStore';
 import type { Device } from '@/model/types';
 import { cableMisfit } from '@/model/portFit';
 import { isPortCabled } from './rackCables';
+import { rackAreas } from './areas';
 import { estimateCableLengthFt } from './cableLength';
 import styles from './RackDesigner.module.css';
 
@@ -83,7 +84,9 @@ export function ConnectPortsDialog({
   const aDevice = devices.find((d) => d.id === aDev);
   const bDevice = devices.find((d) => d.id === bDev);
   const suggestedLabel = aDevice && bDevice ? `${aDevice.name} to ${bDevice.name}` : '';
-  const suggestedLength = aDevice && bDevice ? estimateCableLengthFt(aDevice, bDevice, racks) : null;
+  const areas = useMemo(() => rackAreas(racks, s().locationsAll()), [racks, s]);
+  const apart = !!aDevice && !!bDevice && areas.apart(aDevice.rackId, bDevice.rackId);
+  const suggestedLength = aDevice && bDevice ? estimateCableLengthFt(aDevice, bDevice, areas) : null;
   const canUseSuggestions = Boolean(suggestedLabel || suggestedLength != null);
 
   const useSuggestions = () => {
@@ -181,11 +184,18 @@ export function ConnectPortsDialog({
               <div className={styles.field}>
                 <label>Length in ft (optional — recommended for cross-rack runs)</label>
                 <input
+                  aria-label="Length in feet"
                   value={lengthFt}
                   onChange={(e) => setLengthFt(e.target.value)}
                   inputMode="numeric"
-                  placeholder={suggestedLength != null ? String(suggestedLength) : 'e.g. 10'}
+                  placeholder={suggestedLength != null ? String(suggestedLength) : apart ? 'Not known' : 'e.g. 10'}
                 />
+                {apart && (
+                  <span className={styles.fieldHint}>
+                    {areas.areaOf(aDevice.rackId)!.name} and {areas.areaOf(bDevice.rackId)!.name} are different areas, so
+                    NexMap can’t estimate this. Measure the way the cable takes, or leave it empty until you know.
+                  </span>
+                )}
               </div>
               {canUseSuggestions && (
                 <div className={styles.fieldHint}>

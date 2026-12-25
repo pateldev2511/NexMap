@@ -180,6 +180,8 @@ function matchItems<T>(
 interface DocCtx {
   deviceById: Map<string, Device>;
   rackById: Map<string, Rack>;
+  /** Name of each place; two of one name can't be told apart here, and needn't be. */
+  placeById: Map<string, string>;
   /** Before-side only: before id → matched after id, so ids compare in one id space. */
   devMap: Map<string, string> | null;
   rackMap: Map<string, string> | null;
@@ -189,6 +191,7 @@ function buildCtx(doc: NexMapDocument): DocCtx {
   return {
     deviceById: new Map(doc.devices.map((d) => [d.id, d])),
     rackById: new Map(doc.racks.map((r) => [r.id, r])),
+    placeById: new Map((doc.locations ?? []).map((l) => [l.id, l.name])),
     devMap: null,
     rackMap: null,
   };
@@ -448,6 +451,7 @@ const RACK_DEFS: readonly Def<Rack>[] = [
   simple('maxWeightKg', 'Max weight (kg)', (r) => r.maxWeightKg, true),
   simple('presetId', 'Preset', (r) => r.presetId),
   simple('postType', 'Post type', (r) => r.postType),
+  { field: 'locationId', label: 'Place', show: (r, c) => str(c.placeById.get(r.locationId ?? '')) },
   simple('widthIn', 'Width (in)', (r) => r.widthIn, true),
   simple('site', 'Site', (r) => r.site),
   { field: 'notes', label: 'Notes', show: (r) => str(r.notes), limit: NOTES_VALUE },

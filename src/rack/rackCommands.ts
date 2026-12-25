@@ -4,6 +4,8 @@
  */
 const ACTIONS = [
   ['add-rack', 'Add a rack', 'Rack'],
+  ['new-area', 'New area for racks…', 'Rack'],
+  ['all-areas', 'Show all areas', 'View'],
   ['templates', 'Insert a rack template…', 'Rack'],
   ['parts-list', 'Paste a parts list into the rack…', 'Rack'],
   ['clone', 'Clone this rack', 'Rack'],

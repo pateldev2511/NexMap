@@ -56,6 +56,8 @@ export function rackBudget(rack: Rack, devices: Device[]): RackBudget {
     watts += d.watts ?? 0;
     weightKg += d.weightKg ?? 0;
   }
+  // No 28.700000000000003 kg.
+  weightKg = Math.round(weightKg * 100) / 100;
   // Distinct U across both faces (front+rear share depth; half-bays share their U).
   const occupied = occupiedUnits(rack, devices);
 

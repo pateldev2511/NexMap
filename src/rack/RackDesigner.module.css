@@ -1988,3 +1988,70 @@
   font-weight: 600;
   cursor: pointer;
 }
+
+/* The single rack's way to the racks its cables go to in other areas. */
+.runsOut {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  color: var(--chrome-fg-muted);
+  font-size: 12px;
+}
+.runsOut button {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: 999px;
+  background: var(--chrome-bg);
+  color: var(--chrome-fg);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+.runsOut button:hover {
+  border-color: var(--accent);
+}
+.lengthAsk,
+.lengthAsk label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.lengthAsk input {
+  width: 58px;
+  padding: 4px 7px;
+  border: 1px solid #475569;
+  border-radius: 7px;
+  background: #1e293b;
+  color: #f8fafc;
+  font: 12.5px var(--font-ui);
+}
+.lengthAsk input::placeholder {
+  color: #94a3b8;
+}
+
+.toolbar .areaPick {
+  max-width: 104px;
+  text-overflow: ellipsis;
+}
+
+.toolbar .colourPick {
+  max-width: 126px;
+  text-overflow: ellipsis;
+}
+/* The wall and floor behind the single rack: under it, over the canvas. */
+.rackEditCanvas {
+  isolation: isolate;
+}
+.behind {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  overflow: visible;
+  transform-origin: 0 0;
+  pointer-events: none;
+}

@@ -20,6 +20,7 @@ type W = Window & { __nexmap: { getState(): Store } };
 async function twoRacks(page: Page): Promise<{ a: string; b: string }> {
   await page.getByRole('button', { name: /New rack/i }).click();
   await page.getByRole('button', { name: /^\+ Rack$/ }).click();
+  await page.getByRole('button', { name: 'Add rack', exact: true }).click();
   await expect(page.getByText(/2 racks · row view/)).toBeVisible();
   return page.evaluate(() => {
     const s = (window as unknown as W).__nexmap.getState();

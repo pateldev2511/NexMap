@@ -4,15 +4,20 @@
  * repeated on every page. Pure; `buildPagedPdf` draws what this returns.
  */
 import { drawingArea, viewBoxOf, type PageSize, type PdfPage } from '@/io/export/pdf';
-import type { Device, RackCable } from '@/model/types';
+import type { Device, Rack, RackCable } from '@/model/types';
+import { runsOut } from './areas';
 import {
+  buildAreaTableSvg,
   buildConnectionsTableSvg,
   buildPowerCordsTableSvg,
   buildPowerStripsTableSvg,
+  buildRackRowSvg,
   buildRackSvg,
   cableScheduleRows,
   powerCordRows,
+  vstackSvg,
 } from './buildRackSvg';
+import { showsRear } from './wall';
 import type { HandoffScope, HandoffSvgOptions } from './rackExport';
 
 /** `rows` in page-sized runs, from how tall the table really comes out. */
@@ -37,12 +42,33 @@ export function handoffPages(
     // A face to a page: at the rack you look at one side at a time, and it prints twice as large.
     const only = h.rack && opts.singleFace?.side;
     const faces = only ? [only] : opts.showRear ? (['front', 'rear'] as const) : (['front'] as const);
-    for (const rack of h.racks)
-      for (const side of faces)
+    const rackPages = (rack: Rack) => {
+      for (const side of only ? faces : faces.filter((f) => f === 'front' || showsRear(rack, devices)))
         pages.push({
           title: faces.length > 1 || side === 'rear' ? `${rack.name}, ${side}` : rack.name,
-          svg: buildRackSvg(rack, devices, cables, { background, side, callouts: opts.callouts }),
+          svg: buildRackSvg(rack, devices, cables, { background, side, callouts: opts.callouts, index: h.index }),
         });
+    };
+    // A section for each area: the room with all its racks and what they take, the runs that
+    // leave it, then each rack close up.
+    for (const area of h.areas) {
+      const title = [area.name, area.within].filter(Boolean).join(', ');
+      const room = buildRackRowSvg(area.racks, devices, cables, { background, side: 'front', ghostOpposite: !opts.showRear, showFullDepthBacks: opts.showRear, index: h.index, areas: [area], hideCableLabels: true });
+      pages.push({
+        title,
+        svg: vstackSvg(room, buildAreaTableSvg(area, devices, { background }), background),
+        orientation: area.racks.length > 1 ? 'landscape' : 'portrait',
+      });
+      const ids = new Set(area.racks.map((r) => r.id));
+      const runs = [...new Set(runsOut(h.index, ids, devices, cables).map((r) => r.cable))];
+      const rows = cableScheduleRows(devices, runs, { ...h.schedule, homeRackIds: ids });
+      const parts = chunk(rows, (part) => buildConnectionsTableSvg(part, { background }), opts.pageSize);
+      parts.forEach((svg, i) =>
+        pages.push({ title: `${area.name}, cables to other areas${parts.length > 1 ? `, part ${i + 1} of ${parts.length}` : ''}`, svg, orientation: 'landscape' }),
+      );
+      area.racks.forEach(rackPages);
+    }
+    if (h.areas.length === 0) h.racks.forEach(rackPages);
   }
   if (opts.mode === 'diagram') return pages;
 

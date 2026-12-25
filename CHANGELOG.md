@@ -6,6 +6,42 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
+### Racks on a wall
+
+- **On the floor or on a wall** is a clear choice when you add a rack and in its details. **+ Rack** opens
+  a window with the usual sizes, now also 9U, 15U and 18U and an open 12U wall frame.
+- A wall rack hangs on a drawn wall above the floor line, to scale beside floor racks: in the row,
+  the single rack, 3D and every export. Racks of different heights now stand on one floor.
+- New suggestions for gear that is too deep or too heavy for a wall cabinet, that is mounted behind one,
+  and for a wall whose limit is not known.
+
+### Areas
+
+- **Racks are grouped by the room they are in.** Make and name an area with **+ Area**, or by dragging
+  a rack to **New area**. Drag racks between areas by their names, and look at one area alone. An area is a
+  room under Locations, so projects with places for their racks show their areas at once.
+- **Cables between areas** are shown leaving one and arriving in the other, with the far rack and area. NexMap
+  doesn't guess their length: it asks, or says that it is not known. Estimated lengths go when a rack moves to
+  another area. Lengths you typed stay.
+- In 3D, areas are rooms side by side.
+- **Export handoff** has a section for each area with its racks, space, power, weight, note and cables to the
+  others. Drawings, lists and labels can cover **one area**. The documentation has a part for each area.
+- Five new examples with several racks and areas: a small company, an office on two floors, a shop, a
+  school and a warehouse.
+
+### Changed
+
+- The names of racks in the row can be read at any zoom, and racks can be dragged by them.
+- **Compare versions** lists a rack that moved to another place.
+- Nothing in a project changes until you change it. The file format is the same, and older versions open
+  the files.
+
+### Fixed
+
+- The weight under a rack no longer has a long row of decimals.
+
 ## [0.8.0] - 2026-12-24
 
 ### Racks and network diagrams are two equal designers

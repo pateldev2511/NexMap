@@ -59,9 +59,16 @@ import {
   uLabelCenterY,
   U_PX,
   BAY_W,
-  FRAME_PAD,
-  RACK_GUTTER,
+  AREA_TOP,
+  FLOOR_H,
+  rowLayout,
+  signsHeight,
+  type RackSpan,
+  type RowLayout,
 } from './rackLayout';
+import { groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
+import { exitPath, ROOM, roomParts, sleevePart, type ExitSide } from './roomArt';
+import { RowSigns } from './RowSigns';
 import { isFullDepth, slotOf, type Slot } from './rackModel';
 import { rackBudget, occupiedUnits } from './rackBudget';
 import { deviceFaceParts, deviceOppositeFaceParts, devicePortLayout, rackShellParts, RACK_ART_DEFS } from './rackDeviceArt';
@@ -74,10 +81,23 @@ import { portCenter, type PortTarget } from './portHit';
 import { portKey } from './portSnap';
 import { landingRect, moveLanding, type AimAt, type Landing } from './placing';
 import { useCabling, type CableGrip, type CablingHost } from './useCabling';
+import { isOnWall, isShutBehind } from './wall';
 import styles from './RackDesigner.module.css';
 
 export interface RackRowProps {
   racks: Rack[];
+  /** Every rack by area, shown or not. Absent: no areas. */
+  index?: AreaIndex;
+  /** The areas to draw (the one looked at alone, or all). */
+  areas?: readonly RackArea[];
+  /** Show another area: from a cable's sign, or one area's own button. */
+  onShowArea?: (area: RackArea, alone: boolean) => void;
+  alone?: boolean;
+  /** A rack let go over an area, before another rack or at the end. */
+  onPlaceRack?: (rackId: string, areaId: string | null, beforeRackId?: string) => void;
+  onMoveArea?: (areaId: string, dir: -1 | 1) => void;
+  /** A rack let go where a new area starts. */
+  onNewArea?: (rackId: string) => void;
   devices: Device[];
   cables: RackCable[];
   /**
@@ -122,7 +142,7 @@ type MoveData = { deviceId: string; grab: number; slot: Slot; name: string; from
 type CableData = { grip: CableGrip; deviceId: string | null; second: boolean };
 type DropTarget = { rackId: string; colX: number; u: number; ok: boolean; reason: string | null };
 type DragState = { deviceId: string; span: number; name: string; target: DropTarget | null };
-type Col = { rack: Rack; frontX: number; rearX: number; size: ReturnType<typeof cabinetSize> };
+type Col = { rack: Rack; frontX: number; rearX: number; y: number; size: ReturnType<typeof cabinetSize> };
 
 /** Zoomed right out: a tinted slab with an accent, enough to tell a patch panel from a server. */
 const FAR_TINT: Partial<Record<PanelKind, readonly [body: string, accent: string]>> = {
@@ -152,7 +172,7 @@ function FarBlock({ p, type, id }: { p: { x: number; y: number; w: number; h: nu
  * only the transform wrapper — not N racks × M devices of innerHTML art.
  */
 const RowScene = memo(function RowScene({
-  cols, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
+  layout, index, span, cols, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   dragRackId, dimmedId, tier, portsByDevice, onDevDown, onReorder,
   selectedCableId, hiddenCableId, onCableDown,
 }: {
@@ -160,6 +180,9 @@ const RowScene = memo(function RowScene({
   /** The cable currently in the user's hand; the live overlay draws it instead. */
   hiddenCableId: string | null;
   onCableDown: (e: React.PointerEvent, id: string) => void;
+  layout: RowLayout;
+  index: AreaIndex;
+  span: RackSpan;
   cols: Col[];
   devices: Device[];
   cables: RackCable[];
@@ -197,26 +220,42 @@ const RowScene = memo(function RowScene({
   // only cabled when the rear face is shown.
   const portCenter = new Map<string, { x: number; y: number }>();
   const deviceCenter = new Map<string, { x: number; y: number }>();
-  const rackOf = new Map<string, string>();
+  const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
+  const shown = new Map(cols.map((c) => [c.rack.id, c]));
+  const zoneOf = new Map(layout.zones.map((z) => [z.area.id, z]));
   for (const c of cols) {
     for (const d of devices) {
       if (d.rackId !== c.rack.id || d.ru == null) continue;
       const isRear = slotOf(d).side === 'rear';
       if (isRear && !showRear) continue;
       const colX = isRear ? c.rearX : c.frontX;
-      const origin = bayOrigin(colX);
+      const origin = bayOrigin(colX, c.y);
       const r = deviceRect(c.rack, d);
       const panel = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
       deviceCenter.set(d.id, { x: panel.x + panel.w / 2, y: panel.y + panel.h / 2 });
       for (const j of devicePortLayout(d, panel)) {
         portCenter.set(`${d.id}:${j.ifaceId}`, { x: j.x + j.w / 2, y: j.y + j.h / 2 });
       }
-      rackOf.set(d.id, c.rack.id);
     }
   }
 
-  const renderFace = (rack: Rack, originX: number, face: 'front' | 'rear') => {
-    const origin = bayOrigin(originX);
+  /** The end of a cable to another area: from its port out of the room, if its rack is shown. */
+  const exitOf = (end: RackCable['aEnd'], far: RackCable['bEnd'], lane: number): { d: string; at: { x: number; y: number }; side: ExitSide; wallX: number } | null => {
+    const at = portCenter.get(`${end.deviceId}:${end.ifaceId}`) ?? deviceCenter.get(end.deviceId);
+    const col = shown.get(rackOf.get(end.deviceId) ?? '');
+    const [home, away] = [index.areaOf(rackOf.get(end.deviceId)), index.areaOf(rackOf.get(far.deviceId))];
+    const zone = home && zoneOf.get(home.id);
+    if (!at || !col || !zone || !home || !away) return null;
+    const side = index.areas.indexOf(away) < index.areas.indexOf(home) ? 'left' : 'right';
+    const wallX = side === 'left' ? zone.x : zone.x + zone.w;
+    const rear = slotOf(devices.find((d) => d.id === end.deviceId)!).side === 'rear';
+    return { d: exitPath(at, { offsetX: rear ? col.rearX : col.frontX, size: col.size }, side, wallX, lane), at, side, wallX };
+  };
+  const sleeves = new Map<string, string>();
+
+  const renderFace = (col: Col, originX: number, face: 'front' | 'rear') => {
+    const { rack, y: top } = col;
+    const origin = bayOrigin(originX, top);
     const bayH = rack.ruHeight * U_PX;
     const size = cabinetSize(rack);
     return (
@@ -233,7 +272,7 @@ const RowScene = memo(function RowScene({
             ruHeight: rack.ruHeight,
             face,
             x: originX,
-            y: 0,
+            y: top,
             width: size.width,
             height: size.height,
             bayX: origin.x,
@@ -241,13 +280,16 @@ const RowScene = memo(function RowScene({
             bayW: BAY_W,
             bayH,
             active: rack.id === activeRackId,
-            title: true,
+            title: false, // its sign above it, which is readable at any zoom
           }).join(''),
         }} />
+        <text x={originX + size.width - 6} y={top - 7} textAnchor="end" fontSize={14} fontFamily="var(--font-ui)" fill="var(--chrome-fg-muted)">
+          {face === 'front' ? 'Front' : 'Rear'}
+        </text>
         {dragRackId === rack.id && (
           <rect
             x={originX + 5}
-            y={5}
+            y={top + 5}
             width={size.width - 10}
             height={size.height - 10}
             rx={8}
@@ -353,14 +395,18 @@ const RowScene = memo(function RowScene({
 
   return (
     <>
-      {cols.map((c, i) => {
+      <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: roomParts(layout, ROOM, 'var(--canvas-bg)', span) }} />
+      {cols.map((c) => {
         const b = rackBudget(c.rack, devices);
-        const bayH = c.rack.ruHeight * U_PX;
-        const groupRight = (showRear ? c.rearX : c.frontX) + c.size.width;
+        const mates = index.areaOf(c.rack.id)?.racks ?? cols.map((x) => x.rack);
+        const i = mates.indexOf(c.rack);
+        // On the floor there is the floor line to clear; under a wall rack there is wall.
+        const under = c.y + c.size.height + (isOnWall(c.rack) ? 0 : FLOOR_H + 4);
+        const groupRight = c.rearX + c.size.width;
         return (
           <g key={c.rack.id}>
-            {renderFace(c.rack, c.frontX, 'front')}
-            {showRear && renderFace(c.rack, c.rearX, 'rear')}
+            {renderFace(c, c.frontX, 'front')}
+            {c.rearX !== c.frontX && renderFace(c, c.rearX, 'rear')}
             {/* reorder chevrons over the rack group — real buttons: keyboard
                 reachable (Enter/Space), 24px hit target, not just a 13px glyph */}
             {i > 0 && (
@@ -374,11 +420,11 @@ const RowScene = memo(function RowScene({
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onReorder(c.rack.id, -1); }
                 }}
               >
-                <rect x={c.frontX} y={c.size.height + 2} width={24} height={20} fill="transparent" />
-                <text x={c.frontX + 10} y={c.size.height + 14} fontSize={13} fill="var(--accent)">◀</text>
+                <rect x={c.frontX} y={under + 2} width={24} height={20} fill="transparent" />
+                <text x={c.frontX + 10} y={under + 14} fontSize={13} fill="var(--accent)">◀</text>
               </g>
             )}
-            {i < cols.length - 1 && (
+            {i < mates.length - 1 && (
               <g
                 role="button"
                 tabIndex={0}
@@ -389,12 +435,12 @@ const RowScene = memo(function RowScene({
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onReorder(c.rack.id, 1); }
                 }}
               >
-                <rect x={groupRight - 24} y={c.size.height + 2} width={24} height={20} fill="transparent" />
-                <text x={groupRight - 16} y={c.size.height + 14} fontSize={13} fill="var(--accent)">▶</text>
+                <rect x={groupRight - 24} y={under + 2} width={24} height={20} fill="transparent" />
+                <text x={groupRight - 16} y={under + 14} fontSize={13} fill="var(--accent)">▶</text>
               </g>
             )}
             {/* whole-rack budget under the front column */}
-            <text x={bayOrigin(c.frontX).x} y={FRAME_PAD + bayH + 16} fontSize={10} fontFamily="var(--font-mono)" fill={b.overWatts || b.overWeight || b.overDepth ? '#dc2626' : 'var(--chrome-fg-muted)'}>
+            <text x={bayOrigin(c.frontX).x} y={under + 15} fontSize={10} fontFamily="var(--font-mono)" fill={b.overWatts || b.overWeight || b.overDepth ? '#dc2626' : 'var(--chrome-fg-muted)'}>
               {b.usedU}/{c.rack.ruHeight}U · {b.freeU} free{b.maxWatts != null ? ` · ${b.watts}/${b.maxWatts}W` : b.watts ? ` · ${b.watts}W` : ''}{b.maxWeightKg != null ? ` · ${b.weightKg}/${b.maxWeightKg}kg` : ''}
             </text>
           </g>
@@ -403,12 +449,23 @@ const RowScene = memo(function RowScene({
 
       {/* cables — intra-rack bow, cross-rack arc up and over the gap */}
       {cables.map((c, idx) => {
+        if (c.id === hiddenCableId) return null;
+        if (index.apart(rackOf.get(c.aEnd.deviceId), rackOf.get(c.bEnd.deviceId))) {
+          const ends = [exitOf(c.aEnd, c.bEnd, idx), exitOf(c.bEnd, c.aEnd, idx)].filter((x) => x !== null);
+          for (const e of ends) sleeves.set(`${e.side}${e.wallX}`, sleevePart(e.side, e.wallX, ROOM));
+          return ends.length ? renderCable(c, ends.map((e) => e.d).join(' '), ends.map((e) => e.at)) : null;
+        }
         const pa = portCenter.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`) ?? deviceCenter.get(c.aEnd.deviceId);
         const pb = portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
         if (!pa || !pb) return null;
-        if (c.id === hiddenCableId) return null;
         const crossRack = rackOf.get(c.aEnd.deviceId) !== rackOf.get(c.bEnd.deviceId);
-        const { d } = cablePath(pa, pb, idx, crossRack);
+        return renderCable(c, cablePath(pa, pb, idx, crossRack).d, [pa, pb]);
+      })}
+      <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: [...sleeves.values()].join('') }} />
+    </>
+  );
+
+  function renderCable(c: RackCable, d: string, plugs: { x: number; y: number }[]) {
         const sel = c.id === selectedCableId;
         const w = sel ? 4.4 : 3;
         return (
@@ -424,16 +481,16 @@ const RowScene = memo(function RowScene({
             <path d={d} fill="none" stroke="#f8fafc" strokeWidth={w + 2.2} strokeLinecap="round" opacity={0.82} pointerEvents="none" />
             <path d={d} fill="none" stroke={c.color} strokeWidth={w} strokeLinecap="round" pointerEvents="none" />
             <path d={d} fill="none" stroke="#ffffff" strokeWidth={0.8} strokeLinecap="round" opacity={0.45} pointerEvents="none" />
-            <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: [pa, pb].map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
+            <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => plugPart(q.x, q.y, c.color, sel ? 1.2 : 1)).join('') }} />
           </g>
         );
-      })}
-    </>
-  );
+  }
 });
 
+const NO_AREAS: readonly RackArea[] = [];
+
 export function RackRow({
-  racks, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
+  racks, index: given, areas = NO_AREAS, onShowArea, alone = false, onPlaceRack, onMoveArea, onNewArea, devices, cables, activeRackId, selectedId, selectedIds, searchHits, showRear, colorBy, failure,
   onFocusRack, onSelect, onReorder, onMoveDeviceToRack, cabling: host, gestureApi,
   selectedCableId = null, onSelectCable, cableActions, aimAt, onPlace, reveal,
 }: RackRowProps) {
@@ -444,19 +501,30 @@ export function RackRow({
 
   // Front (and optionally rear) column per rack, laid out left-to-right.
   // Memoized so the RowScene's props hold identity across viewport frames.
-  const { cols, width, height } = useMemo(() => {
-    let x = 0;
-    let h = 0;
-    const cs: Col[] = racks.map((rack) => {
-      const size = cabinetSize(rack);
-      const frontX = x;
-      const rearX = showRear ? x + size.width + FACE_GAP : x;
-      x = (showRear ? rearX + size.width : frontX + size.width) + RACK_GUTTER;
-      h = Math.max(h, size.height);
-      return { rack, frontX, rearX, size };
-    });
-    return { cols: cs, width: Math.max(0, x - RACK_GUTTER), height: h };
-  }, [racks, showRear]);
+  const index = useMemo(() => given ?? rackAreas(racks, []), [given, racks]);
+  const { layout, cols, span } = useMemo(() => {
+    // A cabinet fixed to a wall has no rear to look at, unless something is mounted there.
+    const behind = new Set(devices.filter((d) => d.ru != null && slotOf(d).side === 'rear').map((d) => d.rackId));
+    const rear = (r: Rack) => showRear && (!isShutBehind(r) || behind.has(r.id));
+    const span: RackSpan = (r, w) => (rear(r) ? w * 2 + FACE_GAP : w);
+    const row = rowLayout(racks, areas, span);
+    const cs: Col[] = row.placements.map(({ rack, offsetX, y, size }) => ({
+      rack, frontX: offsetX, rearX: rear(rack) ? offsetX + size.width + FACE_GAP : offsetX, y, size,
+    }));
+    return { layout: row, cols: cs, span };
+  }, [racks, areas, devices, showRear]);
+  const { width, height } = layout;
+  /** How many rows of cable signs the tallest area sign has. */
+  const signRows = useMemo(
+    () =>
+      Math.max(0, ...areas.map((a) => {
+        const runs = groupRuns(index, a, runsOut(index, new Set(a.racks.map((r) => r.id)), devices, cables));
+        const left = runs.filter((g) => g.side === 'left').length;
+        return Math.max(left, runs.length - left);
+      })),
+    [areas, index, devices, cables],
+  );
+  const svgH = height + FLOOR_H + 26;
 
   // ── Pan / zoom viewport ─────────────────────────────────────────────────────
   const containerRef = useRef<HTMLDivElement>(null);
@@ -504,7 +572,8 @@ export function RackRow({
     [cols, devices, showRear],
   );
   const cabling = useCabling({ ports: portTargets, boxes, devices, cables, scaleRef: vpRef, host });
-  const content = { w: width, h: height + 18 };
+  // Drawn left and right of the racks, and above them: walls, and the ceiling of each area.
+  const edge = areas.length > 0 ? { side: 8, top: AREA_TOP } : { side: 44, top: 44 };
   const rect = () => containerRef.current?.getBoundingClientRect();
 
   /** The user has panned or zoomed: resizes must not take that view away. ⊡ re-arms it. */
@@ -512,14 +581,17 @@ export function RackRow({
   function fitNow() {
     userAdjusted.current = false;
     const r = rect();
-    if (r) setVp(fit(content.w, content.h, r.width, r.height));
+    if (!r) return;
+    const head = areas.length > 0 ? signsHeight(signRows) : 14;
+    const v = fit(width + edge.side * 2, svgH + edge.top, r.width, r.height - head, r.width < 500 ? 10 : 24);
+    setVp({ scale: v.scale, tx: v.tx + edge.side * v.scale, ty: v.ty + head + edge.top * v.scale });
   }
   // Fit on first mount (content + container measured by then), and whenever the row gets
   // longer or shorter — a rack you just added must not appear off-screen.
   useEffect(() => {
     fitNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [racks.length, showRear]);
+  }, [racks.length, areas.length, alone && areas[0]?.id, showRear]);
   // Find jumped to a device: zoom in far enough to read it, unless it already is in view.
   const revealed = useRef(reveal?.tick);
   useEffect(() => {
@@ -599,12 +671,12 @@ export function RackRow({
     for (const c of cols) {
       let colX: number | null = null;
       if (p.x >= c.frontX && p.x <= c.frontX + c.size.width) colX = c.frontX;
-      else if (showRear && p.x >= c.rearX && p.x <= c.rearX + c.size.width) colX = c.rearX;
+      else if (c.rearX !== c.frontX && p.x >= c.rearX && p.x <= c.rearX + c.size.width) colX = c.rearX;
       if (colX == null) continue;
-      const origin = bayOrigin(colX);
+      const origin = bayOrigin(colX, c.y);
       // Outside the bay vertically (rack title, budget line) is NOT a target —
       // clamping here would show a confident preview the user isn't aiming at.
-      if (p.y < origin.y || p.y > origin.y + c.rack.ruHeight * U_PX) return null;
+      if (p.y < origin.y || p.y > origin.y + c.rack.ruHeight * U_PX) continue;
       const fromTop = Math.floor((p.y - origin.y) / U_PX);
       const u = Math.max(1, Math.min(c.rack.ruHeight, c.rack.ruHeight - fromTop));
       return { col: c, u };
@@ -623,13 +695,13 @@ export function RackRow({
   const aimFrom = (clientX: number, clientY: number): Landing | null => {
     const t = hitTarget(clientX, clientY);
     if (!t || !aimAt) return null;
-    const rear = showRear && svgPoint(clientX, clientY).x >= t.col.rearX;
+    const rear = t.col.rearX !== t.col.frontX && svgPoint(clientX, clientY).x >= t.col.rearX;
     return aimAt(t.col.rack.id, rear ? 'rear' : 'front', t.u);
   };
   const renderAimed = () => {
     const col = aimed && cols.find((c) => c.rack.id === aimed.rackId);
     if (!aimed || !col) return null;
-    const origin = bayOrigin(aimed.slot.side === 'rear' ? col.rearX : col.frontX);
+    const origin = bayOrigin(aimed.slot.side === 'rear' ? col.rearX : col.frontX, col.y);
     const r = landingRect(col.rack, aimed);
     const color = aimed.ok ? '#22c55e' : '#ef4444';
     const k = 1 / vp.scale; // label stays readable at fit zoom
@@ -970,9 +1042,13 @@ export function RackRow({
     const find = (key: string) => portTargets.find((p) => portKey(p) === key);
     const a = find(portKey(c.aEnd));
     const b = find(portKey(c.bEnd));
-    if (!a || !b) return null;
     const rackOf = (id: string) => devices.find((d) => d.id === id)?.rackId;
-    const { control } = cablePath(portCenter(a), portCenter(b), i, rackOf(a.deviceId) !== rackOf(b.deviceId));
+    const one = a ?? b;
+    if (!one) return null;
+    const apart = index.apart(rackOf(c.aEnd.deviceId), rackOf(c.bEnd.deviceId));
+    if (!apart && (!a || !b)) return null;
+    // Between two areas there is no middle to hang on: the end that is shown carries them.
+    const control = apart ? portCenter(one) : cablePath(portCenter(a!), portCenter(b!), i, rackOf(a!.deviceId) !== rackOf(b!.deviceId)).control;
     return {
       cable: c,
       box: { x: control.x * vp.scale + vp.tx - 10, y: control.y * vp.scale + vp.ty - 10, width: 20, height: 20 },
@@ -990,7 +1066,7 @@ export function RackRow({
     if (!drag || !t) return null;
     const col = cols.find((c) => c.rack.id === t.rackId);
     if (!col) return null;
-    const origin = bayOrigin(t.colX);
+    const origin = bayOrigin(t.colX, col.y);
     const y = origin.y + (col.rack.ruHeight - (t.u + drag.span - 1)) * U_PX;
     const h = drag.span * U_PX;
     const color = t.ok ? '#22c55e' : '#f59e0b';
@@ -1063,14 +1139,17 @@ export function RackRow({
       <svg
         ref={svgRef}
         width={width}
-        height={height + 18}
+        height={svgH}
         className={styles.svg}
-        style={{ transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
+        style={{ overflow: 'visible', transformOrigin: '0 0', transform: `translate3d(${vp.tx}px, ${vp.ty}px, 0) scale(${vp.scale})` }}
         role="img"
         aria-label="All racks"
       >
         <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS }} />
         <RowScene
+          layout={layout}
+          index={index}
+          span={span}
           cols={cols}
           devices={devices}
           cables={cables}
@@ -1095,6 +1174,28 @@ export function RackRow({
         {renderAimed()}
         {cabling.overlay(vp.scale, showsPorts(tier))}
       </svg>
+      <RowSigns
+        layout={layout}
+        index={index}
+        devices={devices}
+        cables={cables}
+        vp={vp}
+        span={span}
+        rows={signRows}
+        alone={alone}
+        svgPoint={svgPoint}
+        onFocusRack={onFocusRack}
+        onShowArea={(area, only) => {
+          const zone = layout.zones.find((z) => z.area.id === area.id);
+          const r = rect();
+          if (only || !zone || !r) return onShowArea?.(area, only);
+          userAdjusted.current = true;
+          setVp((v) => revealBox(v, { x: zone.x, y: -AREA_TOP, w: zone.w, h: height + AREA_TOP }, r.width, r.height));
+        }}
+        onPlaceRack={onPlaceRack}
+        onMoveArea={onMoveArea}
+        onNewArea={onNewArea}
+      />
       {cableActions &&
         machine.current.phase === 'idle' &&
         !cabling.armed &&

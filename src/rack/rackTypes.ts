@@ -59,13 +59,13 @@ export const RACK_PRESETS: readonly RackPreset[] = [
     hint: 'Open relay rack (telco / patching)',
   },
   {
-    id: 'wall-12u',
-    label: '12U · 19" wall-mount',
-    ruHeight: 12,
-    postType: 'wall',
-    widthIn: 19,
-    hint: 'Small office / closet · ~400 mm usable',
-    depthMm: 400,
+    id: 'wide-42u',
+    label: '42U · 23" 4-post',
+    ruHeight: 42,
+    postType: 'four-post',
+    widthIn: 23,
+    hint: 'Wide (carrier / 23") cabinet · ~900 mm usable',
+    depthMm: 900,
   },
   {
     id: 'wall-6u',
@@ -77,15 +77,55 @@ export const RACK_PRESETS: readonly RackPreset[] = [
     depthMm: 300,
   },
   {
-    id: 'wide-42u',
-    label: '42U · 23" 4-post',
-    ruHeight: 42,
-    postType: 'four-post',
-    widthIn: 23,
-    hint: 'Wide (carrier / 23") cabinet · ~900 mm usable',
-    depthMm: 900,
+    id: 'wall-9u',
+    label: '9U · 19" wall-mount',
+    ruHeight: 9,
+    postType: 'wall',
+    widthIn: 19,
+    hint: 'One floor of a small office · ~400 mm usable',
+    depthMm: 400,
+  },
+  {
+    id: 'wall-12u',
+    label: '12U · 19" wall-mount',
+    ruHeight: 12,
+    postType: 'wall',
+    widthIn: 19,
+    hint: 'Small office / closet · ~400 mm usable',
+    depthMm: 400,
+  },
+  {
+    id: 'wall-15u',
+    label: '15U · 19" wall-mount',
+    ruHeight: 15,
+    postType: 'wall',
+    widthIn: 19,
+    hint: 'A floor with cameras and Wi-Fi · ~500 mm usable',
+    depthMm: 500,
+  },
+  {
+    id: 'wall-18u',
+    label: '18U · 19" wall-mount',
+    ruHeight: 18,
+    postType: 'wall',
+    widthIn: 19,
+    hint: 'About the most that goes on a wall · ~550 mm usable',
+    depthMm: 550,
+  },
+  {
+    id: 'wall-open-12u',
+    label: '12U · 19" open wall frame',
+    ruHeight: 12,
+    postType: 'wall',
+    widthIn: 19,
+    hint: 'Bare frame, for a room that is locked · ~450 mm usable',
+    depthMm: 450,
   },
 ] as const;
+
+/** The kinds of rack that stand on the floor, and those that hang on a wall. */
+export const FLOOR_PRESETS = RACK_PRESETS.filter((p) => p.postType !== 'wall');
+export const WALL_PRESETS = RACK_PRESETS.filter((p) => p.postType === 'wall');
 
 export const DEFAULT_RACK_PRESET: RackPreset = RACK_PRESETS[0]!;
 

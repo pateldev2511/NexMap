@@ -630,6 +630,24 @@ picture('rack-3d', async (page) => {
   return { ...b, height: b.height - 60 };
 }, { width: 1440, height: 900, scale: 1.7 });
 
+const SITE = /Small company, two rooms/;
+picture('rack-areas', async (page) => {
+  await rack(page, undefined, SITE);
+  await page.mouse.move(700, 880);
+  await wait(page, 400);
+  await fit(page);
+  return around(page, ['[data-canvas-surface]']);
+}, { width: 1440, height: 900, scale: 1.7 });
+
+picture('rack-areas-3d', async (page) => {
+  await rack(page, undefined, SITE);
+  await button(page, '3D').click();
+  await page.getByTestId('rack-3d').locator('canvas').waitFor();
+  await wait(page, 7000);
+  const b = await around(page, [page.getByTestId('rack-3d')]);
+  return { ...b, height: b.height - 60 };
+}, { width: 1440, height: 900, scale: 1.7 });
+
 picture('rack-cables', async (page) => {
   await rack(page, 'Single rack');
   await button(page, 'Cable').click();

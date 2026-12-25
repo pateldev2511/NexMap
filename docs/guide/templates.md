@@ -73,14 +73,18 @@ own, or clear them and let
 
 ## Rack examples
 
-These are complete cabinets for the [Rack Designer](racks.md). Find them on the launch screen,
+These are ready-made racks for the [Rack Designer](racks.md). Find them on the launch screen,
 in the **New project** window and on the start page of the Rack Designer, or under
 **Templates** once you have a rack. Adding one never replaces a rack
 you already have: it goes to the end of the row.
 
-*Enterprise core* and *Enterprise compute* come with two power strips and two UPS units, so
-you can see how [power that survives a failure](power.md) is set up. None of them has cables yet:
-see [Cable a rack](cabling.md).
+**Several racks and areas** are whole sites: a floor rack here, a small rack on a wall there, each in its
+[area](areas.md), with cables in and between them. The last five in the table are these. The names in
+them are invented, so change them to yours.
+
+The others are one cabinet each, without cables: see [Cable a rack](cabling.md). *Enterprise core* and
+*Enterprise compute* come with two power strips and two UPS units, so you can see how [power that
+survives a failure](power.md) is set up.
 
 | Example | What is in it |
 | --- | --- |
@@ -91,3 +95,8 @@ see [Cable a rack](cabling.md).
 | **Enterprise core (42U)** | Redundant core + distribution, routers, firewalls, LBs |
 | **Enterprise compute (42U)** | Top-of-rack switching, blade chassis, hosts, dual SAN |
 | **Enterprise edge (42U open)** | Open 2-post: border routers, firewalls, fiber, VPN/IDS |
+| **Small company, two rooms** | A floor rack in the server room and a small one on the wall at reception |
+| **Office on two floors** | One wall cabinet on each floor, joined by two cables up the riser |
+| **Shop with a back office** | The main cabinet on the back office wall, and a small one by the tills |
+| **School with four areas** | A comms room, and wall cabinets in the library, the science block and the sports hall |
+| **Warehouse and its office** | An open frame on the office wall, and two small cabinets among the shelves |

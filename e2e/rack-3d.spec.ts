@@ -138,3 +138,30 @@ test('3D: a sideways two-finger swipe turns the room', async ({ page }) => {
   for (let i = 0; i < 6; i++) await page.mouse.wheel(40, 2);
   await expect.poll(async () => Math.abs((await x()) - before)).toBeGreaterThan(20);
 });
+
+test('3D: each area is a room, and a wall rack hangs above the gear on the floor', async ({ page }) => {
+  await page.getByRole('button', { name: 'New', exact: true }).first().click();
+  await page.getByRole('radio', { name: /^Racks/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Small company, two rooms/ }).click();
+  const discard = page.getByRole('button', { name: /don.t save|discard/i });
+  if (await discard.isVisible().catch(() => false)) await discard.click();
+  await expect(page.getByRole('region', { name: 'Area: Reception' })).toBeVisible();
+  await page.getByRole('button', { name: /^3D$/ }).click();
+  await expect(page.getByTestId('rack-3d').locator('canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'front', exact: true }).click();
+  const heights = () =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        __nexmap: { getState(): { devicesAll(): { id: string; name: string; interfaces?: { id: string }[] }[] } };
+        __rack3d?: { portClient(k: string): { x: number; y: number } | null };
+      };
+      const at = (name: string) => {
+        const d = w.__nexmap.getState().devicesAll().find((x) => x.name === name);
+        return d ? w.__rack3d?.portClient(`${d.id}:${d.interfaces![0]!.id}`) ?? null : null;
+      };
+      const [floor, wall] = [at('core-sw'), at('reception-sw')];
+      return floor && wall ? { up: floor.y - wall.y, across: wall.x - floor.x } : null;
+    });
+  await expect.poll(async () => (await heights())?.up ?? 0, { timeout: 60_000 }).toBeGreaterThan(60);
+  expect((await heights())!.across).toBeGreaterThan(100);
+});

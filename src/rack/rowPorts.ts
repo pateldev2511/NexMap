@@ -22,6 +22,8 @@ export interface PortCol {
   rack: Rack;
   frontX: number;
   rearX: number;
+  /** Top of the cabinet. */
+  y: number;
 }
 
 /**
@@ -45,7 +47,7 @@ export function rowPortTargets(
       const face = slot.side ?? 'front';
       if (face === 'rear' && !showRear) continue;
       const colX = face === 'rear' ? col.rearX : col.frontX;
-      const origin = bayOrigin(colX);
+      const origin = bayOrigin(colX, col.y);
       const r = deviceRect(col.rack, d);
       const panel: Rect = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
       for (const pr of devicePortLayout(d, panel)) {
@@ -91,7 +93,7 @@ export function rowDeviceBoxes(
       if (d.rackId !== col.rack.id || d.ru == null) continue;
       const slot = slotOf(d);
       if (slot.mount === 'rail' || (slot.side === 'rear' && !showRear)) continue;
-      const origin = bayOrigin(slot.side === 'rear' ? col.rearX : col.frontX);
+      const origin = bayOrigin(slot.side === 'rear' ? col.rearX : col.frontX, col.y);
       const r = deviceRect(col.rack, d);
       out.push({ id: d.id, box: { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h } });
     }

@@ -49,6 +49,7 @@ const cols = (racks: Rack[]): PortCol[] =>
     rack: r,
     frontX: i * 700,
     rearX: i * 700 + cabinetSize(r).width + 20,
+    y: 0,
   }));
 
 describe('rowPortTargets', () => {

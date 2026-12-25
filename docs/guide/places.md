@@ -17,8 +17,6 @@ and the floor plan on a third, and hide what you don't need.
   checks still look at it.
 - **The lock** stops anything on the layer from being moved or deleted.
 - **The arrows** change the order. A layer higher in the list lies on top.
-- **Inside**, below the list, moves the place you picked, with all that is in it, into another
-  one, or to the top.
 - **The cross** deletes a layer. What was on it moves to another layer, and nothing is lost.
   A project always has at least one layer.
 
@@ -45,7 +43,8 @@ The list is at the bottom left in the Network Designer. In the Rack Designer it 
 ### Say where something stands
 
 - **A rack**: select nothing in the [Rack Designer](racks.md#start-with-a-rack) and choose its
-  **Place**.
+  **Area**. Racks in one room stand together in the row: see [Wall racks and
+  areas](areas.md#areas).
 - **A device**: choose its **Place** in the Inspector, under **Location & Notes**. The field is
   there once the project has a location. A device in a rack stands where its rack does, unless
   you say otherwise.
@@ -71,6 +70,8 @@ that is already there.
 - **+** adds a site, and the **+** in a row adds a place inside that one. The kinds are
   **site**, **building**, **floor**, **room** and **row**.
 - Change a kind with the list at the start of its row, and a name by typing.
+- **Inside**, below the list, moves the place you picked, with all that is in it, into another
+  one, or to the top.
 - `2R 5D` in a row means that two racks and five devices are there.
 - **The cross** deletes a place that is empty. If something is still in it, NexMap says
   what.
@@ -81,7 +82,8 @@ that is already there.
 | --- | --- |
 | Hide or lock part of the drawing | A layer |
 | Mark an area on the drawing | A [zone](notes.md#zones) |
-| Record the room of a device or a rack | Its **Place** |
+| Group racks by room, with cables between them | An [area](areas.md) |
+| Record the room of a device | Its **Place** |
 | Note where something is in your own words | The device's **Location** field |
 | Get full port addresses for cables and labels | A site in **Locations** |
 | See the design by site | [Color by](views.md#colour-the-diagram) Site |

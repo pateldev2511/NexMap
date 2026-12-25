@@ -88,6 +88,7 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | --- | --- |
 | **Capacity limit exceeded** | The rack is over its power or weight cap. Move something out |
 | **Gear deeper than the rack**, **Front and rear gear too deep together** | Move it, or check the depths |
+| **Gear deeper than the wall cabinet**, **Gear too heavy for the wall cabinet**, **What the wall can hold is not known**, **Gear behind a wall cabinet** | See [racks on a wall](areas.md#what-nexmap-checks) |
 | **Depth not checked** for some units | **Fill depths**, or type the depth |
 | **A/B power imbalance** | **Balance now** moves devices with one cord to the other feed |
 | **single-corded devices** | They go dark with their feed. Give them a second cord if they have one |
@@ -99,6 +100,7 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | **Cable manager over capacity** | Add another, or a higher one |
 | **Dense gear without a cable manager** | Put one near it |
 | **Cable length suggestions** | **Auto-length** |
+| **… between areas without a length** | [Measure the way they take](areas.md#cables-between-areas). **Type a length** selects the first |
 | **Cabling health needs review** | Read [the finding](findings.md#cabling-in-racks) |
 | **… fight the airflow** | See [Airflow](#airflow) |
 | **Missing asset tag**, **Hardware model not set** | Fill them in for the selected device |
@@ -106,5 +108,5 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | **A designed link has no cabling**, **A patched circuit is undocumented**, **A cable goes nowhere** | [The cabling and the diagram differ](cabling.md#does-the-cabling-match-the-diagram) |
 | **Rack plan looks healthy** | Nothing to do |
 
-**Fix all safe** fills in all missing cable lengths. The buttons **Fix power** and **Add
+**Fix all safe** fills in the missing cable lengths that can be estimated. The buttons **Fix power** and **Add
 asset tags** at the top lead to the next thing of their kind.

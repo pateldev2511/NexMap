@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { estimateCableLengthFt, roundUpToStockFt, STOCK_LENGTHS_FT } from './cableLength';
+import { rackAreas } from './areas';
 import { useProjectStore } from '@/store/projectStore';
 import type { Device, Rack } from '@/model/types';
 
@@ -23,19 +24,19 @@ describe('estimateCableLengthFt', () => {
   const r2 = rack('r2', 1);
 
   it('returns null when an endpoint is not mounted', () => {
-    expect(estimateCableLengthFt(dev({ rackId: 'r1', ru: 10 }), dev({ ru: undefined }), [r1])).toBeNull();
+    expect(estimateCableLengthFt(dev({ rackId: 'r1', ru: 10 }), dev({ ru: undefined }), rackAreas([r1], []))).toBeNull();
   });
 
   it('intra-rack short run rounds to a small stocked length', () => {
     const a = dev({ rackId: 'r1', ru: 10 });
     const b = dev({ rackId: 'r1', ru: 12 });
-    expect(estimateCableLengthFt(a, b, [r1])).toBe(5); // ~3ft slack + tiny vertical → 5
+    expect(estimateCableLengthFt(a, b, rackAreas([r1], []))).toBe(5); // ~3ft slack + tiny vertical → 5
   });
 
   it('cross-rack run is longer than the same span intra-rack', () => {
     const a = dev({ rackId: 'r1', ru: 10 });
-    const sameRack = estimateCableLengthFt(a, dev({ rackId: 'r1', ru: 20 }), [r1, r2])!;
-    const crossRack = estimateCableLengthFt(a, dev({ rackId: 'r2', ru: 20 }), [r1, r2])!;
+    const sameRack = estimateCableLengthFt(a, dev({ rackId: 'r1', ru: 20 }), rackAreas([r1, r2], []))!;
+    const crossRack = estimateCableLengthFt(a, dev({ rackId: 'r2', ru: 20 }), rackAreas([r1, r2], []))!;
     expect(crossRack).toBeGreaterThan(sameRack);
   });
 });

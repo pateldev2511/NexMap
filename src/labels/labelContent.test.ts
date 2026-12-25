@@ -40,7 +40,7 @@ describe('cable labels', () => {
     const items = buildLabels(ix, 'cables', all, DEFAULT_FIELDS);
     expect(items).toHaveLength(6);
     const x = items.filter((i) => i.id.startsWith('c1'));
-    expect(text(x[0]!)).toEqual(['X-1', 'B-SW  Gi0/1', 'To SW01  Gi1/0/2', 'Blue  10 ft', 'Rack B  U5', 'To Rack A  U10-U11']);
+    expect(text(x[0]!)).toEqual(['X-1', 'B-SW  Gi0/1', 'To SW01  Gi1/0/2', 'Blue  10 ft', 'Rack B  U5', 'To Rack A, 28  U10-U11']);
     expect(text(x[1]!)).toEqual(['X-1', 'SW01  Gi1/0/2', 'To B-SW  Gi0/1', 'Blue  10 ft', 'Rack A  U10-U11', 'To Rack B  U5']);
   });
 

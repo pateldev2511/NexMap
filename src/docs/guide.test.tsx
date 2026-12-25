@@ -38,6 +38,9 @@ import { LOCATION_KINDS } from '@/model/location';
 import { parseRuleIntent } from '@/model/ruleIntent';
 import { DEVICE_TYPES, MAX_RACK_UNITS } from '@/model/schema';
 import { buildTemplate } from '@/model/templates';
+import { NO_AREA } from '@/rack/areas';
+import { LENGTH_UNKNOWN } from '@/rack/buildRackSvg';
+import { WALL_PRESETS } from '@/rack/rackTypes';
 import { LIMITS, MAX_NAME, MAX_NAMED } from '@/persistence/snapshotModel';
 import { MIN_PASSWORD } from '@/persistence/vault';
 import { MAX_QTY, parsePartsList } from '@/rack/partsList';
@@ -268,6 +271,7 @@ describe('what the app offers is in the guide', () => {
     covers('views.md', 'ways to colour the diagram', COLOUR_BY.map((c) => c.label));
     covers('racks.md', 'ways to colour a rack', COLOR_BY_MODES.map((c) => c.label));
     covers('places.md', 'kinds of place', LOCATION_KINDS);
+    covers('areas.md', 'words for walls and areas', ['On the floor', 'On a wall', 'How it is built', NO_AREA, LENGTH_UNKNOWN, 'New area…', 'One area', ...WALL_PRESETS.map((p) => `${p.ruHeight}U`)]);
     covers('versions.md', 'reasons a version is kept', [...source('persistence/snapshotModel.ts').matchAll(/^ {2}'?(?:auto|opened|before-[a-z]+)'?: '([^']+)'/gm)].map((m) => m[1]!));
     covers('labels.md', 'fields of a label', Object.values(FIELD_CHOICES).flat().map((f) => f.label));
     covers('configurations.md', 'configuration syntaxes', CONFIG_SYNTAXES.flatMap((s) => [s.label, `.${s.ext}`]));

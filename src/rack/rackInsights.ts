@@ -6,6 +6,8 @@
  */
 import type { Device, Link, Rack, RackCable, ValidationIssue } from '@/model/types';
 import { reconcile } from './reconcile';
+import { rackAreas, type AreaIndex } from './areas';
+import { isOnWall, isShutBehind } from './wall';
 import { fleetBudget, rackBudget } from './rackBudget';
 import { pduFeedCoverage, powerFeedAnalysis } from './rackPower';
 import { airflowViolations } from './rackAirflow';
@@ -22,6 +24,7 @@ export type RackInsightAction =
   | 'balance-power'
   | 'fill-depths'
   | 'go-to-u'
+  | 'measure-cable'
   | 'review-cabling'
   | 'review-health'
   | 'review-pdu'
@@ -54,6 +57,8 @@ export interface RackInsightsInput {
   links?: Link[];
   activeRackId?: string;
   selectedDeviceId?: string | null;
+  /** The racks by area. Cables between two areas get no estimated length. */
+  areas?: AreaIndex;
 }
 
 const rank: Record<RackInsightSeverity, number> = {
@@ -62,6 +67,8 @@ const rank: Record<RackInsightSeverity, number> = {
   info: 2,
   ok: 3,
 };
+
+const kg = (n: number): string => `${Math.round(n * 10) / 10} kg`;
 
 function deviceName(devices: Device[], id: string): string {
   return devices.find((d) => d.id === id)?.name ?? id;
@@ -90,6 +97,7 @@ export function rackInsights({
   links,
   activeRackId,
   selectedDeviceId,
+  areas = rackAreas(racks, []),
 }: RackInsightsInput): RackInsight[] {
   const insights: RackInsight[] = [];
   const selected = selectedDeviceId ? devices.find((d) => d.id === selectedDeviceId) : undefined;
@@ -102,10 +110,14 @@ export function rackInsights({
       const b = rackBudget(r, devices);
       return b.overWatts || b.overWeight;
     });
+    const b = over && rackBudget(over, devices);
+    const heavy = over && b!.overWeight && isOnWall(over);
     insights.push({
       id: `capacity-${over?.id ?? 'fleet'}`,
-      title: 'Capacity limit exceeded',
-      detail: over ? `${over.name} is over its configured power or weight cap.` : 'One rack is over its configured cap.',
+      title: heavy ? 'Gear too heavy for the wall cabinet' : 'Capacity limit exceeded',
+      detail: heavy
+        ? `${over.name} hangs on a wall with ${kg(b!.weightKg)} of gear in it, and may hold ${kg(b!.maxWeightKg!)}. Move heavy gear to a rack on the floor.`
+        : over ? `${over.name} is over its configured power or weight cap.` : 'One rack is over its configured cap.',
       severity: 'error',
       action: 'review-rack',
       actionLabel: 'Review rack',
@@ -114,12 +126,13 @@ export function rackInsights({
   }
 
   // Depth: gear that doesn't fit front-to-rear (warn — the designer never blocks it).
-  const deep = racks.find((r) => rackBudget(r, devices).overDepth);
-  if (deep) {
+  const tooDeep = racks.filter((r) => r.depthMm && rackBudget(r, devices).overDepth);
+  // One finding for the floor racks, as before; every wall cabinet gets its own.
+  for (const deep of tooDeep.filter((r) => isOnWall(r) || r === tooDeep.find((x) => !isOnWall(x)))) {
     const b = rackBudget(deep, devices);
     insights.push({
       id: `depth-${deep.id}`,
-      title: b.tooDeep > 0 ? 'Gear deeper than the rack' : 'Front and rear gear too deep together',
+      title: b.tooDeep === 0 ? 'Front and rear gear too deep together' : isOnWall(deep) ? 'Gear deeper than the wall cabinet' : 'Gear deeper than the rack',
       detail:
         b.tooDeep > 0
           ? `${deep.name}: ${b.tooDeep} unit${b.tooDeep === 1 ? ' is' : 's are'} deeper than its ${b.depthMm} mm.`
@@ -129,6 +142,35 @@ export function rackInsights({
       actionLabel: 'Review rack',
       rackId: deep.id,
     });
+  }
+
+  // What only a rack on a wall gets wrong: what the wall holds, and gear nobody can reach.
+  for (const rack of racks.filter(isOnWall)) {
+    const b = rackBudget(rack, devices);
+    if (b.maxWeightKg == null && b.weightKg > 0) {
+      insights.push({
+        id: `wall-weight-${rack.id}`,
+        title: 'What the wall can hold is not known',
+        detail: `${rack.name} hangs on a wall with ${kg(b.weightKg)} of gear in it. Give it a weight cap, and NexMap says when it is too much. The cabinet’s maker and the wall set it.`,
+        severity: 'info',
+        action: 'review-rack',
+        actionLabel: 'Review rack',
+        rackId: rack.id,
+      });
+    }
+    const behind = devices.filter((d) => d.rackId === rack.id && d.ru != null && slotOf(d).side === 'rear' && slotOf(d).mount === 'rack');
+    if (isShutBehind(rack) && behind.length > 0) {
+      insights.push({
+        id: `wall-rear-${rack.id}`,
+        title: 'Gear behind a wall cabinet',
+        detail: `${rack.name} is fixed flat to the wall, so ${behind.length} unit${behind.length === 1 ? '' : 's'} on its rear can’t be reached. Move ${behind.length === 1 ? 'it' : 'them'} to the front.`,
+        severity: 'warn',
+        action: 'review-rack',
+        actionLabel: 'Review rack',
+        rackId: rack.id,
+        objectIds: behind.map((d) => d.id),
+      });
+    }
   }
 
   // Depth the check can't see: a rack with a depth holding full-depth gear that records
@@ -306,7 +348,22 @@ export function rackInsights({
     });
   }
 
-  const missingLength = cables.filter((c) => c.lengthFt == null);
+  const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
+  const noLength = cables.filter((c) => c.lengthFt == null);
+  const between = noLength.filter((c) => areas.apart(rackOf.get(c.aEnd.deviceId), rackOf.get(c.bEnd.deviceId)));
+  if (between.length > 0) {
+    insights.push({
+      id: 'between-lengths',
+      title: `${between.length} cable${between.length === 1 ? '' : 's'} between areas without a length`,
+      detail: 'The drawing can’t tell how far apart the rooms are. Measure the way each cable takes, and type its length.',
+      severity: 'info',
+      action: 'measure-cable',
+      actionLabel: 'Type a length',
+      cableId: between[0]!.id,
+      objectIds: between.map((c) => c.id),
+    });
+  }
+  const missingLength = noLength.filter((c) => !between.includes(c));
   if (missingLength.length > 0) {
     insights.push({
       id: 'missing-cable-lengths',

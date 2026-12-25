@@ -9,8 +9,9 @@
  * end takes any port), and each cable satisfies one link (two links ⇒ two cables). A named
  * port already held by another cable is reported as a conflict, never patched around.
  */
-import type { Device, Link, Rack, RackCable, RackCableEnd } from '@/model/types';
+import type { Device, Link, RackCable, RackCableEnd } from '@/model/types';
 import { carriesPower, misfit } from '@/model/portFit';
+import type { AreaIndex } from './areas';
 import { estimateCableLengthFt } from './cableLength';
 
 /** The Connect dialog's default swatch (CABLE_COLORS[0]). */
@@ -81,7 +82,7 @@ function labelCounter(cables: RackCable[]): () => string {
   return () => `P-${String(++n).padStart(3, '0')}`;
 }
 
-export function planPatches(devices: Device[], links: Link[], cables: RackCable[], racks: Rack[]): PatchPlan {
+export function planPatches(devices: Device[], links: Link[], cables: RackCable[], index: AreaIndex): PatchPlan {
   const byId = new Map(devices.map((d) => [d.id, d]));
   // Who holds each port: the drawn cable's label ('' when unlabelled), then this plan's.
   const used = new Map<string, string>();
@@ -186,7 +187,7 @@ export function planPatches(devices: Device[], links: Link[], cables: RackCable[
       aEnd: { deviceId: a.id, ifaceId: pa },
       bEnd: { deviceId: b.id, ifaceId: pb },
       label,
-      lengthFt: estimateCableLengthFt(a, b, racks),
+      lengthFt: estimateCableLengthFt(a, b, index),
     });
   }
   plan.noFreePort = [...short].map(([id, n]) => ({ device: byId.get(id)!, links: n }));

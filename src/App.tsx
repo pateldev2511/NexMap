@@ -233,7 +233,7 @@ export function App() {
   const [showOutline, setShowOutline] = useState(false);
   const [subnetCalc, setSubnetCalc] = useState<{ cidr?: string } | null>(null);
   const [showCompare, setShowCompare] = useState(false);
-  const [labels, setLabels] = useState<{ rackId?: string } | null>(null);
+  const [labels, setLabels] = useState<{ rackId?: string; areaId?: string } | null>(null);
   const [configs, setConfigs] = useState<{ deviceId?: string } | null>(null);
   const [safeCopy, setSafeCopy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -244,7 +244,7 @@ export function App() {
       onDialogRequest((r) => {
         if (r.dialog === 'subnet-calc') setSubnetCalc({ cidr: r.cidr });
         else if (r.dialog === 'compare') setShowCompare(true);
-        else if (r.dialog === 'labels') setLabels({ rackId: r.rackId });
+        else if (r.dialog === 'labels') setLabels({ rackId: r.rackId, areaId: r.areaId });
         else if (r.dialog === 'configs') setConfigs({ deviceId: r.deviceId });
         else if (r.dialog === 'history') setShowHistory(true);
         else if (r.dialog === 'import') setImporting({ text: r.text });
@@ -1013,7 +1013,7 @@ export function App() {
               <SubnetCalcDialog initialCidr={subnetCalc.cidr} onClose={() => setSubnetCalc(null)} />
             )}
             {showCompare && <CompareDialog onClose={() => setShowCompare(false)} />}
-            {labels && <LabelDialog rackId={labels.rackId} onClose={() => setLabels(null)} />}
+            {labels && <LabelDialog rackId={labels.rackId} areaId={labels.areaId} onClose={() => setLabels(null)} />}
             {configs && <DeviceConfigsDialog deviceId={configs.deviceId} onClose={() => setConfigs(null)} />}
             {showHistory && (
               <HistoryDialog

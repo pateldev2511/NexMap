@@ -13,7 +13,7 @@ import { NexMapLogo } from './deck/NexMapLogo';
 import { APP_VERSION } from '../model/schema';
 import { CATEGORY_LABEL, TEMPLATES, type TemplateCategory } from '../model/templates';
 import type { Designer } from '../model/projectKind';
-import { RACK_TEMPLATES } from '../rack/rackTemplates';
+import { RACK_TEMPLATES, templatesByTier } from '../rack/rackTemplates';
 import type { ProjectStart } from './firstrun/projectStart';
 import { PEN_MARKS, type PenMark } from './home/art/penMarks';
 import { DeckLauncher, ReelLightbox, type LaunchAction } from './home/HomeOverlays';
@@ -614,10 +614,14 @@ export function DesignerChooser({
                   </div>
                 );
               })}
-              <div className={styles.templateGroup}>
-                <h3 className={styles.templateGroupTitle}>Racks</h3>
+              {([
+                ['Racks · Several rooms', templatesByTier('site')],
+                ['Racks · One cabinet', RACK_TEMPLATES.filter((t) => t.tier !== 'site')],
+              ] as const).map(([title, items]) => (
+              <div key={title} className={styles.templateGroup}>
+                <h3 className={styles.templateGroupTitle}>{title}</h3>
                 <div className={styles.templateGrid}>
-                  {RACK_TEMPLATES.map((t) => (
+                  {items.map((t) => (
                     <button
                       key={t.id}
                       className={styles.template}
@@ -629,6 +633,7 @@ export function DesignerChooser({
                   ))}
                 </div>
               </div>
+              ))}
             </section>
           )}
 

@@ -78,7 +78,9 @@ New cables get an estimate from where both ends sit, rounded up to a length you 
 2, 3, 5, 7, 10, 15, 25, 35 or 50 feet. It includes some slack. **Auto-length** fills in the
 cables that have none. Lengths are in feet, and you can overwrite any of them.
 
-Measure long runs yourself. NexMap knows the order of your racks, but not your room.
+Measure long runs yourself. NexMap knows the order of your racks, but not your room. A cable
+between two [areas](areas.md#cables-between-areas) gets no estimate at all: NexMap asks you, or lists
+it as **not known**.
 
 ## Cable what the diagram says
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rackAreas } from './areas';
 import { planPatches } from './patchPlan';
 import type { Device, Link, Rack, RackCable } from '@/model/types';
 
@@ -30,7 +31,7 @@ describe('planPatches', () => {
   it('cables each link between racked gear on free ports, numbered and measured', () => {
     const core = dev('core', 20);
     const acc = dev('acc', 10);
-    const plan = planPatches([core, acc], [link('core', 'acc'), link('core', 'acc')], [], racks);
+    const plan = planPatches([core, acc], [link('core', 'acc'), link('core', 'acc')], [], rackAreas(racks, []));
     expect(plan.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId, i.label])).toEqual([
       ['core-0', 'acc-0', 'P-001'],
       ['core-1', 'acc-1', 'P-002'],
@@ -45,7 +46,7 @@ describe('planPatches', () => {
       [a, b],
       [link('a', 'b'), link('a', 'b', { sourceIfaceId: 'a-0', targetIfaceId: 'b-3' })],
       [],
-      racks,
+      rackAreas(racks, []),
     );
     expect(plan.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId])).toEqual([
       ['a-1', 'b-0'], // auto-pick steps around a-0, which the second link names
@@ -57,17 +58,17 @@ describe('planPatches', () => {
     const a = dev('a', 1);
     const b = dev('b', 2);
     const existing: RackCable = { id: 'c', aEnd: { deviceId: 'a', ifaceId: 'a-0' }, bEnd: { deviceId: 'b', ifaceId: 'b-0' }, color: '#000', label: 'P-007' };
-    const plan = planPatches([a, b], [link('a', 'b'), link('b', 'a')], [existing], racks);
+    const plan = planPatches([a, b], [link('a', 'b'), link('b', 'a')], [existing], rackAreas(racks, []));
     expect(plan.alreadyPatched).toBe(1);
     expect(plan.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId, i.label])).toEqual([['b-1', 'a-1', 'P-008']]);
-    expect(planPatches([a, b], [link('a', 'b')], [existing], racks).items).toEqual([]); // idempotent
+    expect(planPatches([a, b], [link('a', 'b')], [existing], rackAreas(racks, [])).items).toEqual([]); // idempotent
   });
 
   it('a cable on other ports does not satisfy a link that names its ports', () => {
     const a = dev('a', 1, 2);
     const b = dev('b', 2, 2);
     const a1b1: RackCable = { id: 'c', aEnd: { deviceId: 'a', ifaceId: 'a-0' }, bEnd: { deviceId: 'b', ifaceId: 'b-0' }, color: '#000' };
-    const plan = planPatches([a, b], [link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-1' })], [a1b1], racks);
+    const plan = planPatches([a, b], [link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-1' })], [a1b1], rackAreas(racks, []));
     expect(plan.alreadyPatched).toBe(0);
     expect(plan.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId])).toEqual([['a-1', 'b-1']]);
   });
@@ -81,7 +82,7 @@ describe('planPatches', () => {
       [a, b],
       [link('a', 'b', { sourceIfaceId: 'a-2', targetIfaceId: 'b-2' }), link('b', 'a', { targetIfaceId: 'a-3' })],
       [reversed, half],
-      racks,
+      rackAreas(racks, []),
     );
     expect(plan.alreadyPatched).toBe(2);
     expect(plan.items).toEqual([]);
@@ -94,7 +95,7 @@ describe('planPatches', () => {
     // The only cable is the one the named link asks for; the unnamed link listed first
     // must not consume it (which would leave the named link "conflicting" with itself).
     const named: RackCable = { id: 'c', aEnd: { deviceId: 'a', ifaceId: 'a-1' }, bEnd: { deviceId: 'b', ifaceId: 'b-1' }, color: '#000', label: 'P-001' };
-    const plan = planPatches([a, b], [link('a', 'b'), link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-1' })], [named], racks);
+    const plan = planPatches([a, b], [link('a', 'b'), link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-1' })], [named], rackAreas(racks, []));
     expect(plan.alreadyPatched).toBe(1);
     expect(plan.portConflicts).toEqual([]);
     expect(plan.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId, i.label])).toEqual([['a-0', 'b-0', 'P-002']]);
@@ -106,7 +107,7 @@ describe('planPatches', () => {
     const c = dev('c', 3);
     const elsewhere: RackCable = { id: 'cx', aEnd: { deviceId: 'a', ifaceId: 'a-1' }, bEnd: { deviceId: 'c', ifaceId: 'c-0' }, color: '#000', label: 'P-004' };
     const l = link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-1' });
-    const plan = planPatches([a, b, c], [l], [elsewhere], racks);
+    const plan = planPatches([a, b, c], [l], [elsewhere], rackAreas(racks, []));
     expect(plan.items).toEqual([]);
     expect(plan.alreadyPatched).toBe(0);
     expect(plan.portConflicts.map((p) => [p.linkId, p.device.name, p.ifaceId, p.cableLabel])).toEqual([[l.id, 'a', 'a-1', 'P-004']]);
@@ -117,7 +118,7 @@ describe('planPatches', () => {
     const b = dev('b', 2);
     const first = link('a', 'b', { sourceIfaceId: 'a-0' });
     const second = link('a', 'b', { sourceIfaceId: 'a-0' });
-    const plan = planPatches([a, b], [first, second], [], racks);
+    const plan = planPatches([a, b], [first, second], [], rackAreas(racks, []));
     expect(plan.items.map((i) => [i.linkId, i.aEnd.ifaceId])).toEqual([[first.id, 'a-0']]);
     expect(plan.portConflicts.map((p) => [p.linkId, p.ifaceId, p.cableLabel])).toEqual([[second.id, 'a-0', 'P-001']]);
   });
@@ -131,11 +132,11 @@ describe('planPatches', () => {
       link('b', 'a', { sourceIfaceId: 'b-3' }),
       link('a', 'b'),
     ];
-    const first = planPatches([a, b], links, [], racks);
+    const first = planPatches([a, b], links, [], rackAreas(racks, []));
     expect(first.items).toHaveLength(4);
     expect(first.portConflicts).toEqual([]);
     const applied: RackCable[] = first.items.map((it, i) => ({ id: `n${i}`, aEnd: it.aEnd, bEnd: it.bEnd, color: '#000', label: it.label }));
-    const again = planPatches([a, b], links, applied, racks);
+    const again = planPatches([a, b], links, applied, rackAreas(racks, []));
     expect(again.items).toEqual([]);
     expect(again.alreadyPatched).toBe(4);
     expect(again.portConflicts).toEqual([]);
@@ -146,7 +147,7 @@ describe('planPatches', () => {
     const b = dev('b', 2);
     const c = dev('c', 3);
     const cloud = dev('cloud', undefined);
-    const plan = planPatches([a, b, c, cloud], [link('a', 'b'), link('a', 'c'), link('a', 'cloud'), link('a', 'a')], [], racks);
+    const plan = planPatches([a, b, c, cloud], [link('a', 'b'), link('a', 'c'), link('a', 'cloud'), link('a', 'a')], [], rackAreas(racks, []));
     expect(plan.items).toHaveLength(1);
     expect(plan.notRacked).toBe(1);
     expect(plan.noFreePort.map((s) => [s.device.name, s.links])).toEqual([['a', 1]]);
@@ -158,17 +159,17 @@ describe('planPatches', () => {
     a.interfaces![0]!.name = 'PSU-A';
     a.interfaces![1]!.kind = 'RJ45';
     b.interfaces = [{ id: 'b-0', name: 'x', kind: 'LC' }, { id: 'b-1', name: 'y', kind: 'RJ45' }];
-    const first = planPatches([a, b], [link('a', 'b')], [], racks);
+    const first = planPatches([a, b], [link('a', 'b')], [], rackAreas(racks, []));
     expect(first.items.map((i) => [i.aEnd.ifaceId, i.bEnd.ifaceId])).toEqual([['a-1', 'b-1']]);
 
     b.interfaces.pop();
     a.interfaces!.length = 2;
-    const none = planPatches([a, b], [link('a', 'b')], [], racks);
+    const none = planPatches([a, b], [link('a', 'b')], [], rackAreas(racks, []));
     expect(none.items).toEqual([]);
     expect(none.misfits[0]!.why).toBe('No free ports of a and b fit each other.');
     expect(none.noFreePort).toEqual([]);
 
-    const named = planPatches([a, b], [link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-0' })], [], racks);
+    const named = planPatches([a, b], [link('a', 'b', { sourceIfaceId: 'a-1', targetIfaceId: 'b-0' })], [], rackAreas(racks, []));
     expect(named.items).toEqual([]);
     expect(named.misfits[0]!.why).toContain('takes an RJ45 plug');
   });

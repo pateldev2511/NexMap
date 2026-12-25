@@ -6,10 +6,10 @@ models come from the makers' data sheets where they publish them.
 
 ## Rack types
 
-Choose one when you add a rack.
+Choose one when you add a rack: it stands on the floor, or [hangs on a wall](areas.md).
 
 The depth is the space between the front rail and the rear. You can change it, and the
-height, in the **Racks** tab of the Network Designer. NexMap
+height, in the details of the rack. NexMap
 [warns you](findings.md#racks-and-panels) when something is too deep. An open rack with two
 posts has no depth limit.
 
@@ -19,9 +19,13 @@ posts has no depth limit.
 | **24U · 19" 4-post** | Half-height IDF cabinet · ~550 mm usable |
 | **24U · 19" 4-post server** | Half-height server cabinet · ~915 mm usable |
 | **42U · 19" open 2-post** | Open relay rack (telco / patching) |
-| **12U · 19" wall-mount** | Small office / closet · ~400 mm usable |
-| **6U · 19" wall-mount** | Home lab / branch · ~300 mm usable |
 | **42U · 23" 4-post** | Wide (carrier / 23") cabinet · ~900 mm usable |
+| **6U · 19" wall-mount** | Home lab / branch · ~300 mm usable |
+| **9U · 19" wall-mount** | One floor of a small office · ~400 mm usable |
+| **12U · 19" wall-mount** | Small office / closet · ~400 mm usable |
+| **15U · 19" wall-mount** | A floor with cameras and Wi-Fi · ~500 mm usable |
+| **18U · 19" wall-mount** | About the most that goes on a wall · ~550 mm usable |
+| **12U · 19" open wall frame** | Bare frame, for a room that is locked · ~450 mm usable |
 
 ## Gear in the library
 

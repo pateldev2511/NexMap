@@ -12,6 +12,11 @@ shortened to **AP**.
 A port or connection that carries one [VLAN](#vlan), to an ordinary device such as a PC. The
 opposite of a [trunk](#trunk).
 
+### Area
+
+A room or a corner with [racks](#rack) in it, such as the server room or reception. See
+[Wall racks and areas](areas.md).
+
 ### Bandwidth
 
 How much data a connection can carry, such as 1 Gbps (one gigabit per second). NexMap

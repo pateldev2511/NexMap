@@ -24,7 +24,10 @@ import type {
   Subnet,
 } from '@/model/types';
 import { severityRank, validate } from '@/model/validate';
-import { orderRacks, slotOf, topU } from '@/rack/rackModel';
+import { areaFacts, factLines, rackAreas, runsOut, type AreaIndex, type RackArea } from '@/rack/areas';
+import { cableScheduleRows, LENGTH_UNKNOWN } from '@/rack/buildRackSvg';
+import { slotOf, topU } from '@/rack/rackModel';
+import { isOnWall, standing } from '@/rack/wall';
 import { findSpofs } from '@/sim/resilience';
 import {
   buildRulesReport,
@@ -705,6 +708,7 @@ function rackSubsection(
     }
   }
   const facts = [`${rack.ruHeight} U`, `${occupied.size} U in use`];
+  if (isOnWall(rack)) facts.push(standing(rack).toLowerCase());
   if (rack.site) facts.push(`site ${rack.site}`);
   sub.intro = `${facts.join(', ')}.`;
   const bullets: string[] = [];
@@ -751,10 +755,37 @@ function racksSection(
   if (doc.racks.length === 0) return null;
   const section: DocSection = { id: mint('Racks'), title: 'Racks' };
   section.intro = 'Elevations read top-down: the highest unit first.';
-  section.subsections = orderRacks(doc.racks).map((r) =>
-    rackSubsection(r, doc.devices, mint),
-  );
+  const index = rackAreas(doc.racks, doc.locations ?? []);
+  section.subsections = index.areas.length > 0
+    ? index.areas.map((a) => areaSubsection(a, index, doc, mint))
+    : index.racks.map((r) => rackSubsection(r, doc.devices, mint));
   return section;
+}
+
+/** One room with its racks: what it holds, the cables that leave it, then each rack. */
+function areaSubsection(area: RackArea, index: AreaIndex, doc: NexMapDocument, mint: (t: string) => string): DocSection {
+  const ids = new Set(area.racks.map((r) => r.id));
+  const runs = [...new Set(runsOut(index, ids, doc.devices, doc.rackCables ?? []).map((r) => r.cable))];
+  const rows = cableScheduleRows(doc.devices, runs, { racks: index.racks, areas: index, homeRackIds: ids });
+  const known = rows.filter((r) => r.lengthFt && r.lengthFt !== LENGTH_UNKNOWN).length;
+  return {
+    id: mint(`Area ${area.name}`),
+    title: area.name,
+    intro: `${[area.within && `In ${area.within}`, ...factLines(areaFacts(index, area, doc.devices, doc.rackCables ?? []))].filter(Boolean).join(', ')}.`,
+    ...(area.note ? { paragraphs: [area.note] } : {}),
+    ...(rows.length > 0
+      ? {
+          bullets: [
+            `The table lists the ${plural(rows.length, 'cable')} to other areas.${known < rows.length ? ' Where the length is not known, measure the way the cable takes.' : ''}`,
+          ],
+          table: {
+            columns: ['Cable', 'From', 'To', 'In', 'Length'],
+            rows: rows.map((r) => [r.label, r.from, r.to, [r.toRack, r.toArea].filter(Boolean).join(', '), /^\d/.test(r.lengthFt) ? `${r.lengthFt} ft` : r.lengthFt]),
+          },
+        }
+      : {}),
+    subsections: area.racks.map((r) => rackSubsection(r, doc.devices, mint)),
+  };
 }
 
 const SEVERITY_LABEL: Record<ValidationIssueLike['severity'], string> = {

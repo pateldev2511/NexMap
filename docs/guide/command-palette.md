@@ -102,6 +102,7 @@ NexMap offers to declare it. See
 | Command | What it does |
 | --- | --- |
 | **Add a rack**, **Clone this rack**, **Insert a rack template…** | [Start a rack](racks.md#start-with-a-rack) |
+| **New area for racks…**, **Show all areas** | [Racks in several rooms](areas.md) |
 | **Paste a parts list into the rack…** | [Mounts gear from a list](racks.md#mount-a-parts-list) |
 | **Connect ports…**, **Cable tool** | [Cable it](cabling.md) |
 | **Find a device in the racks** | Goes to the search box |

@@ -1,0 +1,212 @@
+/* Adding a rack, making an area, and the list of areas. */
+.add {
+  width: 620px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hint {
+  margin: 0;
+  color: var(--chrome-fg-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.stand {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.stand button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 5px 9px;
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--chrome-fg);
+  font: 600 12.5px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.stand button:hover {
+  background: var(--control-hover);
+}
+.stand button[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.stand svg {
+  flex: none;
+  width: 36px;
+  height: 28px;
+}
+.ground {
+  fill: none;
+  stroke: var(--room-floor);
+  stroke-width: 1.6;
+}
+.box {
+  fill: var(--room-metal);
+  stroke: var(--room-floor);
+}
+.shelf {
+  fill: none;
+  stroke: var(--chrome-bg);
+  stroke-width: 1.6;
+}
+
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.sizes button {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  padding: 8px 11px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--chrome-fg);
+  font: 12px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.sizes button:hover {
+  background: var(--control-hover);
+}
+.sizes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sizes b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.sizes small {
+  color: var(--chrome-fg-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.naming {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.naming input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.racks {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 9px;
+  overflow: auto;
+}
+.racks legend {
+  padding: 0 4px;
+  color: var(--chrome-fg-muted);
+  font-size: 11px;
+}
+.racks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.racks small {
+  color: var(--chrome-fg-muted);
+  font: 11px var(--font-mono);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px;
+}
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+.item p {
+  margin: 0;
+  color: var(--chrome-fg-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.item small {
+  color: var(--chrome-fg-muted);
+  font-size: 11.5px;
+}
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.itemHead b {
+  flex: 1;
+  font-size: 13px;
+}
+.item input,
+.item textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chrome-fg);
+  font: 600 13px var(--font-ui);
+}
+.item input:hover,
+.item input:focus,
+.item textarea:hover,
+.item textarea:focus {
+  border-color: var(--chrome-border-strong);
+  background: var(--canvas-bg);
+}
+.item .note {
+  font: 12px/1.4 var(--font-ui);
+  resize: vertical;
+}
+.close,
+.itemHead button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chrome-fg-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.close:hover,
+.itemHead button:hover:not(:disabled) {
+  background: var(--control-hover);
+  color: var(--chrome-fg);
+}
+.itemHead button:disabled {
+  opacity: 0.3;
+}

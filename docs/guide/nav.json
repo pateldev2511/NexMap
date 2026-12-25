@@ -1,6 +1,6 @@
 {
   "title": "NexMap for the web",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "sections": [
     {
       "title": "Start here",
@@ -40,6 +40,7 @@
       "title": "Plan racks",
       "pages": [
         { "file": "racks.md", "title": "The Rack Designer", "summary": "Set up racks, mount gear and look at them in a row or in 3D." },
+        { "file": "areas.md", "title": "Wall racks and areas", "summary": "Racks on a wall, racks in several rooms, and the cables between them." },
         { "file": "rack-gear.md", "title": "Rack types, gear and models", "summary": "Everything in the rack library, with sizes, ports and power." },
         { "file": "cabling.md", "title": "Cable a rack", "summary": "Plan every patch cable and compare the cabling with the diagram." },
         { "file": "power.md", "title": "Power, space and health", "summary": "Two power feeds, what happens when one fails, and the health score." },

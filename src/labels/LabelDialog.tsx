@@ -5,7 +5,7 @@ import { announce } from '@/ui/announce';
 import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from '@/ui/dialogs/useModalDialog';
 import shell from '@/ui/dialogs/ImportDialog.module.css';
-import { orderRacks } from '@/rack/rackModel';
+import { areaKey } from '@/rack/areas';
 import { buildLabels, FIELD_CHOICES, labelIndex, type LabelFields, type LabelKind, type LabelScope } from './labelContent';
 import { planJob, type LabelJob, type LabelPage, type PlacedLabel } from './labelLayout';
 import { labelsPdf } from './labelPdf';
@@ -179,7 +179,7 @@ function SheetPreview({ stock, page, first, start, scale, qr, onStart, onHover }
   );
 }
 
-export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every rack when absent. */ rackId?: string; onClose: () => void }) {
+export function LabelDialog({ rackId, areaId, onClose }: { /** Open on this rack or area; every rack when absent. */ rackId?: string; areaId?: string; onClose: () => void }) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const uid = useId();
   const store = useProjectStore.getState;
@@ -192,14 +192,15 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
     const s = store();
     return labelIndex({ racks: s.racksAll(), devices: s.devicesAll(), cables: s.rackCablesAll(), locations: s.locationsAll() });
   }, [rev, store]);
-  const racks = useMemo(() => orderRacks([...index.src.racks]), [index]);
+  const racks = index.areas.racks;
+  const areas = index.areas.areas;
   const selected = useMemo(() => new Set([...selection].filter((id) => index.device.has(id))), [selection, index]);
 
   const [cfg, setCfg] = useState<LabelSettings>(loadLabelSettings);
   const patch = (p: Partial<LabelSettings>) => setCfg((c) => ({ ...c, ...p }));
   useEffect(() => saveLabelSettings(cfg), [cfg]);
   const [scopeKey, setScopeKey] = useState(() =>
-    rackId && index.rack.has(rackId) ? `rack:${rackId}` : racks.length === 0 && selected.size > 0 ? 'selected' : 'all',
+    rackId && index.rack.has(rackId) ? `rack:${rackId}` : areaId !== undefined && areas.some((a) => areaKey(a) === areaId) ? `area:${areaId}` : racks.length === 0 && selected.size > 0 ? 'selected' : 'all',
   );
   const [start, setStart] = useState(1);
   const [pageIndex, setPageIndex] = useState(0);
@@ -219,10 +220,12 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
   const { kind } = cfg;
   const kindInfo = KINDS.find((k) => k.key === kind)!;
   const scopeRack = scopeKey.startsWith('rack:') ? index.rack.get(scopeKey.slice(5)) : undefined;
+  const scopeArea = scopeKey.startsWith('area:') ? areas.find((a) => areaKey(a) === scopeKey.slice(5)) : undefined;
   const scope = useMemo((): LabelScope => {
     if (scopeKey === 'selected') return { kind: 'devices', ids: selected };
+    if (scopeArea) return { kind: 'area', areaKey: areaKey(scopeArea) };
     return scopeRack ? { kind: 'rack', rackId: scopeRack.id } : { kind: 'all' };
-  }, [scopeKey, scopeRack, selected]);
+  }, [scopeKey, scopeRack, scopeArea, selected]);
 
   const stock = stockById(cfg.stock[kind], cfg.custom)!;
   const flag = kind === 'cables' && cfg.style === 'flag';
@@ -291,7 +294,7 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
           ? Math.max(1, Math.min((stage.w - 32) / sheetPage.w, (stage.h - 32) / sheetPage.h))
           : PX_MM;
 
-  const scopeName = scopeKey === 'selected' ? 'selected' : (scopeRack?.name ?? (projectName || 'all-racks'));
+  const scopeName = scopeKey === 'selected' ? 'selected' : (scopeRack?.name ?? scopeArea?.name ?? (projectName || 'all-racks'));
   const fileName = `${fileSafe(scopeName)}-${kind === 'ports' ? 'port' : kind.slice(0, -1)}-labels.pdf`;
   const setField = (key: keyof LabelFields, on: boolean) => patch({ fields: { ...cfg.fields, [key]: on } });
 
@@ -332,7 +335,7 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
         : null,
     job.qrLeftOut > 0 ? `${plural(job.qrLeftOut, 'QR code')} left off: too small to scan at this label size.` : null,
   ].filter((w): w is string => !!w);
-  const where = scopeKey === 'selected' ? 'the selected devices' : (scopeRack?.name ?? (racks.length ? 'your racks' : 'this project'));
+  const where = scopeKey === 'selected' ? 'the selected devices' : (scopeRack?.name ?? scopeArea?.name ?? (racks.length ? 'your racks' : 'this project'));
   const sheets = stock.kind === 'sheet' ? ` on ${plural(job.pages, 'sheet')}` : '';
   const custom = (p: Partial<CustomSheet>) => patch({ custom: { ...cfg.custom, ...p } });
 
@@ -363,8 +366,13 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
             </div>
 
             <Field label="Print" htmlFor={`${uid}-scope`}>
-              <select id={`${uid}-scope`} value={scopeRack || scopeKey === 'selected' ? scopeKey : 'all'} onChange={(e) => { setScopeKey(e.target.value); setPageIndex(0); }}>
+              <select id={`${uid}-scope`} value={scopeRack || scopeArea || scopeKey === 'selected' ? scopeKey : 'all'} onChange={(e) => { setScopeKey(e.target.value); setPageIndex(0); }}>
                 <option value="all">All racks ({racks.length})</option>
+                {areas.length > 0 && (
+                  <optgroup label="One area">
+                    {areas.map((a) => <option key={areaKey(a)} value={`area:${areaKey(a)}`}>{a.name}</option>)}
+                  </optgroup>
+                )}
                 {racks.length > 0 && (
                   <optgroup label="One rack">
                     {racks.map((r) => <option key={r.id} value={`rack:${r.id}`}>{r.name}</option>)}
@@ -449,7 +457,7 @@ export function LabelDialog({ rackId, onClose }: { /** Open on this rack; every 
                 {flag && <p className={styles.hint}>Folds around the cable and sticks to itself, with the same text on both faces.</p>}
                 {scope.kind !== 'all' && (
                   <Field label="Cable ends">
-                    <Segmented label="Cable ends" value={cfg.ends} options={[{ key: 'both', label: 'Both ends' }, { key: 'scope', label: scopeRack ? 'In this rack' : 'At the selection' }]} onChange={(ends) => patch({ ends })} />
+                    <Segmented label="Cable ends" value={cfg.ends} options={[{ key: 'both', label: 'Both ends' }, { key: 'scope', label: scopeRack ? 'In this rack' : scopeArea ? 'In this area' : 'At the selection' }]} onChange={(ends) => patch({ ends })} />
                   </Field>
                 )}
               </>

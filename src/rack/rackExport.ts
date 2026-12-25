@@ -10,6 +10,7 @@
  */
 import type { Device, Rack, RackCable, TextObject } from '@/model/types';
 import {
+  buildAreaTableSvg,
   buildConnectionsTableSvg,
   buildPowerCordsTableSvg,
   buildPowerStripsTableSvg,
@@ -22,9 +23,9 @@ import {
   type CableScheduleOptions,
   type ExportMode,
 } from './buildRackSvg';
-import { orderRacks } from './rackModel';
+import { rackAreas, type AreaIndex, type RackArea } from './areas';
 
-export type ExportScopeKind = 'rack' | 'fleet';
+export type ExportScopeKind = 'rack' | 'area' | 'fleet';
 
 export interface HandoffScope {
   kind: ExportScopeKind;
@@ -35,6 +36,10 @@ export interface HandoffScope {
   /** The focused rack, for a rack scope. */
   rack?: Rack;
   racks: Rack[];
+  /** The areas those racks are in, for a scope of more than one rack; empty when they have none. */
+  areas: readonly RackArea[];
+  /** Every rack of the project by area. */
+  index: AreaIndex;
   /** Gear mounted in `racks`. */
   mounted: Device[];
   /** Cables with an end in `racks` (the fleet: every cable). */
@@ -56,9 +61,13 @@ export function handoffScope(
   racks: readonly Rack[],
   devices: readonly Device[],
   cables: readonly RackCable[],
+  index: AreaIndex = rackAreas(racks, []),
+  area?: RackArea,
 ): HandoffScope {
-  const ordered = orderRacks([...racks]);
-  const scoped = kind === 'rack' && rack ? [rack] : ordered;
+  const ordered = index.racks;
+  const one = kind === 'rack' ? rack : undefined;
+  const room = kind === 'area' ? area : undefined;
+  const scoped = one ? [one] : room ? room.racks : ordered;
   const ids = new Set(scoped.map((r) => r.id));
   const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
   const inScope = (deviceId: string) => {
@@ -66,7 +75,7 @@ export function handoffScope(
     return r != null && ids.has(r);
   };
   const mounted = devices.filter((d) => d.rackId != null && ids.has(d.rackId));
-  const scopedCables = kind === 'rack' && rack
+  const scopedCables = one || room
     ? cables.filter((c) => inScope(c.aEnd.deviceId) || inScope(c.bEnd.deviceId))
     : [...cables];
   const crossRack = scopedCables.filter((c) => {
@@ -74,30 +83,21 @@ export function handoffScope(
     const b = rackOf.get(c.bEnd.deviceId);
     return a != null && b != null && a !== b;
   }).length;
-  if (kind === 'rack' && rack) {
-    return {
-      kind,
-      label: rack.name,
-      fileBase: safeName(rack.name),
-      rack,
-      racks: scoped,
-      mounted,
-      cables: scopedCables,
-      crossRack,
-      bom: { devices: mounted, label: rack.name, fileBase: safeName(rack.name) },
-      schedule: { racks: ordered, homeRackId: rack.id },
-    };
-  }
+  const label = one?.name ?? room?.name ?? `All ${ordered.length} rack${ordered.length === 1 ? '' : 's'}`;
+  const fileBase = one || room ? safeName(label) : 'all-racks';
   return {
-    kind: 'fleet',
-    label: `All ${ordered.length} rack${ordered.length === 1 ? '' : 's'}`,
-    fileBase: 'all-racks',
-    racks: ordered,
+    kind: one ? 'rack' : room ? 'area' : 'fleet',
+    label,
+    fileBase,
+    ...(one ? { rack: one } : {}),
+    racks: scoped,
+    areas: one ? [] : room ? [room] : index.areas.filter((a) => a.racks.length > 0),
+    index,
     mounted,
     cables: scopedCables,
     crossRack,
-    bom: { devices: [...devices], label: 'Whole project', fileBase: 'project' },
-    schedule: { racks: ordered },
+    bom: one || room ? { devices: mounted, label, fileBase } : { devices: [...devices], label: 'Whole project', fileBase: 'project' },
+    schedule: { racks: ordered, areas: index, ...(one ? { homeRackId: one.id } : room ? { homeRackIds: ids } : {}) },
   };
 }
 
@@ -128,18 +128,21 @@ export interface HandoffSvgOptions {
 export function buildHandoffSvg(h: HandoffScope, devices: Device[], cables: RackCable[], opts: HandoffSvgOptions): string {
   const { background } = opts;
   const rackSvg = h.rack && opts.singleFace
-    ? buildRackSvg(h.rack, devices, cables, { background, side: opts.singleFace.side, callouts: opts.callouts })
-    : buildRackRowFacesSvg(h.racks, devices, cables, { showRear: opts.showRear, background, callouts: opts.callouts });
+    ? buildRackSvg(h.rack, devices, cables, { background, side: opts.singleFace.side, callouts: opts.callouts, index: h.index })
+    : buildRackRowFacesSvg(h.racks, devices, cables, { showRear: opts.showRear, background, callouts: opts.callouts, index: h.index, areas: h.areas });
   if (opts.mode === 'diagram') return rackSvg;
   const connections = buildConnectionsTableSvg(cableScheduleRows(devices, h.cables, h.schedule), {
     background,
     title: `Connections · ${h.label} · ${cableCountLabel(h)}`,
   });
+  // Each area's racks first: what stands where, and what it takes.
+  const areas = h.areas.map((a) => buildAreaTableSvg(a, devices, { background, title: [a.name, a.within].filter(Boolean).join(' · ') }));
+  const lead = [...areas, connections].reduce((top, next) => vstackSvg(top, next, background));
   // Racks with PDUs add where each power cord plugs in, under the connections.
   const cords = powerCordRows(h.racks, devices);
   let tableSvg = cords.length > 0
-    ? vstackSvg(connections, buildPowerCordsTableSvg(cords, { background, title: `Power cords · ${h.label}` }), background)
-    : connections;
+    ? vstackSvg(lead, buildPowerCordsTableSvg(cords, { background, title: `Power cords · ${h.label}` }), background)
+    : lead;
   // …then each strip's rating and load, and what a feed failure takes down.
   const strips = buildPowerStripsTableSvg(h.racks, devices, { background, title: `Power strips · ${h.label}` });
   if (strips) tableSvg = vstackSvg(tableSvg, strips, background);
@@ -150,7 +153,7 @@ export function buildHandoffSvg(h: HandoffScope, devices: Device[], cables: Rack
 export function exportFailureMessage(what: string, err: unknown, h: HandoffScope): string {
   // Trimmed: the reason sits inside parentheses mid-sentence.
   const why = err instanceof Error && err.message ? err.message.replace(/[.\s]+$/, '') : 'the browser gave no reason';
-  const instead = h.kind === 'fleet' && h.racks.length > 1
+  const instead = h.kind !== 'rack' && h.racks.length > 1
     ? 'export one rack at a time — a very large sheet can pass the browser’s canvas limit'
     : 'export the CSV schedule instead';
   return `Couldn’t export ${what} (${why}). Nothing was downloaded — retry, or ${instead}.`;
