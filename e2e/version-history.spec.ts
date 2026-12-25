@@ -33,6 +33,8 @@ async function open(page: Page) {
   // The launch screen has gone: shortcuts belong to the designer now.
   await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible();
   await expect.poll(() => count(page)).toBe(3);
+  // The designer comes in some 500 files from the dev server, and the dialog after them.
+  await expect(page.getByText('Loading designer…')).toHaveCount(0, { timeout: 30_000 });
 }
 const count = (page: Page) =>
   page.evaluate(() => (window as unknown as NexWindow).__nexmap?.getState().devicesAll().length);
@@ -44,7 +46,7 @@ test('save, see what changed, restore and undo', async ({ page }) => {
   await open(page);
   // The project as opened is kept by itself.
   await page.keyboard.press('Alt+h');
-  await expect(dialog(page).locator('[data-version]')).toHaveCount(1, { timeout: 8000 });
+  await expect(dialog(page).locator('[data-version]')).toHaveCount(1, { timeout: 30_000 });
   await expect(dialog(page)).toContainText('When opened');
   await expect(dialog(page)).toContainText('Kept only in this browser on this device');
   await page.keyboard.press('Escape');
@@ -100,7 +102,7 @@ test('naming, deleting, and surviving a reload', async ({ page }) => {
   await open(page);
   await page.keyboard.press('Alt+h');
   const rows = dialog(page).locator('[data-version]');
-  await expect(rows).toHaveCount(1, { timeout: 8000 });
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
   await dialog(page).getByRole('button', { name: 'Name it' }).click();
   await dialog(page).getByLabel('Version name').fill('As received');
   await page.keyboard.press('Enter');
@@ -149,7 +151,7 @@ test('a view-only tab can look and compare but not change versions', async ({ pa
   await expect(second.getByText(/this tab is view-only/)).toBeVisible();
   await expect.poll(() => count(second)).toBe(3);
   await second.keyboard.press('Alt+h');
-  await expect(dialog(second).locator('[data-version]')).toHaveCount(1, { timeout: 8000 });
+  await expect(dialog(second).locator('[data-version]')).toHaveCount(1, { timeout: 30_000 });
   await expect(dialog(second).getByRole('button', { name: 'Restore', exact: true })).toBeDisabled();
   await expect(dialog(second).getByRole('button', { name: 'Save version' })).toBeDisabled();
   await expect(dialog(second).getByRole('button', { name: 'Compare with current' })).toBeEnabled();
