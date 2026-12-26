@@ -6,6 +6,17 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-26
+
+- Picking a device in a very full rack is faster: up to twice as fast with 800 cables in view.
+- An RJ45 port and an MPO port no longer offer a media converter, and single-mode and multimode MPO no mode converter. Such boxes
+  are not in common use, so NexMap says why the two don't fit.
+- An RJ45 port without a speed, joined to a 25G port with a copper module, takes Cat 6 and not Cat 8. With a 10G copper
+  module it is Cat 6A.
+- The second management port of the Cisco Nexus 9336C-FX2 is SFP+. Devices you have keep their ports.
+- No warning about a telephone line that ends at a phone system, a DSLAM or an intercom.
+- How far DAC, AOC, breakout, USB and console cables reach is now said with "usually": other lengths are sold.
+
 ## [0.13.0] - 2026-12-26
 
 ### Compose the front and back of a device

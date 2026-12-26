@@ -13,7 +13,7 @@
  *    802.3cd, 3 m at 50G for each lane. Active optical cables are sold up to 100 m.
  *  - USB 2.0: 5 m. RS-232 at the usual speeds: 15 m.
  */
-import { connector, endAt, linkGig, portGig, type Connector, type PortAt } from './portFit';
+import { bareConnector, connector, endAt, linkGig, portGig, type Connector, type PortAt } from './portFit';
 import { findModule, moduleName } from './modules';
 import type { Device, RackCable } from './types';
 
@@ -99,6 +99,14 @@ const REACH: Partial<Record<CableKind, readonly (readonly [number, number])[]>> 
   console: [[Infinity, 15]],
 };
 
+/**
+ * What is sold, or a rule of thumb, and no limit of a standard, so it is said with "usually".
+ * DAC: Cisco c78-455693 has 5 m without power and 7 and 10 m with it at 10G. AOC: up to 100 m
+ * by FS's data sheet of 100G cables. USB 2.0: Oracle's guide to USB devices. RS-232: 50 feet
+ * at 19,200 baud, and more when slower.
+ */
+const USUAL: readonly string[] = ['dac', 'aoc', 'breakout', 'usb', 'console'];
+
 /** How far a kind goes at a speed, in metres. 0: not made for it. Undefined: nobody can say. */
 export function reachM(kind: string | undefined, gig: number): number | undefined {
   const steps = isKind(kind) ? REACH[kind] : undefined;
@@ -119,7 +127,11 @@ export function kindBetween(a: PortAt, b: PortAt, lengthM?: number): CableKind |
   if (any('console')) return 'console';
   const gig = linkGig(a, b) || portGig(a) || portGig(b);
   if (any('fibre')) return [x, y].some((c) => c.is === 'fibre' && c.mode === 'single-mode') ? 'os2' : 'om4';
-  const copper = gig > 10 ? 'cat8' : gig >= 10 ? 'cat6a' : 'cat6';
+  // What a cage is made for says nothing about copper: only a jack with a speed counts, and a
+  // copper module that is known. A 10G one asks for Cat 6A.
+  const speeds = [a, b].map((p) => (['cage', 'wide-cage'].includes(bareConnector(p).is) && !findModule(p.iface.module) ? 0 : portGig(p))).filter(Boolean);
+  const over = speeds.length ? Math.min(...speeds) : 0;
+  const copper = over > 10 ? 'cat8' : over >= 10 ? 'cat6a' : 'cat6';
   if (any('rj45')) return copper;
   const takesModule = (c: Connector) => c.is === 'cage' || c.is === 'wide-cage' || (c.is === 'network' && !!c.fast);
   const attached = lengthM !== undefined && lengthM > (reachM('dac', gig) ?? 7) + 0.01 ? 'aoc' : 'dac';
@@ -217,5 +229,5 @@ export function tooLong(c: Pick<RackCable, 'lengthFt'>, f: CableFacts): string |
     om5: ' Use single-mode fibre.',
     aoc: ' Use single-mode fibre.',
   };
-  return `${reach < most ? `${kindName(f.kind)} with these modules` : `${kindName(f.kind)}${speed}`} reaches ${metres(reach)}, and this run is ${long.toFixed(1)} m.${reach < most ? '' : instead[f.kind ?? ''] ?? ''}`;
+  return `${reach < most ? `${kindName(f.kind)} with these modules` : `${kindName(f.kind)}${speed}${USUAL.includes(f.kind ?? '') ? ' usually' : ''}`} reaches ${metres(reach)}, and this run is ${long.toFixed(1)} m.${reach < most ? '' : instead[f.kind ?? ''] ?? ''}`;
 }

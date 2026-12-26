@@ -70,7 +70,9 @@ function cautionFor(ends: readonly [PortAt, PortAt], kinds: readonly [Connector,
   const meets = (is: Connector['is']) => (kinds[0].is === is && isNetwork(1)) || (kinds[1].is === is && isNetwork(0));
   if (meets('console')) return 'The plug fits, but one of the two is a console port, for setting up a device. No network goes through it.';
   const speaksPhone: DeviceType[] = ['ip-phone', 'modem', 'isp'];
-  if (meets('phone') && !ends.some((e) => speaksPhone.includes(e.device.type)))
+  // These have no type of their own here, so a file from the desktop app opens them as generic; their name still tells.
+  const namedPhone = (d: PortAt['device']) => d.type === 'generic' && /\b(?:ip-?)?pbx\b|\bphone system|\bdslam|\b(?:door ?phone|intercom)/i.test(d.name ?? '');
+  if (meets('phone') && !ends.some((e) => speaksPhone.includes(e.device.type) || namedPhone(e.device)))
     return 'The plug fits, but one of the two is a telephone port. No network goes through it, and a ringing line can harm a network port.';
   const bare = ends.map(bareConnector);
   if (bare.every((c) => c.is === 'cage') && !!(bare[0] as { fc?: boolean }).fc !== !!(bare[1] as { fc?: boolean }).fc)
@@ -211,7 +213,7 @@ function waysFor(rule: JoinCase, kinds: readonly [Connector, Connector], speeds:
       const out: Way[] = [];
       if (!fc.some(Boolean)) {
         out.push(
-          { key: 'dac', title: 'Direct-attach cable (DAC)', says: `One copper cable with both plugs on it. The cheapest and coolest, for up to ${metres(reach ?? 5)}.${uneven}`, modules: none, kind: 'dac', ...(reach ? { reachM: reach } : {}) },
+          { key: 'dac', title: 'Direct-attach cable (DAC)', says: `One copper cable with both plugs on it. The cheapest and coolest, usually for up to ${metres(reach ?? 5)}.${uneven}`, modules: none, kind: 'dac', ...(reach ? { reachM: reach } : {}) },
           { key: 'aoc', title: 'Active optical cable (AOC)', says: `One thin fibre cable with both plugs on it, for longer runs in a room. It is replaced as a whole.${uneven}`, modules: none, kind: 'aoc', reachM: 100 },
         );
       }
@@ -240,7 +242,7 @@ function waysFor(rule: JoinCase, kinds: readonly [Connector, Connector], speeds:
       const reach = reachM('breakout', gig);
       const osfp = kinds.some((k) => k.is === 'wide-cage' && k.size === 'OSFP');
       return [
-        { key: 'breakout', title: 'Breakout cable, 1 to 4', says: `One QSFP plug and four SFP plugs, so up to four ports share this one. The device has to be set to split the port. Up to ${metres(reach ?? 5)}.`, modules: none, kind: 'breakout', ...(reach ? { reachM: reach } : {}) },
+        { key: 'breakout', title: 'Breakout cable, 1 to 4', says: `One QSFP plug and four SFP plugs, so up to four ports share this one. The device has to be set to split the port. Usually up to ${metres(reach ?? 5)}.`, modules: none, kind: 'breakout', ...(reach ? { reachM: reach } : {}) },
         ...(osfp
           ? []
           : [{ key: 'adapter', title: 'QSFP to SFP adapter', says: 'An adapter in the QSFP port that takes one SFP plug, then a direct-attach cable. It uses the whole port for one connection.', modules: first(at, findModule('qsfp-sfp-adapter')!.key), kind: 'dac' as const, reachM: reachM('dac', gig) }]),

@@ -42,10 +42,10 @@ such as *PSU-A is a power inlet. It takes a power cord, not a network cable.*
 
 | Port | Takes by itself | With something in between | Never |
 | --- | --- | --- | --- |
-| RJ45 | RJ45 | SFP ports, fibre ports | QSFP, power |
+| RJ45 | RJ45 | SFP ports, fibre ports | QSFP, MPO, power |
 | SFP, SFP+, SFP28, SFP56 | Another SFP port, fibre | RJ45, QSFP | Power |
 | QSFP and OSFP | Another QSFP port, fibre | SFP ports | RJ45, power |
-| Fibre (LC, SC, ST, MPO) | Fibre of the same mode, also with another plug | RJ45, single-mode to multimode, MPO to LC | Power |
+| Fibre (LC, SC, ST, MPO) | Fibre of the same mode, also with another plug | RJ45, single-mode to multimode, MPO to LC | Single-mode MPO to multimode, power |
 | Console (RJ45, USB, DB9) and USB | Each other, and RJ45 | – | Fibre, SFP |
 | Coax (F, BNC, SMA, N) | The same kind | F to BNC, SMA to N | F to SMA or N |
 | Stacking | Its own family, such as StackWise-480 | – | Another family |
@@ -78,11 +78,11 @@ usual one first.
 | The two ports | What NexMap offers |
 | --- | --- |
 | SFP and RJ45 | A **copper module**: 1G up to 100 m, or 10G up to 30 m, which runs hot. Or a **media converter**, for a long run |
-| RJ45 and fibre | A **media converter** |
-| SFP and SFP, QSFP and QSFP | A **direct-attach cable (DAC)** up to about 7 m, an **active optical cable (AOC)**, or a module at each end and **fibre** |
+| RJ45 and fibre (LC, SC, ST) | A **media converter** |
+| SFP and SFP, QSFP and QSFP | A **direct-attach cable (DAC)**, usually up to 7 m, an **active optical cable (AOC)**, or a module at each end and **fibre** |
 | SFP or QSFP and fibre | The **module** for that fibre |
 | QSFP and SFP | A **breakout cable**, one to four, or an **adapter** |
-| Single-mode and multimode | A **fibre mode converter**. A plain cord loses most of the light |
+| Single-mode and multimode, but not MPO | A **fibre mode converter**. A plain cord loses most of the light |
 | MPO and LC | A **fan-out cord** |
 
 If another port nearby fits as it is, that is offered too. Press one, and it is done: the module

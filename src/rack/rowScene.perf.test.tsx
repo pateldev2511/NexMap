@@ -8,9 +8,11 @@
  * path this milestone kills. RowScene bumps globalThis.__rowSceneRenders in
  * test mode; wheel-panning here must leave that counter untouched.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
+import { createRackCable } from '@/model/schema';
 import { RackRow } from './RackRow';
+import * as art from './rackDeviceArt';
 import { useProjectStore } from '@/store/projectStore';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -69,6 +71,25 @@ describe('RowScene memoization (M4f)', () => {
     // detached wheel listener would make the render assertion pass vacuously.
     expect(svg.getAttribute('style')).not.toBe(styleBefore);
     expect(renders()).toBe(before);
+  });
+
+  it('picking a device touches no cable, and draws no device again', () => {
+    const [a, b] = s().devicesAll();
+    const ends = [a!, b!].map((d) => ({ deviceId: d.id, ifaceId: d.interfaces?.[0]?.id ?? 'none' }));
+    const cables = [createRackCable(ends[0]!, ends[1]!, '#2563eb', { id: 'c' })];
+    const still = { racks: s().racksAll(), devices: s().devicesAll(), cables, searchHits: new Set<string>(), showRear: false, colorBy: 'gear' as const, onFocusRack: () => {}, onSelect: () => {}, onReorder: () => {} };
+    const view = render(<RackRow {...still} selectedId={null} />);
+    const drawn = [...view.container.querySelectorAll('[data-cable-id] *, [data-dev-id] > g *')];
+    expect(drawn.length).toBeGreaterThan(5);
+    const changed: MutationRecord[] = [];
+    const watch = new MutationObserver((m) => changed.push(...m));
+    for (const g of view.container.querySelectorAll('[data-cable-id], [data-dev-id] > g')) watch.observe(g, { subtree: true, childList: true, attributes: true });
+    const faces = vi.spyOn(art, 'deviceFaceParts');
+    view.rerender(<RackRow {...still} selectedId={a!.id} />);
+    changed.push(...watch.takeRecords());
+    expect(changed).toEqual([]);
+    expect(faces).not.toHaveBeenCalled();
+    expect(view.container.querySelector(`[data-dev-id="${b!.id}"]`)!.getAttribute('opacity')).toBe('0.42');
   });
 
   it('a model change DOES re-render the scene (memo is not stuck)', () => {

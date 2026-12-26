@@ -1,6 +1,6 @@
 {
   "name": "nexmap-web",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "description": "Local-first browser app for designing and validating network infrastructure diagrams",
   "homepage": "https://nexmap.xyz/app/",

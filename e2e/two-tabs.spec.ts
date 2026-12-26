@@ -34,6 +34,7 @@ async function network(page: Page, template: RegExp, name: string) {
 }
 
 test('two projects in two tabs are both edited, autosaved and offered again', async ({ context }) => {
+  test.slow(); // Two pages, one after the other: close to a minute on a slow machine.
   const one = await context.newPage();
   await network(one, /^Branch office/, 'Tab one');
 

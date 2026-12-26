@@ -63,7 +63,7 @@ describe('data with data', () => {
   const [sfp, qsfp] = ['SFP+', 'QSFP28'].map((k) => port('p', k)) as [PortAt, PortAt];
   it('keeps RJ45 away from QSFP, and leaves fibre to what goes in between', () => {
     expect(fits(rj45, qsfp)).toBe(false);
-    expect([lc, sc, mpo].map((p) => ruleFor(connector(rj45), connector(p)))).toEqual(['jack-fibre', 'jack-fibre', 'jack-fibre']);
+    expect([lc, sc, mpo].map((p) => ruleFor(connector(rj45), connector(p)))).toEqual(['jack-fibre', 'jack-fibre', 'never']);
     expect(fits(rj45, port('Hu1/0/1', undefined, 'switch'))).toBe(false);
     expect(fits(rj45, port('Ethernet1/1', undefined, 'switch', '100G'))).toBe(false);
   });

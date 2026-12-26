@@ -167,6 +167,66 @@ const RackFocusScene = memo(function RackFocusScene({
   const { width, height } = cabinetSize(rack);
   const origin = bayOrigin();
   const bayH = rack.ruHeight * U_PX;
+  // Kept while devices are picked, which changes neither the art nor the cables.
+  const art = useMemo(
+    () => new Map(layout.panels.map(({ d, panel, back }) => [d.id, (back ? deviceOppositeFaceParts(d, panel, side) : deviceFaceParts(d, panel, 'front', rack.hideFaceplateText)).join('')])),
+    [layout, side, rack],
+  );
+  // Haloed, bowed, selectable curves. Each cable bows by a different amount so parallel runs
+  // separate; a contrasting halo keeps crossings legible; selecting one (here or in the
+  // schedule) highlights it and dims the rest.
+  const cableLayer = useMemo(() => cables.map((c, i) => {
+    const a = layout.portCenters.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`);
+    const b = layout.portCenters.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`);
+    const to = away.get(c.id);
+    const near = a ?? b;
+    if (c.id === hiddenCableId || !near || ((!a || !b) && to === undefined)) return null;
+    const sel = c.id === selectedCableId;
+    const anySel = selectedCableId != null;
+    const { d: dPath, control } = a && b ? cablePath(a, b, i, false) : { d: pastSide(near, { offsetX: 0, size: { width, height } }), control: near };
+    const v = views.get(c.id);
+    if (!v || (v.hide && !sel)) return null;
+    const op = anySel ? (sel ? 1 : 0.16) : v.dim ? 0.2 : 0.94;
+    const plugs = a && b ? [a, b] : [near];
+    return (
+      <g
+        key={c.id}
+        data-cable-id={c.id}
+        data-cable-family={v.family}
+        style={{ cursor: 'pointer' }}
+        onPointerDown={(e) => onCableDown(e, c.id)}
+      >
+        <title>{`${v.title}${to !== undefined ? `\nGoes to ${to}` : ''}`}</title>
+        <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
+        <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: cableRun(dPath, v, { wider: sel ? 1.3 : 0 }) }} />
+        {/* light packet travelling A→B — the cable "carries signal"; only while there are few
+            enough that animating them costs nothing, and never along a power cord */}
+        {cables.length <= 24 && v.family !== 'power' && (
+          <path
+            className={styles.cableFlow}
+            d={dPath}
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            opacity={op * 0.95}
+            style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
+          />
+        )}
+        <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') + (cables.length <= SIGNS_UP_TO || sel ? cableSign(control.x, control.y, v) : '') }} />
+        {sel && c.label && (
+          <text
+            x={control.x} y={control.y - 9} textAnchor="middle"
+            fontFamily="var(--font-mono)" fontSize={10}
+            stroke="var(--chrome-bg)" strokeWidth={3} paintOrder="stroke"
+            style={{ fill: 'var(--chrome-fg)' }}
+          >
+            {c.label}
+          </text>
+        )}
+      </g>
+    );
+  }), [cables, views, layout, away, hiddenCableId, selectedCableId, width, height, onCableDown]);
   return (
     <>
       <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS }} />
@@ -224,7 +284,7 @@ const RackFocusScene = memo(function RackFocusScene({
               dangerouslySetInnerHTML={{
                 // Gear mounted on the face you're viewing shows you its FRONT; the
                 // back of a chassis only appears via deviceOppositeFaceParts.
-                __html: (back ? deviceOppositeFaceParts(d, panel, side) : deviceFaceParts(d, panel, 'front', rack.hideFaceplateText)).join(''),
+                __html: art.get(d.id)!,
               }}
             />
             {/* transparent hit area so the whole panel drags/selects */}
@@ -251,61 +311,7 @@ const RackFocusScene = memo(function RackFocusScene({
         );
       })}
 
-      {/* cables: haloed, bowed, selectable curves. Each cable bows by a different
-          amount so parallel runs separate; a contrasting halo keeps crossings legible;
-          selecting one (here or in the schedule) highlights it and dims the rest. */}
-      {cables.map((c, i) => {
-        const a = layout.portCenters.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`);
-        const b = layout.portCenters.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`);
-        const to = away.get(c.id);
-        const near = a ?? b;
-        if (c.id === hiddenCableId || !near || ((!a || !b) && to === undefined)) return null;
-        const sel = c.id === selectedCableId;
-        const anySel = selectedCableId != null;
-        const { d: dPath, control } = a && b ? cablePath(a, b, i, false) : { d: pastSide(near, { offsetX: 0, size: { width, height } }), control: near };
-        const v = views.get(c.id);
-        if (!v || (v.hide && !sel)) return null;
-        const op = anySel ? (sel ? 1 : 0.16) : v.dim ? 0.2 : 0.94;
-        const plugs = a && b ? [a, b] : [near];
-        return (
-          <g
-            key={c.id}
-            data-cable-id={c.id}
-            data-cable-family={v.family}
-            style={{ cursor: 'pointer' }}
-            onPointerDown={(e) => onCableDown(e, c.id)}
-          >
-            <title>{`${v.title}${to !== undefined ? `\nGoes to ${to}` : ''}`}</title>
-            <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
-            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: cableRun(dPath, v, { wider: sel ? 1.3 : 0 }) }} />
-            {/* light packet travelling A→B — the cable "carries signal"; only while there are few
-                enough that animating them costs nothing, and never along a power cord */}
-            {cables.length <= 24 && v.family !== 'power' && (
-              <path
-                className={styles.cableFlow}
-                d={dPath}
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                opacity={op * 0.95}
-                style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
-              />
-            )}
-            <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') + (cables.length <= SIGNS_UP_TO || sel ? cableSign(control.x, control.y, v) : '') }} />
-            {sel && c.label && (
-              <text
-                x={control.x} y={control.y - 9} textAnchor="middle"
-                fontFamily="var(--font-mono)" fontSize={10}
-                stroke="var(--chrome-bg)" strokeWidth={3} paintOrder="stroke"
-                style={{ fill: 'var(--chrome-fg)' }}
-              >
-                {c.label}
-              </text>
-            )}
-          </g>
-        );
-      })}
+      {cableLayer}
     </>
   );
 });

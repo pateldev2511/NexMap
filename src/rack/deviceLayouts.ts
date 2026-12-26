@@ -165,10 +165,10 @@ export const DEVICE_LAYOUTS: readonly DeviceLayout[] = [
     parts: [ports('', g(24, 'RJ45', 'Gi1/0/{n}', '1G'), 2), { kind: 'bay', name: 'Network module' }, stack('StackWise-480', 'rear'), console_('rear'), mgmt('MGMT', 'rear'), ...fans(3), ...supplies(2)],
   },
   {
-    // Cisco Nexus 9300-FX2 Series data sheet c78-742282: 36 × 40/100G QSFP28, two management ports (RJ45 and SFP),
+    // Cisco Nexus 9300-FX2 Series data sheet c78-742282: 36 × 40/100G QSFP28, two management ports (RJ45 and SFP+),
     // console, USB, two supplies.
     key: 'cisco-n9336c', label: 'Cisco Nexus 9336C-FX2', type: 'switch', span: 1, name: 'Spine', watts: 650, weightKg: 9, catalog: 'cisco-n9336c', about: 'Cisco data sheet',
-    parts: [ports('', g(36, 'QSFP28', 'Ethernet1/{n}', '100G'), 2), { kind: 'management', name: 'MGMT', side: 'rear', ports: [g(1, 'RJ45', 'mgmt0', '1G'), g(1, 'SFP', 'mgmt0 SFP', '1G')] }, console_('rear'), usb(1, 'rear'), ...supplies(2)],
+    parts: [ports('', g(36, 'QSFP28', 'Ethernet1/{n}', '100G'), 2), { kind: 'management', name: 'MGMT', side: 'rear', ports: [g(1, 'RJ45', 'mgmt0', '1G'), g(1, 'SFP+', 'mgmt0 SFP+')] }, console_('rear'), usb(1, 'rear'), ...supplies(2)],
   },
   {
     // Arista 7050X3 Series data sheet: 48 × SFP25 and 8 × QSFP100, 10/100/1000 management port, RS-232 console,

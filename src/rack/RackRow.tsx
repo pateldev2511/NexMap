@@ -235,42 +235,101 @@ const RowScene = memo(function RowScene({
     (globalThis as { __rowSceneRenders?: number }).__rowSceneRenders =
       ((globalThis as { __rowSceneRenders?: number }).__rowSceneRenders ?? 0) + 1;
   }
-  // `${deviceId}:${ifaceId}` → visible port/NIC center, for cable routing. Rear devices are
-  // only cabled when the rear face is shown.
-  const portCenter = new Map<string, { x: number; y: number }>();
-  const deviceCenter = new Map<string, { x: number; y: number }>();
-  const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
-  const shown = new Map(cols.map((c) => [c.rack.id, c]));
-  const zoneOf = new Map(layout.zones.map((z) => [z.area.id, z]));
-  for (const ports of portsByDevice.values()) for (const p of ports) portCenter.set(`${p.deviceId}:${p.ifaceId}`, { x: p.x + p.w / 2, y: p.y + p.h / 2 });
-  for (const c of cols) {
-    for (const d of devices) {
-      if (d.rackId !== c.rack.id || d.ru == null) continue;
-      const slot = slotOf(d);
-      const isRear = slot.side === 'rear';
-      if (isRear && !showRear) continue;
-      const origin = bayOrigin(isRear ? c.rearX : c.frontX, c.y);
-      const r = deviceRect(c.rack, d);
-      const panel = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
-      deviceCenter.set(d.id, { x: panel.x + panel.w / 2, y: panel.y + panel.h / 2 });
-      // A strip in the side channel can't be cabled here, and its cords still end at its outlets.
-      if (slot.mount === 'rail') for (const j of devicePortLayout(d, panel)) portCenter.set(`${d.id}:${j.ifaceId}`, { x: j.x + j.w / 2, y: j.y + j.h / 2 });
-    }
-  }
+  // Picking a device changes neither the art nor the cables, and those are nearly all of the
+  // work in a full rack, so both are kept from one pick to the next.
+  const art = useMemo(() => {
+    const drawn = new Map<string, string>();
+    return (key: string, draw: () => string[]) => {
+      let html = drawn.get(key);
+      if (html === undefined) drawn.set(key, (html = draw().join('')));
+      return html;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new layout or a changed device needs new art
+  }, [cols, devices]);
+  const jacks = useMemo(() => {
+    const drawn = new Map<string, React.ReactNode>();
+    return (d: Device, panel: { x: number; w: number }) => {
+      if (!drawn.has(d.id))
+        drawn.set(d.id, (portsByDevice.get(d.id) ?? []).filter((pr) => pr.x >= panel.x - 1 && pr.x <= panel.x + panel.w).map((pr) => (
+          <rect
+            key={`jack-${d.id}-${pr.ifaceId}`}
+            data-port={`${d.id}:${pr.ifaceId}`}
+            x={pr.x}
+            y={pr.y}
+            width={pr.w}
+            height={pr.h}
+            rx={1}
+            fill="none"
+            stroke="#f8fafc"
+            strokeOpacity={0.28}
+            strokeWidth={0.6}
+            pointerEvents="none"
+          />
+        )));
+      return drawn.get(d.id);
+    };
+  }, [portsByDevice]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- all that drawCables reads
+  const cableLayer = useMemo(() => drawCables(), [layout, index, cols, devices, cables, views, showRear, tier, portsByDevice, selectedCableId, hiddenCableId, onCableDown]);
 
-  /** The end of a cable to another area: from its port out of the room, if its rack is shown. */
-  const exitOf = (end: RackCable['aEnd'], far: RackCable['bEnd'], lane: number): { d: string; at: { x: number; y: number }; side: ExitSide; wallX: number } | null => {
-    const at = portCenter.get(`${end.deviceId}:${end.ifaceId}`) ?? deviceCenter.get(end.deviceId);
-    const col = shown.get(rackOf.get(end.deviceId) ?? '');
-    const [home, away] = [index.areaOf(rackOf.get(end.deviceId)), index.areaOf(rackOf.get(far.deviceId))];
-    const zone = home && zoneOf.get(home.id);
-    if (!at || !col || !zone || !home || !away) return null;
-    const side = index.areas.indexOf(away) < index.areas.indexOf(home) ? 'left' : 'right';
-    const wallX = side === 'left' ? zone.x : zone.x + zone.w;
-    const rear = col.rearX !== col.frontX && at.x >= col.rearX;
-    return { d: exitPath(at, { offsetX: rear ? col.rearX : col.frontX, size: col.size }, side, wallX, lane), at, side, wallX };
-  };
-  const sleeves = new Map<string, string>();
+  function drawCables() {
+    // `${deviceId}:${ifaceId}` → visible port/NIC center, for cable routing. Rear devices are
+    // only cabled when the rear face is shown.
+    const portCenter = new Map<string, { x: number; y: number }>();
+    const deviceCenter = new Map<string, { x: number; y: number }>();
+    const rackOf = new Map(devices.map((d) => [d.id, d.rackId]));
+    const shown = new Map(cols.map((c) => [c.rack.id, c]));
+    const zoneOf = new Map(layout.zones.map((z) => [z.area.id, z]));
+    for (const ports of portsByDevice.values()) for (const p of ports) portCenter.set(`${p.deviceId}:${p.ifaceId}`, { x: p.x + p.w / 2, y: p.y + p.h / 2 });
+    for (const c of cols) {
+      for (const d of devices) {
+        if (d.rackId !== c.rack.id || d.ru == null) continue;
+        const slot = slotOf(d);
+        const isRear = slot.side === 'rear';
+        if (isRear && !showRear) continue;
+        const origin = bayOrigin(isRear ? c.rearX : c.frontX, c.y);
+        const r = deviceRect(c.rack, d);
+        const panel = { x: origin.x + r.x, y: origin.y + r.y, w: r.w, h: r.h };
+        deviceCenter.set(d.id, { x: panel.x + panel.w / 2, y: panel.y + panel.h / 2 });
+        // A strip in the side channel can't be cabled here, and its cords still end at its outlets.
+        if (slot.mount === 'rail') for (const j of devicePortLayout(d, panel)) portCenter.set(`${d.id}:${j.ifaceId}`, { x: j.x + j.w / 2, y: j.y + j.h / 2 });
+      }
+    }
+
+    /** The end of a cable to another area: from its port out of the room, if its rack is shown. */
+    const exitOf = (end: RackCable['aEnd'], far: RackCable['bEnd'], lane: number): { d: string; at: { x: number; y: number }; side: ExitSide; wallX: number } | null => {
+      const at = portCenter.get(`${end.deviceId}:${end.ifaceId}`) ?? deviceCenter.get(end.deviceId);
+      const col = shown.get(rackOf.get(end.deviceId) ?? '');
+      const [home, away] = [index.areaOf(rackOf.get(end.deviceId)), index.areaOf(rackOf.get(far.deviceId))];
+      const zone = home && zoneOf.get(home.id);
+      if (!at || !col || !zone || !home || !away) return null;
+      const side = index.areas.indexOf(away) < index.areas.indexOf(home) ? 'left' : 'right';
+      const wallX = side === 'left' ? zone.x : zone.x + zone.w;
+      const rear = col.rearX !== col.frontX && at.x >= col.rearX;
+      return { d: exitPath(at, { offsetX: rear ? col.rearX : col.frontX, size: col.size }, side, wallX, lane), at, side, wallX };
+    };
+    const sleeves = new Map<string, string>();
+    return (
+      <>
+        {/* cables — intra-rack bow, cross-rack arc up and over the gap */}
+        {cables.map((c, idx) => {
+          if (c.id === hiddenCableId) return null;
+          if (index.apart(rackOf.get(c.aEnd.deviceId), rackOf.get(c.bEnd.deviceId))) {
+            const ends = [exitOf(c.aEnd, c.bEnd, idx), exitOf(c.bEnd, c.aEnd, idx)].filter((x) => x !== null);
+            for (const e of ends) sleeves.set(`${e.side}${e.wallX}`, sleevePart(e.side, e.wallX, ROOM));
+            return ends.length ? renderCable(c, ends.map((e) => e.d).join(' '), ends.map((e) => e.at)) : null;
+          }
+          const pa = portCenter.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`) ?? deviceCenter.get(c.aEnd.deviceId);
+          const pb = portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
+          if (!pa || !pb) return null;
+          const crossRack = rackOf.get(c.aEnd.deviceId) !== rackOf.get(c.bEnd.deviceId);
+          const path = cablePath(pa, pb, idx, crossRack);
+          return renderCable(c, path.d, [pa, pb], path.control);
+        })}
+        <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: [...sleeves.values()].join('') }} />
+      </>
+    );
+  }
 
   const renderFace = (col: Col, originX: number, face: 'front' | 'rear') => {
     const { rack, y: top } = col;
@@ -355,12 +414,12 @@ const RowScene = memo(function RowScene({
             if (hasRearPorts(d) && showRear) {
               return (
                 <g key={`opposite-${d.id}`} data-dev-back={d.id} onPointerDown={(e) => onDevDown(e, d, rack)} style={{ cursor: 'grab' }}>
-                  <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: deviceOppositeFaceParts(d, panel, face).join('') }} />
+                  <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: art(`${d.id}-back`, () => deviceOppositeFaceParts(d, panel, face)) }} />
                   <rect x={panel.x} y={panel.y} width={panel.w} height={panel.h} fill="transparent" />
                 </g>
               );
             }
-            return <g key={`opposite-${d.id}`} pointerEvents="none" dangerouslySetInnerHTML={{ __html: deviceOppositeFaceParts(d, panel, face).join('') }} />;
+            return <g key={`opposite-${d.id}`} pointerEvents="none" dangerouslySetInnerHTML={{ __html: art(`${d.id}-back`, () => deviceOppositeFaceParts(d, panel, face)) }} />;
           })}
         {/* devices on this face — realistic shared art + select/search overlay */}
         {devices.filter((d) => d.rackId === rack.id && d.ru != null && slotOf(d).side === face).map((d) => {
@@ -381,7 +440,7 @@ const RowScene = memo(function RowScene({
               opacity={dimmedId === d.id ? 0.35 : focusDim ? 0.42 : 1}
             >
               {showsFaceplates(tier) ? (
-                <g dangerouslySetInnerHTML={{ __html: deviceFaceParts(d, panel, 'front').join('') }} />
+                <g dangerouslySetInnerHTML={{ __html: art(d.id, () => deviceFaceParts(d, panel, 'front')) }} />
               ) : (
                 /* Far tier: at this zoom faceplate detail is sub-pixel, and skipping it is
                    what makes a 20-rack row cheap to draw. */
@@ -389,23 +448,7 @@ const RowScene = memo(function RowScene({
               )}
               {/* Near tier only: individual jacks. Below this a jack is ~2px, so
                   drawing it would imply an aim you cannot actually achieve (E20). */}
-              {showsPorts(tier) &&
-                (portsByDevice.get(d.id) ?? []).filter((pr) => pr.x >= panel.x - 1 && pr.x <= panel.x + panel.w).map((pr) => (
-                  <rect
-                    key={`jack-${d.id}-${pr.ifaceId}`}
-                    data-port={`${d.id}:${pr.ifaceId}`}
-                    x={pr.x}
-                    y={pr.y}
-                    width={pr.w}
-                    height={pr.h}
-                    rx={1}
-                    fill="none"
-                    stroke="#f8fafc"
-                    strokeOpacity={0.28}
-                    strokeWidth={0.6}
-                    pointerEvents="none"
-                  />
-                ))}
+              {showsPorts(tier) && jacks(d, panel)}
               {colorBy !== 'gear' && (() => {
                 const tint = deviceColorBy(d, colorBy, failure);
                 return tint ? <rect x={panel.x} y={panel.y} width={panel.w} height={panel.h} rx={3} fill={tint} fillOpacity={0.6} pointerEvents="none" /> : null;
@@ -476,22 +519,7 @@ const RowScene = memo(function RowScene({
         );
       })}
 
-      {/* cables — intra-rack bow, cross-rack arc up and over the gap */}
-      {cables.map((c, idx) => {
-        if (c.id === hiddenCableId) return null;
-        if (index.apart(rackOf.get(c.aEnd.deviceId), rackOf.get(c.bEnd.deviceId))) {
-          const ends = [exitOf(c.aEnd, c.bEnd, idx), exitOf(c.bEnd, c.aEnd, idx)].filter((x) => x !== null);
-          for (const e of ends) sleeves.set(`${e.side}${e.wallX}`, sleevePart(e.side, e.wallX, ROOM));
-          return ends.length ? renderCable(c, ends.map((e) => e.d).join(' '), ends.map((e) => e.at)) : null;
-        }
-        const pa = portCenter.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`) ?? deviceCenter.get(c.aEnd.deviceId);
-        const pb = portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
-        if (!pa || !pb) return null;
-        const crossRack = rackOf.get(c.aEnd.deviceId) !== rackOf.get(c.bEnd.deviceId);
-        const path = cablePath(pa, pb, idx, crossRack);
-        return renderCable(c, path.d, [pa, pb], path.control);
-      })}
-      <g pointerEvents="none" dangerouslySetInnerHTML={{ __html: [...sleeves.values()].join('') }} />
+      {cableLayer}
     </>
   );
 

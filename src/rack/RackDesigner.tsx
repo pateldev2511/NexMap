@@ -1,5 +1,5 @@
 import { emptyPicker } from '@/lib/emptyPicker';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { keys } from '@/lib/platform';
 import { useProjectStore, type RoomChoice } from '@/store/projectStore';
@@ -35,11 +35,11 @@ const REJECT_FLASH_MS = 2400;
 const WHEEL_HINT_MS = 8000;
 import { ConnectPortsDialog, type CableSeedEnd } from './ConnectPortsDialog';
 import { CABLE_COLORS, colourOfKind, nextInTurn } from './cableColors';
-import { cableViews, cableSwatch, type FamilyView } from './cableLook';
+import { cableViews, cableSwatch, type CableView, type FamilyView } from './cableLook';
 import { CableLegend } from './CableLegend';
 import { question, type How } from './joining';
 import type { Between } from '@/model/between';
-import { cableNotes } from '@/model/cableChecks';
+import { cableNotes, type CableNote } from '@/model/cableChecks';
 import { cableFacts, cableWords, FAMILIES, type CableFamily } from '@/model/cableKind';
 import { feedOfSupplies, feedPatch, hasParts, partsWords, suppliesOf } from '@/model/parts';
 import { supplyFates } from './powerCords';
@@ -78,7 +78,7 @@ import { AddRackDialog, NewAreaDialog, type NewRacks } from './AreaForms';
 import { contentsOf, DeleteRoomDialog, isBare, PickRoomDialog, RoomDetails, RoomsList, type RoomActions } from './RoomForms';
 import type { PickHow, SignOf } from './RowSigns';
 import type { RackClip } from './rooms';
-import { areaKey, count, farLabel, groupRuns, rackAreas, runsOut, type RackArea } from './areas';
+import { areaKey, count, farLabel, groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
 import { amountOrNone, positiveOrNone } from './numberField';
 import { panelSockets } from '@/model/coupling';
 import { PairPorts } from '@/ui/PairPorts';
@@ -88,7 +88,7 @@ import { hasBulkChanges } from './rackBulk';
 import { validatePhoto, isRasterPhotoDataUri, PHOTO_ACCEPT } from './rackPhotoUpload';
 import { deviceFaceParts, RACK_ART_DEFS } from './rackDeviceArt';
 import { estimateCableLengthFt } from './cableLength';
-import type { Device, Rack, RackCableEnd, TextObject } from '@/model/types';
+import type { Device, Rack, RackCable, RackCableEnd, TextObject } from '@/model/types';
 import styles from './RackDesigner.module.css';
 
 /** Human-readable reason for a rejected drop. */
@@ -125,7 +125,64 @@ const PRESET_THUMB_CATALOG: Record<string, string> = {
   'patch-48': 'panduit-48',
 };
 
-function GearThumb({ preset, device }: { preset?: RackDevicePreset; device?: Device }) {
+type ScheduleRowsProps = {
+  cables: RackCable[];
+  devices: Device[];
+  views: ReadonlyMap<string, CableView>;
+  notes: ReadonlyMap<string, CableNote | undefined>;
+  routes: ReturnType<typeof cableLanes>['routes'];
+  index: AreaIndex;
+  kind: CableFamily | '';
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  onHover: (id: string | null) => void;
+};
+/** The rows of the cable schedule. Memoized: there can be hundreds, and picking a device changes none of them. */
+const ScheduleRows = memo(function ScheduleRows({ cables, devices, views, notes, routes, index, kind, selected, onSelect, onHover }: ScheduleRowsProps) {
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const portName = (dev: Device | undefined, ifId: string) => dev?.interfaces?.find((i) => i.id === ifId)?.name ?? ifId;
+  return cables.filter((c) => !kind || views.get(c.id)?.family === kind).map((c) => {
+    const v = views.get(c.id)!;
+    const note = notes.get(c.id);
+    const [a, b] = [byId.get(c.aEnd.deviceId), byId.get(c.bEnd.deviceId)];
+    return (
+      <div
+        key={c.id}
+        className={`${styles.cable} ${selected === c.id ? styles.cableOn : ''}`}
+        onMouseEnter={() => onHover(c.id)}
+        onMouseLeave={() => onHover(null)}
+        onClick={() => onSelect(selected === c.id ? null : c.id)}
+      >
+        <svg className={styles.piece} viewBox="0 0 34 14" width={27} height={11} role="img" aria-label={FAMILIES[v.family].label} dangerouslySetInnerHTML={{ __html: `<title>${FAMILIES[v.family].label}</title>${cableSwatch(v)}` }} />
+        <span className={styles.ep}>{a?.name}:{portName(a, c.aEnd.ifaceId)} → {b?.name}:{portName(b, c.bEnd.ifaceId)}</span>
+        {c.label && <span className={styles.lbl}>{c.label}</span>}
+        {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : index.apart(a?.rackId, b?.rackId) && <span className={styles.lbl} title="It runs between two rooms. Measure the way it takes.">length not known</span>}
+        <button
+          className={styles.x}
+          aria-label="Remove cable"
+          onClick={(e) => {
+            e.stopPropagation();
+            useProjectStore.getState().disconnectRackCable(c.id);
+            onSelect(null);
+          }}
+        >
+          ×
+        </button>
+        {note && (
+          <span className={styles.fixNote}>
+            {note.text}
+            {note.fixable && <button className={styles.btn} style={{ fontSize: 11 }} onClick={(e) => { e.stopPropagation(); requestDialog({ dialog: 'join', cableId: c.id }); }}>Put right…</button>}
+          </span>
+        )}
+        {!!routes.get(c.id)?.length && (
+          <span className={styles.route}>via {routeLabel(routes.get(c.id)!)}</span>
+        )}
+      </div>
+    );
+  });
+});
+
+const GearThumb = memo(function GearThumb({ preset, device }: { preset?: RackDevicePreset; device?: Device }) {
   // 0U gear is a tall strip: its thumbnail lies on its side.
   const rail = (preset?.mount ?? device?.mount) === 'rail';
   const span = (preset ? preset.span : device?.ruSpan) ?? 1;
@@ -154,7 +211,7 @@ function GearThumb({ preset, device }: { preset?: RackDevicePreset; device?: Dev
       <g transform={rail ? 'translate(0 21) rotate(-90)' : undefined} dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS + deviceFaceParts(source, panel, 'front', true).join('') }} />
     </svg>
   );
-}
+});
 
 const INSIGHT_GROUPS = ['Critical', 'Planning', 'Inventory', 'Cabling'] as const;
 type InsightGroup = (typeof INSIGHT_GROUPS)[number];
@@ -438,6 +495,7 @@ export function RackDesigner() {
     return new Map(cables.flatMap((c) => (seen.has(rackOf.get(c.aEnd.deviceId)) || seen.has(rackOf.get(c.bEnd.deviceId)) ? [[c.id, views.get(c.id)!] as const] : [])));
   }, [view, rack, shownRacks, devices, cables, views]);
   const listFamilies = useMemo(() => (Object.keys(FAMILIES) as CableFamily[]).filter((f) => [...views.values()].some((v) => v.family === f)), [views]);
+  const rackOfDevice = useMemo(() => new Map(devices.map((d) => [d.id, d.rackId])), [devices]);
   const noteOf = useMemo(() => {
     const byId = new Map(devices.map((d) => [d.id, d]));
     return new Map(cables.map((c) => [c.id, cableNotes(c, (id) => byId.get(id))[0]]));
@@ -1769,8 +1827,7 @@ export function RackDesigner() {
 
   /** Whether a cable's ends are in different areas, so that nothing here can tell its length. */
   const endsApart = (a: RackCableEnd, b: RackCableEnd) => {
-    const rackAt = (e: RackCableEnd) => devices.find((d) => d.id === e.deviceId)?.rackId;
-    return index.apart(rackAt(a), rackAt(b));
+    return index.apart(rackOfDevice.get(a.deviceId), rackOfDevice.get(b.deviceId));
   };
 
   const misfitOf = (a: RackCableEnd, b: RackCableEnd) => cableMisfit((id) => devices.find((d) => d.id === id), a, b);
@@ -3280,43 +3337,7 @@ export function RackDesigner() {
               </select>
             </label>
           )}
-          {cables.filter((c) => !listKind || views.get(c.id)?.family === listKind).map((c) => {
-            const v = views.get(c.id)!;
-            const note = noteOf.get(c.id);
-            const a = devices.find((d) => d.id === c.aEnd.deviceId);
-            const b = devices.find((d) => d.id === c.bEnd.deviceId);
-            const pn = (dev: typeof a, ifId: string) => dev?.interfaces?.find((i) => i.id === ifId)?.name ?? ifId;
-            return (
-              <div
-                key={c.id}
-                className={`${styles.cable} ${selCable === c.id ? styles.cableOn : ''}`}
-                onMouseEnter={() => setHoverCable(c.id)}
-                onMouseLeave={() => setHoverCable(null)}
-                onClick={() => setSelCable(selCable === c.id ? null : c.id)}
-              >
-                <svg className={styles.piece} viewBox="0 0 34 14" width={27} height={11} role="img" aria-label={FAMILIES[v.family].label} dangerouslySetInnerHTML={{ __html: `<title>${FAMILIES[v.family].label}</title>${cableSwatch({ ...v, color: v.color })}` }} />
-                <span className={styles.ep}>{a?.name}:{pn(a, c.aEnd.ifaceId)} → {b?.name}:{pn(b, c.bEnd.ifaceId)}</span>
-                {c.label && <span className={styles.lbl}>{c.label}</span>}
-                {c.lengthFt != null ? <span className={styles.lbl}>{c.lengthFt}ft</span> : endsApart(c.aEnd, c.bEnd) && <span className={styles.lbl} title="It runs between two rooms. Measure the way it takes.">length not known</span>}
-                <button
-                  className={styles.x}
-                  aria-label="Remove cable"
-                  onClick={(e) => { e.stopPropagation(); unplugCable(c.id); }}
-                >
-                  ×
-                </button>
-                {note && (
-                  <span className={styles.fixNote}>
-                    {note.text}
-                    {note.fixable && <button className={styles.btn} style={{ fontSize: 11 }} onClick={(e) => { e.stopPropagation(); requestDialog({ dialog: 'join', cableId: c.id }); }}>Put right…</button>}
-                  </span>
-                )}
-                {!!lanes.routes.get(c.id)?.length && (
-                  <span className={styles.route}>via {routeLabel(lanes.routes.get(c.id)!)}</span>
-                )}
-              </div>
-            );
-          })}
+          <ScheduleRows cables={cables} devices={devices} views={views} notes={noteOf} routes={lanes.routes} index={index} kind={listKind} selected={selCable} onSelect={setSelCable} onHover={setHoverCable} />
           <button className={styles.connectBtn} onClick={openConnectFromSelected}>+ Connect ports…</button>
         </div>
       </div>

@@ -56,9 +56,11 @@ too long is listed under **Smart suggestions**, with what to use instead.
 | Cat 8 | 30 m at 25G and 40G |
 | OM3, OM4 and OM5 fibre | At 10G 300 m and 400 m; at 25G and 100G 70 m and 100 m |
 | OS2 fibre | 10 km |
-| DAC and breakout | 7 m at 10G, 5 m at 25G and 100G |
+| DAC and breakout | Usually 7 m at 10G, 5 m at 25G and 100G |
+| AOC | Usually 100 m |
+| USB, console | Usually 5 m and 15 m |
 | 10G copper module | 30 m |
 
-The figures come from the standards: IEEE 802.3 for Ethernet, TIA-568 for copper, and SFF-8431
-for direct-attach cables. A module can have a shorter limit of its own. A cable without a length,
+The figures come from standards: IEEE 802.3 for Ethernet and TIA-568 for copper. **Usually** means
+what is sold or a rule of thumb, so go by the data sheet of your cable. A module can have a shorter limit of its own. A cable without a length,
 or between ports without a speed, is not judged by its speed.

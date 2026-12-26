@@ -52,7 +52,29 @@ describe('what goes in between', () => {
     expect(keys(b)).toEqual(['converter']);
     expect(b.ways[0]!.converter!.map((p) => p.name)).toEqual(['LC single-mode', 'LC multimode']);
   });
+  it('no converter where nobody sells one: a jack or the other glass, and MPO', () => {
+    expect(answer(port('RJ45'), port('MPO'))).toMatchObject({ is: 'no', why: expect.stringContaining('no cable fits both') });
+    expect(answer(port('MPO single-mode'), port('MPO multimode'))).toMatchObject({ is: 'no', why: expect.stringContaining('Join p1 to a single-mode port.') });
+    expect(answer(port('MPO multimode'), port('LC single-mode')).is).toBe('no');
+    expect(answer(port('MPO multimode'), port('LC multimode'))).toMatchObject({ case: 'fan-out' });
+  });
+  it('the jack and the module decide the copper cable, and not the cage it is in', () => {
+    const cage = port('SFP28', { module: '10gbase-t' });
+    expect(kindBetween(cage, port('RJ45'))).toBe('cat6a');
+    expect(kindBetween(port('SFP28', { module: '1000base-t' }), port('RJ45'))).toBe('cat6');
+    expect(kindBetween(port('SFP28', { module: '10GBase-T by somebody', speed: '25G' }), port('RJ45'))).toBe('cat6');
+    expect(kindBetween(cage, port('RJ45', { speed: '10G' }))).toBe('cat6a');
+    expect(kindBetween(cage, cage)).toBe('cat6a');
+    expect(kindBetween(port('SFP28'), port('RJ45'))).toBe('cat6');
+    expect(kindBetween(port('RJ45', { speed: '25G' }), port('RJ45', { speed: '25G' }))).toBe('cat8');
+  });
   it('says so when the plug goes in and it still is wrong', () => {
+    const line = (type: DeviceType, name: string) => answer(port('RJ11'), { ...port('RJ45', {}, type), device: { type, name } });
+    expect(line('switch', 'sw')).toMatchObject({ caution: expect.stringContaining('telephone port') });
+    expect(line('ip-phone', 'desk')).toEqual({ is: 'fits' });
+    for (const name of ['PBX', 'Phone system 1', 'dslam-02', 'Door intercom'])
+      expect(answer({ ...port('RJ11'), device: { type: 'generic', name } }, port('RJ45')), name).toEqual({ is: 'fits' });
+    expect(answer({ ...port('RJ11'), device: { type: 'generic', name: 'box' } }, port('RJ45'))).toHaveProperty('caution');
     expect(answer(port('Console RJ45'), port('RJ45'))).toMatchObject({ is: 'fits', caution: expect.stringContaining('console port') });
     expect(answer(port('Console RJ45'), port('RJ45', {}, 'patch-panel'))).toEqual({ is: 'fits' });
     expect(answer(port('16GFC SFP+', { module: '16gfc-sw' }), port('SFP+', { module: '10gbase-sr' }))).toMatchObject({ is: 'fits', caution: expect.stringContaining('Fibre Channel') });
@@ -128,7 +150,7 @@ describe('what a cable is', () => {
     expect(tooLong(cable({ lengthFt: 200, kind: 'cat6' }), cableFacts(cable({ kind: 'cat6' }), of(box('a', ten), box('b', ten))))).toBe('Cat 6 at 10G reaches 55 m, and this run is 61.0 m. Use Cat 6A, or fibre for a longer run.');
     expect(notes(ten, ten, { lengthFt: 200 })).toEqual([]); // worked out as Cat 6A
     expect(notes({ ...ten, kind: 'SFP+', module: '10gbase-t' }, ten, { lengthFt: 150 }).map((n) => n.code)).toEqual(['rack-cable-length']);
-    expect(notes({ kind: 'SFP+' }, { kind: 'SFP+' }, { kind: 'dac', lengthFt: 40 })[0]!.text).toContain('DAC at 10G reaches 7 m');
+    expect(notes({ kind: 'SFP+' }, { kind: 'SFP+' }, { kind: 'dac', lengthFt: 40 })[0]!.text).toContain('DAC at 10G usually reaches 7 m');
   });
   it('notes what is missing until it is there, and what was meant', () => {
     expect(notes({ kind: 'SFP+' }, { kind: 'RJ45' })).toMatchObject([{ code: 'rack-port-between', fixable: true }]);

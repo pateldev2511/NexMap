@@ -268,6 +268,7 @@ const wise = (f: string) => f.startsWith('StackWise');
  * | SFP cage and RJ45, RJ45 and fixed fibre, QSFP and SFP | something in between |
  * | cage and cage, cage and fixed fibre | fits, with a choice of what |
  * | single-mode and multimode, MPO and a single pair, two coax plugs | something in between |
+ * | RJ45 and MPO; single-mode and multimode, one of them MPO | no: converters are sold with SC, ST, FC, LC and SFP |
  * | LC and SC in one kind of glass; C19 to C14 and C13 to C16, C6 or C8 | fits, with a cord that has both ends |
  * | C13 outlet and C20 inlet | no: 16 A on a 10 A cord |
  * | stacking ports of two families, RJ45 and QSFP, power and data | no |
@@ -301,10 +302,11 @@ export function ruleFor(a: Connector, b: Connector): Rule {
   if (is('rj45')) {
     const o = a.is === 'rj45' ? b : a;
     if (o.is === 'cage') return o.jack ? 'fits' : o.fc ? 'never' : 'cage-jack';
-    return o.is === 'wide-cage' ? 'never' : o.is === 'fibre' ? 'jack-fibre' : 'fits';
+    if (o.is === 'fibre') return o.plug === 'MPO' ? 'never' : 'jack-fibre';
+    return o.is === 'wide-cage' ? 'never' : 'fits';
   }
   if (a.is === 'fibre' && b.is === 'fibre') {
-    if (a.mode && b.mode && a.mode !== b.mode) return 'fibre-modes';
+    if (a.mode && b.mode && a.mode !== b.mode) return a.plug === 'MPO' || b.plug === 'MPO' ? 'never' : 'fibre-modes';
     return a.plug && b.plug && (a.plug === 'MPO') !== (b.plug === 'MPO') ? 'fan-out' : 'fits';
   }
   if (is('fibre')) return 'cage-fibre';
@@ -356,6 +358,8 @@ function wants(c: Connector): string {
     case 'usb': return 'a USB or console port';
     case 'stack': return c.family ? `another ${c.family} port` : 'a stacking port of the same kind';
     case 'phone': return 'a telephone port, or a patch panel';
+    case 'fibre': return 'a fibre port, or one that takes a module';
+    case 'rj45': return 'an RJ45 port, or one that takes an SFP module';
     default: return 'a port of the same kind';
   }
 }
@@ -389,6 +393,8 @@ export function misfit(a: PortAt, b: PortAt): string | null {
   }
   if (x.is === 'stack' && y.is === 'stack') return `${cap(na)} is ${describe(x)} and ${nb} ${describe(y)}. Stacking cables only fit their own family. ${cap(na)} takes ${wants(x)}.`;
   if (x.is === 'coax' && y.is === 'coax') return `${cap(na)} is ${describe(x)} and ${nb} ${describe(y)}. One is made for 75 ohm and the other for 50 ohm, and they don't mix. Join ${na} to ${wants(x)}.`;
+  if (x.is === 'fibre' && y.is === 'fibre') return `${cap(na)} is ${describe(x)} and ${nb} is ${describe(y)}. Light doesn't pass between the two kinds of glass. Join ${na} to a ${x.mode} port.`;
+  if (x.is === 'fibre' || y.is === 'fibre') return `${cap(na)} is ${describe(x)} and ${nb} is ${describe(y)}, and no cable fits both. Join ${na} to ${wants(x)}.`;
   if (isPicky(x) || isPicky(y)) return `${cap(na)} is ${describe(x)} and ${nb} ${describe(y)}, and no cable fits both. Join ${isPicky(x) ? na : nb} to ${wants(isPicky(x) ? x : y)}.`;
   const [copper, other, o] = x.is === 'rj45' ? [na, nb, y] : [nb, na, x];
   if (o.is === 'cage') return `${cap(other)} is a Fibre Channel port. It takes a fibre module and a fibre cable, and ${copper} an RJ45 plug.`;
