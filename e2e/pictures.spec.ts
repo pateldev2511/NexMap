@@ -191,7 +191,7 @@ test('a project from somebody else: a picture that isn’t what it says stays in
   await choose(page, 'a.svg', 'image/svg+xml', readFileSync(FIXTURE('logo-on-light.svg')));
   await expect.poll(async () => (await doc(page)).assets.length).toBe(1);
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByTestId('project-logo').first()).toBeVisible();
+  await expect(page.getByTestId('project-logo').first()).toBeAttached(); // hidden on a phone, for want of room
   const mine = await doc(page);
   const open = async (d: unknown) => {
     await page.getByTestId('open-file-input').setInputFiles({ name: 'x.nexmap', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(d)) });
@@ -211,5 +211,5 @@ test('a project from somebody else: a picture that isn’t what it says stays in
   await page.getByRole('button', { name: 'Done' }).click();
   await open({ ...mine, project: { ...mine.project, id: 'p3', name: 'Sound' } });
   await expect(page.getByLabel('Project name')).toHaveValue('Sound');
-  await expect(page.getByTestId('project-logo').first()).toBeVisible();
+  await expect(page.getByTestId('project-logo').first()).toBeAttached(); // hidden on a phone, for want of room
 });

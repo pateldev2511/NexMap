@@ -36,7 +36,7 @@ Use a logo you have the right to use.
 | [ZIP package](export.md#the-zip-package) | On the pictures and the documentation in it |
 | [Rack drawings and install packets](rack-lists.md) | At the top |
 | [Labels](labels.md) | Only if you tick **Logo** |
-| In the app | Beside the project's name, in [presentations](present.md#present-your-design) and among autosaved projects |
+| In the app | Beside the project's name (not on a phone, where the name needs the room), in [presentations](present.md#present-your-design) and among autosaved projects |
 
 Lists (CSV) have no place for a picture. The Markdown documentation has the name of the organisation only.
 

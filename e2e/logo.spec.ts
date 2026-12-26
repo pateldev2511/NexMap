@@ -83,7 +83,14 @@ test('two pictures: drawn anew, beside the name, on the exports, and each a step
     expect((await pixelAt(page, a.href, 0.01, 0.5))[3]).toBeGreaterThan(200);
     expect((await pixelAt(page, a.href, 0.001, 0.02))[3]).toBeLessThan(60);
   }
-  await expect(page.getByRole('button', { name: 'Logo of Quillhaven. Change it' })).toBeVisible();
+  // A phone has no room for it beside the name.
+  const beside = page.getByTestId('project-logo').first();
+  if (page.viewportSize()!.width > 760) {
+    await expect(page.getByRole('button', { name: 'Logo of Quillhaven. Change it' })).toBeVisible();
+  } else {
+    await expect(beside).toBeHidden();
+    await expect(beside).toBeAttached();
+  }
 
   await openExport(page);
   const svg = readFileSync(await exportAs(page, 'SVG'), 'utf8');
