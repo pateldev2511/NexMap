@@ -94,6 +94,8 @@ describe('which tour, and when', () => {
     const versions = readNews(readFileSync('CHANGELOG.md', 'utf8')).map((n) => n.version);
     expect(tourOf(versions)).toBe('cables');
     expect(tourOf(['0.13.1'])).toBe('cables');
-    expect(tourOf(['0.12.0', '0.14.0'])).toBeNull();
+    // Most people come to it from before it, so the next version shows it as well.
+    expect(tourOf(['0.14.0'])).toBe('cables');
+    expect(tourOf(['0.12.0', '0.99.0'])).toBeNull();
   });
 });
