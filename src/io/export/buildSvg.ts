@@ -30,6 +30,8 @@ import { scopeColourView, type ColourView } from '@/model/colourBy';
 import { colourInk, legendBlock, plateSvg } from './colourLegend';
 import { linksSvg } from './linkSvg';
 import { escapeXml } from './escape';
+import { placedLogo } from './logoArt';
+import { isDarkColour, type Brand } from '@/model/logo';
 
 export interface ExportSvgOptions {
   background: string | null; // null = transparent
@@ -50,6 +52,8 @@ export interface ExportSvgOptions {
   title?: string;
   /** Blueprint only: the date lettered in the title block (YYYY-MM-DD). Passed in so the build stays pure. */
   date?: string;
+  /** Blueprint only: whose drawing it is, for a cell of its own in the title block. */
+  brand?: Brand | null;
   /** Topology-health context to tint risky links (SPOF/conflict). Null = no tint. */
   health?: StrokeHealth | null;
   /**
@@ -289,6 +293,9 @@ function safeObjects(objects: CanvasObject[] | undefined): CanvasObject[] {
 
 /** A cable without a colour of its own: dark enough to survive a mono printer. */
 const EXPORT_CABLE = '#4a5a72';
+/** What is dark on light paper is pale on dark paper. A see-through picture is taken for light. */
+const DARK_PAPER = { ink: '#e8eef6', muted: '#a9b7c9', cable: '#a9b7c9' } as const;
+const onDark = (paper: string | null): paper is string => paper !== null && isDarkColour(paper);
 
 /** Where a device's name is printed: under its artwork. */
 const nameUnder = (d: Device, cx: number, top: number) => {
@@ -303,16 +310,22 @@ const toBox = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x, 
  * so flat/iso export match the live canvas exactly. `boxX`/`boxY` are the box's
  * top-left; per-row padding + alignment are applied here.
  */
-function textObjectSvg(o: TextObject, boxX: number, boxY: number, ink?: string): string {
+function textObjectSvg(o: TextObject, boxX: number, boxY: number, ink?: string, paper: string | null = null): string {
   const fs = o.fontSize ?? 14;
-  const fill = ink ?? safeColor(o.color, '#1c2733');
+  const own = safeColor(o.color, INK);
+  // A colour somebody chose stays. The usual one turns, with a halo in case a pale zone is behind it.
+  const turned = !ink && onDark(paper) && own.toLowerCase() === INK;
+  const fill = ink ?? (turned ? DARK_PAPER.ink : own);
+  const halo = turned
+    ? ` stroke="${escapeXml(paper)}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`
+    : '';
   const rows = calloutRowsOrPlaceholder(o.blocks, fs);
   let y = boxY;
   return rows
     .map((r) => {
       y += r.size * 1.25;
       const a = rowAnchor(r.align, boxX, o.width, 4);
-      const rowFill = r.muted ? (ink ? BLUEPRINT.inkDim : '#64748b') : fill;
+      const rowFill = r.muted ? (ink ? BLUEPRINT.inkDim : turned ? DARK_PAPER.muted : '#64748b') : fill;
       const fam = r.mono ? ' font-family="monospace"' : '';
       const inner = r.runs
         .map((run) => {
@@ -324,7 +337,7 @@ function textObjectSvg(o: TextObject, boxX: number, boxY: number, ink?: string):
             : escapeXml(run.text);
         })
         .join('');
-      return `<text x="${a.x}" y="${y}" text-anchor="${a.anchor}" font-size="${svgNum(r.size, 14, 0)}" font-weight="${svgNum(r.weight, 400)}" fill="${rowFill}"${fam}>${inner}</text>`;
+      return `<text x="${a.x}" y="${y}" text-anchor="${a.anchor}" font-size="${svgNum(r.size, 14, 0)}" font-weight="${svgNum(r.weight, 400)}" fill="${rowFill}"${halo}${fam}>${inner}</text>`;
     })
     .join('');
 }
@@ -366,7 +379,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
     health: opts.health ?? null,
     colour,
     ink,
-    cable: bp ? BLUEPRINT_LINK : EXPORT_CABLE,
+    cable: bp ? BLUEPRINT_LINK : onDark(paper) ? DARK_PAPER.cable : EXPORT_CABLE,
     paper,
     mono: bp,
   });
@@ -380,14 +393,14 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
   // A blueprint sheet reserves a strip along the bottom for its title block, so
   // the block never sits on the drawing.
   if (bp && opts.title !== undefined) {
-    b.maxY += TITLE_BLOCK.h + 16;
+    b.maxY += TITLE_BLOCK.h + ownerCell(opts.brand).h + 16;
     b.maxX = Math.max(b.maxX, b.minX + TITLE_BLOCK.w + 32);
   }
   const legend = colour && legendBlock(colour, b.maxY - b.minY - padding, ink);
   const legendAt = { x: b.maxX - padding + PLATE_ROOM + (legend?.gap ?? 0), y: b.minY + padding };
   if (legend) {
     b.maxX = legendAt.x + legend.w + padding;
-    b.maxY = Math.max(b.maxY, legendAt.y + legend.h + padding + (bp && opts.title !== undefined ? TITLE_BLOCK.h : 0));
+    b.maxY = Math.max(b.maxY, legendAt.y + legend.h + padding + (bp && opts.title !== undefined ? TITLE_BLOCK.h + ownerCell(opts.brand).h : 0));
   }
   const w = Math.max(1, b.maxX - b.minX);
   const h = Math.max(1, b.maxY - b.minY);
@@ -474,7 +487,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
           ? modernDeviceLabel(d.name, d.width / 2, labelY)
           : bp
             ? `<text x="${d.width / 2}" y="${labelY}" fill="${BLUEPRINT.ink}" font-size="10" font-weight="600" letter-spacing="0.6" text-anchor="middle" paint-order="stroke" stroke="${BLUEPRINT.paper}" stroke-width="3">${escapeXml(d.name.toUpperCase())}</text>`
-            : `<text x="${d.width / 2}" y="${labelY}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
+            : `<text x="${d.width / 2}" y="${labelY}" ${nameStyle(opts.background)}>${escapeXml(d.name)}</text>`,
       );
     }
     parts.push(`</g>`);
@@ -518,7 +531,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
       );
     }
     parts.push(
-      `<g data-id="${escapeXml(o.id)}">${textObjectSvg(o, o.x, o.y, bp ? BLUEPRINT.ink : undefined)}</g>`,
+      `<g data-id="${escapeXml(o.id)}">${textObjectSvg(o, o.x, o.y, bp ? BLUEPRINT.ink : undefined, paper)}</g>`,
     );
   }
 
@@ -528,6 +541,7 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
         devices: devices.length,
         links: links.length,
       }),
+      ownerCell(opts.brand).svg(b.maxX - TITLE_BLOCK.w - 16, b.maxY - TITLE_BLOCK.h - 16),
     );
   }
 
@@ -539,9 +553,13 @@ function buildSvgFlat(devices: Device[], links: Link[], opts: ExportSvgOptions):
 /** How far plates and their labels can reach past a device, so a legend stays clear of them. */
 const PLATE_ROOM = 24;
 
+/** The usual ink of names and notes. */
+const INK = '#1c2733';
+
 /** Device names sit where links leave the device, so they carry a halo of the background. */
-const NAME_STYLE =
-  'fill="#1c2733" font-size="11" font-weight="600" text-anchor="middle" stroke-width="4" stroke-linejoin="round" paint-order="stroke"';
+const nameStyle = (paper: string | null) =>
+  `fill="${onDark(paper) ? DARK_PAPER.ink : INK}" font-size="11" font-weight="600" text-anchor="middle" ` +
+  `stroke-width="4" stroke-linejoin="round" paint-order="stroke" stroke="${escapeXml(paper ?? '#ffffff')}"`;
 
 /**
  * Embed each needed render once, however many devices use it: a 200-switch diagram carries
@@ -607,6 +625,30 @@ function blueprintSheet(x: number, y: number, w: number, h: number): string {
 
 const TITLE_BLOCK = { w: 248, h: 64 };
 
+/** Above the title block: the logo of the project, and the organisation's name where it fits. */
+function ownerCell(brand: Brand | null | undefined): { h: number; svg(x: number, bottom: number): string } {
+  const { w } = TITLE_BLOCK;
+  const name = brand?.organisation ?? '';
+  const logo = placedLogo(brand, BLUEPRINT.paper, { w: name ? 104 : w - 16, h: 32 });
+  if (!logo && !name) return { h: 0, svg: () => '' };
+  const h = logo ? 46 : 24;
+  return {
+    h,
+    svg(x, bottom) {
+      const y = bottom - h;
+      const at = x + (logo ? logo.w + 18 : 8);
+      const room = Math.max(4, Math.floor((x + w - 8 - at) / 6.4));
+      const text = [...name].length > room ? `${[...name].slice(0, room - 1).join('')}…` : name;
+      return (
+        `<g data-owner="1"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${BLUEPRINT.paper}" stroke="${BLUEPRINT.ink}" stroke-width="1"/>` +
+        (logo ? logo.svg(x + 8, y + (h - logo.h) / 2) : '') +
+        (text ? `<text x="${at}" y="${y + h / 2 + 3.5}" fill="${BLUEPRINT.ink}" font-size="10" font-weight="600">${escapeXml(text)}</text>` : '') +
+        `</g>`
+      );
+    },
+  };
+}
+
 /** The drawing's title block: what it is, how big, when — lettered in ink. */
 function titleBlock(
   x: number,
@@ -665,6 +707,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
   const colour = opts.colour ?? null;
   const ink = colourInk(false);
   const modern = opts.modern ?? false;
+  const paper = opts.background && (modern ? '#f8fafc' : opts.background);
   const cables = linksSvg({
     devices,
     links,
@@ -677,8 +720,8 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
     health: opts.health ?? null,
     colour,
     ink,
-    cable: EXPORT_CABLE,
-    paper: opts.background && (modern ? '#f8fafc' : opts.background),
+    cable: onDark(paper) ? DARK_PAPER.cable : EXPORT_CABLE,
+    paper,
     mono: false,
   });
   for (const n of zoneNameBoxes(objects, modern, P)) pts.push({ x: n.x, y: n.y }, { x: n.x + n.width, y: n.y + n.height });
@@ -779,7 +822,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
       parts.push(
         modern
           ? modernDeviceLabel(d.name, c.x, labelY)
-          : `<text x="${c.x}" y="${labelY}" ${NAME_STYLE} stroke="${escapeXml(opts.background ?? '#ffffff')}">${escapeXml(d.name)}</text>`,
+          : `<text x="${c.x}" y="${labelY}" ${nameStyle(opts.background)}>${escapeXml(d.name)}</text>`,
       );
     }
   }
@@ -798,7 +841,7 @@ function buildSvgIso(devices: Device[], links: Link[], opts: ExportSvgOptions): 
         `<rect x="${(p.x - 12).toFixed(1)}" y="${(p.y - 6).toFixed(1)}" width="${(o.width + 20).toFixed(1)}" height="${(ch + 18).toFixed(1)}" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1" filter="url(#nexmap-zone-shadow)"/>`,
       );
     }
-    parts.push(textObjectSvg(o, p.x, p.y));
+    parts.push(textObjectSvg(o, p.x, p.y, undefined, paper));
   }
   if (legend) parts.push(legend.svg(legendAt.x, legendAt.y));
 

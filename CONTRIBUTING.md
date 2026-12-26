@@ -51,7 +51,8 @@ npm run lint && npm test && npm run build && npm run e2e && npm run e2e:preview
   (`npm run format` applies Prettier).
 - **Whatever is live is documented.** Update [the user guide](#the-user-guide) in the same
   pull request as the feature.
-- Update `CHANGELOG.md` under `## [Unreleased]` for user-facing changes.
+- Update `CHANGELOG.md` under `## [Unreleased]` for user-facing changes. People read it in the app after an update
+  (**What's new**), so write for them, and put what was wrong and is right now under `### Fixed`: it gets a tab of its own.
 
 ## Project layout
 

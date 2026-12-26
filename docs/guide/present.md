@@ -33,7 +33,7 @@ Share a safe copy…** makes a copy with the identity taken out.
 | | What |
 | --- | --- |
 | **Replaced** | Device, rack, place, zone and layer names, and every IP address |
-| **Left out** | Serial numbers, asset tags, owners, circuit IDs, VLAN and subnet names, cable labels, descriptions, notes, pictures and rules |
+| **Left out** | Serial numbers, asset tags, owners, circuit IDs, VLAN and subnet names, cable labels, descriptions, [the logo and the organisation's name](logo.md), notes, pictures and rules |
 | **Kept** | The layout, the cabling, port names such as `Gi0/1`, VLAN numbers and speeds |
 
 Addresses that shared a subnet still do, and a duplicate is still a duplicate. So the
@@ -57,6 +57,7 @@ changed by accident.
 
 - Scroll and zoom as usual. <kbd>Ctrl</kbd>+<kbd>0</kbd> (<kbd>Cmd</kbd>+<kbd>0</kbd> on a
   Mac) fits everything on the screen.
+- The project's [logo](logo.md) is in the corner, if it has one.
 - Leave with <kbd>Esc</kbd> or **Exit presentation**.
 
 Before you begin:

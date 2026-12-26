@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Everything NexMap's own SVG drawing knows, in one sheet, to compare with a browser's. -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 400" width="300" height="200">
+<style>.navy{fill:#1b365d} path.line{fill:none;stroke:#0f766e;stroke-width:6;stroke-linecap:round;stroke-linejoin:round} #special.navy{fill:rgb(200,60,20)} .faint{opacity:.4}</style>
+<defs>
+<linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="50%" stop-color="#ef4444" stop-opacity=".8"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+<linearGradient id="b" xlink:href="#a" gradientTransform="rotate(45 .5 .5)"/>
+<linearGradient id="c" gradientUnits="userSpaceOnUse" x1="200" y1="0" x2="300" y2="0"><stop offset="0" stop-color="teal"/><stop offset="1" stop-color="gold"/></linearGradient>
+<radialGradient id="r" cx=".5" cy=".5" r=".5" fx=".3" fy=".3"><stop offset="0" style="stop-color:#fff"/><stop offset="1" style="stop-color:#1d4ed8"/></radialGradient>
+<clipPath id="k"><circle cx="350" cy="50" r="35"/></clipPath>
+<clipPath id="kb" clipPathUnits="objectBoundingBox"><path d="M0 0H1L.5 1z"/></clipPath>
+<mask id="m"><rect x="400" width="100" height="100" fill="url(#mg)"/></mask>
+<linearGradient id="mg"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<symbol id="s" viewBox="0 0 10 10"><path d="M5 0 10 10H0z"/><circle cx="5" cy="7" r="2" fill="#fff"/></symbol>
+<g id="u"><rect width="20" height="20" rx="4"/><rect x="25" width="20" height="20" ry="8"/></g>
+</defs>
+<path fill="#888" d="M0 0h6v6H0zM594 0h6v6h-6zM0 394h6v6H0zM594 394h6v6h-6z"/>
+<rect x="10" y="10" width="80" height="80" rx="12" fill="url(#a)"/>
+<ellipse cx="150" cy="50" rx="40" ry="25" fill="url(#b)" stroke="url(#a)" stroke-width="8"/>
+<path d="M205 90C205 10 295 10 295 90z" fill="url(#c)"/>
+<g clip-path="url(#k)"><rect x="300" width="100" height="100" class="navy"/><path class="line" d="M300 0 400 100M400 0 300 100"/></g>
+<g mask="url(#m)"><rect x="405" y="10" width="90" height="80" fill="#be123c"/></g>
+<circle cx="550" cy="50" r="38" fill="url(#r)"/>
+<path class="line" d="M15 150q20-60 40 0t40 0M15 180l20-15 20 15 20-15 20 15"/>
+<path class="line" stroke-dasharray="14 9" d="M110 120h80v60h-80z"/>
+<g class="faint"><circle cx="230" cy="150" r="28" class="navy"/><circle cx="262" cy="150" r="28" class="navy"/></g>
+<use href="#u" x="310" y="110" fill="#0369a1"/><use xlink:href="#u" transform="translate(310 145) rotate(-8) scale(1.4)" fill="#65a30d"/>
+<use href="#s" x="410" y="110" width="80" height="70" fill="#9333ea"/>
+<g transform="translate(550 150) rotate(30) skewX(12)"><rect x="-30" y="-20" width="60" height="40" id="special" class="navy"/><path d="M-20-10h40v20h-40z" fill="currentColor" color="#fff"/></g>
+<path fill-rule="evenodd" class="navy" d="M50 210a40 40 0 1 0 .01 0zM50 225a25 25 0 1 1-.01 0z"/>
+<path d="M150 210l12 26 28 3-21 19 6 28-25-14-25 14 6-28-21-19 28-3z" fill="gold" stroke="#92400e" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>
+<image x="210" y="215" width="80" height="70" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAQklEQVR4nGMUsTnBQC7Y8qiEbL1MDAMEmEYtphdgoptNaGDUYroBJvpZhQpGLaYbYKKfVahg1GK6ASb6WcUwwi0GAOSPA0qgYURUAAAAAElFTkSuQmCC"/>
+<rect x="310" y="210" width="80" height="80" fill="#0f766e" clip-path="url(#kb)"/>
+<svg x="410" y="210" width="80" height="80" viewBox="0 0 4 4"><path d="M0 0h2v2H0zM2 2h2v2H2z" fill="#334155"/></svg>
+<polygon points="510,290 550,210 590,290" fill="none" stroke="#dc2626" stroke-width="7" stroke-linejoin="miter"/>
+<polyline points="15,380 40,320 65,380 90,320" fill="none" stroke="#1d4ed8" stroke-width="9" stroke-linejoin="bevel" stroke-linecap="square"/>
+<g opacity=".5" transform="matrix(.8 .2 -.2 .8 170 300)"><rect width="60" height="60" fill="#7c2d12"/><rect x="25" y="25" width="60" height="60" fill="#fbbf24" fill-opacity=".7"/></g>
+<switch><foreignObject requiredExtensions="http://example.com/x" width="9" height="9"/><g><path class="navy" d="M260 320h60v60h-60z"/></g></switch>
+<path d="M350 380v-60h50a30 30 0 010 60z" fill="hsl(200 80% 40%)" style="stroke:#000;stroke-width:3;stroke-opacity:.5"/>
+<rect x="450" y="320" width="20%" height="15%" fill="hotpink" visibility="visible"/><rect x="450" y="320" width="120" height="60" display="none"/>
+</svg>

@@ -23,6 +23,9 @@ function shapeSvg(s: Shape, qr: (text: string) => QrCode | null): string {
   if (s.kind === 'swatch') {
     return `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}" fill="${escapeXml(s.color)}" stroke="${SWATCH_EDGE}" stroke-width="0.1"/>`;
   }
+  if (s.kind === 'picture') {
+    return `<image href="${escapeXml(s.href)}" x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}"/>`;
+  }
   if (s.kind === 'text') {
     // textLength holds the drawn width to the measured one whichever font the system has.
     return (

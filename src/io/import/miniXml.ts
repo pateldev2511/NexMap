@@ -20,6 +20,8 @@ export interface XmlLimits {
   nodes: number;
   /** Character data kept per element. */
   text: number;
+  /** Characters kept per attribute (4,000 when absent). */
+  attr?: number;
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -35,8 +37,23 @@ export function decodeXmlText(s: string): string {
 }
 
 const NAME = /^[\w.:-]+/;
-const ATTR = /([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const ATTR = /([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+/** What to step over where no attribute begins. In one go, so that a long run can't be tried from every letter. */
+const NOT_ATTR = /[\w.:-]+\s*|\s+|[^\w.:\s-]/y;
 const MAX_ATTR = 4_000;
+
+function readAttrs(body: string, from: number, most: number): Record<string, string> {
+  const attrs: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (let at = from; at < body.length; ) {
+    ATTR.lastIndex = NOT_ATTR.lastIndex = at;
+    const m = ATTR.exec(body);
+    if (m) {
+      attrs[m[1]!] = decodeXmlText((m[2] ?? m[3] ?? '').slice(0, most));
+      at = ATTR.lastIndex;
+    } else at = NOT_ATTR.exec(body) ? NOT_ATTR.lastIndex : at + 1;
+  }
+  return attrs;
+}
 
 function localName(raw: string): string {
   const i = raw.indexOf(':');
@@ -129,10 +146,7 @@ export function parseXml(
     const body = xml.slice(lt + 1, selfClosing ? gt - 1 : gt);
     const name = localName(NAME.exec(body.slice(0, 200))?.[0] ?? '');
     if (!name) throw broken();
-    const attrs: Record<string, string> = Object.create(null) as Record<string, string>;
-    for (const m of body.matchAll(ATTR)) {
-      attrs[m[1]!] = decodeXmlText((m[2] ?? m[3] ?? '').slice(0, MAX_ATTR));
-    }
+    const attrs = readAttrs(body, 0, limits.attr ?? MAX_ATTR);
     if (skip(name, attrs)) {
       if (!selfClosing) skipping = 1;
       continue;

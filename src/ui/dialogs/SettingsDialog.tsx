@@ -14,6 +14,7 @@ import {
 import { playFx, setFx } from '@/fx/fx';
 import { downloadBlob } from '@/io/export/raster';
 import { canWriteBack, canOpenPicker } from '@/persistence/fsaccess';
+import { clearDefaultLogo } from '@/persistence/defaultLogo';
 import { clearSnapshots } from '@/persistence/snapshots';
 import { NexIcon, type NexIconName } from '@/ui/icons/NexIcon';
 import { useModalDialog } from './useModalDialog';
@@ -613,6 +614,7 @@ async function clearData() {
     clearPrefs();
     if (idbAvailable) {
       await clearSnapshots();
+      await clearDefaultLogo();
       await new Promise<void>((res) => {
         const r = indexedDB.deleteDatabase('nexmap');
         r.onsuccess = r.onerror = r.onblocked = () => res();

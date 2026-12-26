@@ -16,7 +16,7 @@ interface Doc {
   setLineWidth(mm: number): unknown;
   rect(x: number, y: number, w: number, h: number, style: string | null): unknown;
   fill(): unknown;
-  addImage(data: string, format: string, x: number, y: number, w: number, h: number): unknown;
+  addImage(data: string, format: string, x: number, y: number, w: number, h: number, alias?: string, compression?: 'FAST'): unknown;
 }
 
 /**
@@ -48,6 +48,8 @@ function drawShape(doc: Doc, s: Shape, ox: number, oy: number, qr: (text: string
     doc.setLineWidth(0.1);
     doc.rect(x, y, s.w, s.h, 'FD');
     doc.setFillColor('#000000');
+  } else if (s.kind === 'picture') {
+    doc.addImage(s.href, 'PNG', x, y, s.w, s.h, 'logo', 'FAST'); // one copy for all labels
   } else if (s.kind === 'text') {
     if (!inPdfFont(s.text)) {
       const img = textImage(s);

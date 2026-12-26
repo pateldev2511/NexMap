@@ -60,6 +60,7 @@
         { "file": "import-tables.md", "title": "Import a spreadsheet", "summary": "Devices, connections, subnets and VLANs from CSV files." },
         { "file": "import-output.md", "title": "Paste command output", "summary": "Let your switches fill in ports, VLANs and links." },
         { "file": "export.md", "title": "Export", "summary": "Pictures, PDF, documentation, lists and packages, with every option." },
+        { "file": "logo.md", "title": "Your organisation's logo", "summary": "Put a logo on a project, and on everything you export from it." },
         { "file": "configurations.md", "title": "Device configurations", "summary": "Starter configurations for six kinds of devices, from the diagram." },
         { "file": "present.md", "title": "Share and present", "summary": "A copy without names and addresses, presentations and working together." }
       ]

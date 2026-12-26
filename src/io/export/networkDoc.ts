@@ -13,6 +13,7 @@ import { analyzeHealth } from '@/lib/health';
 import { subnetUsage, usableHostRange } from '@/lib/ipam';
 import { parseCidr, parseIpv4, stripPrefix } from '@/lib/ipcidr';
 import { parseVlanList } from '@/model/colourBy';
+import type { Brand } from '@/model/logo';
 import { defaultDeviceName } from '@/model/schema';
 import { projectSides } from '@/model/projectKind';
 import type {
@@ -37,6 +38,7 @@ import {
   rulesVerdict,
 } from './rulesReport';
 import type { RulesReportInput } from './rulesReport';
+import { logoForPage } from './logoArt';
 import { leaveOut, leftOutText, shownPairs, withoutFindings, type LeftOut } from './leftOut';
 
 /** The slice of a validation issue the document reads (so callers can pass their own). */
@@ -1057,8 +1059,10 @@ function mdSection(s: DocSection, depth: number, out: string[]): void {
   for (const sub of s.subsections ?? []) mdSection(sub, depth + 1, out);
 }
 
-export function networkDocToMarkdown(doc: NetworkDoc): string {
+/** Markdown has no place for a picture that would work everywhere, so only the name goes in. */
+export function networkDocToMarkdown(doc: NetworkDoc, brand?: Brand | null): string {
   const out: string[] = [`# ${mdText(doc.title)}`, '', mdText(doc.subtitle), ''];
+  if (brand?.organisation) out.push(`Organisation: ${mdText(brand.organisation)}`, '');
   if (doc.sections.length > 1) {
     out.push('## Contents', '');
     const toc = (list: readonly DocSection[], indent: number) => {
@@ -1259,8 +1263,10 @@ function htmlSection(s: DocSection, depth: number, out: string[]): void {
 
 export function networkDocToHtml(
   doc: NetworkDoc,
-  opts: { diagramSvg?: string } = {},
+  opts: { diagramSvg?: string; brand?: Brand | null } = {},
 ): string {
+  const logo = logoForPage(opts.brand, '#ffffff', '#12161d');
+  const whose = opts.brand?.organisation;
   const toc = (list: readonly DocSection[], top: boolean): string =>
     `<ol>${list
       .map((s) => {
@@ -1280,10 +1286,10 @@ export function networkDocToHtml(
     // The page has no script and loads nothing; say so, so nothing smuggled in could.
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`,
     `<title>${esc(doc.title)}</title>`,
-    `<style>${CSS}</style>`,
+    `<style>${CSS}${logo.css && `.nx-logo{margin:0 0 .9rem}${logo.css}`}</style>`,
     '</head>',
     '<body>',
-    `<header><h1>${esc(doc.title)}</h1><p class="subtitle">${esc(doc.subtitle)}</p></header>`,
+    `<header>${logo.html}<h1>${esc(doc.title)}</h1><p class="subtitle">${whose ? `${esc(whose)} · ` : ''}${esc(doc.subtitle)}</p></header>`,
   ];
   if (doc.sections.length > 1) {
     out.push(

@@ -16,6 +16,8 @@ import { buildRulesReport, hasDeclaredRules, type RulesReportInput } from './rul
 import { buildPackageZip, packageSvg } from './zip';
 import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown, type ValidationIssueLike } from './networkDoc';
 import { localDate } from './diagram';
+import type { Brand } from '@/model/logo';
+import { pdfLogo } from './pdfLogo';
 
 export { localDate, withoutLayers } from './diagram';
 
@@ -77,12 +79,25 @@ export interface ExportOptions extends DiagramRenderOptions {
   pages?: PdfPages;
   /** Pages of a handoff to leave out, by key. Default: the whole diagram on one page. */
   skipPages?: ReadonlySet<string>;
+  /** The project's logo and organisation, wherever the format has a place for them. Null = without. */
+  brand?: Brand | null;
   /** Arrange a page of a handoff anew, on paper only, where its names would be too small. */
   arrange?: boolean;
 }
 
 /** The whole diagram on one page is offered beside the readable pages, not printed unless asked for. */
 export const WHOLE_LEFT_OUT: ReadonlySet<string> = new Set(['whole']);
+
+/** Whether a format has a place for the logo. Lists and Markdown have none for a picture. */
+export function formatHasLogo(format: ExportFormat): boolean {
+  return !format.startsWith('csv') && format !== 'doc-md';
+}
+
+/** The logo is in the drawing itself. Pages of a PDF and web pages have it in their head instead. */
+export function logoInDrawing(opts: Pick<ExportOptions, 'format' | 'pages'>): boolean {
+  if (opts.format === 'pdf') return !opts.pages || opts.pages === 'one';
+  return opts.format === 'png' || opts.format === 'jpg' || opts.format === 'svg' || opts.format === 'zip';
+}
 
 function renderOptions(opts: ExportOptions): DiagramRenderOptions {
   return {
@@ -94,6 +109,7 @@ function renderOptions(opts: ExportOptions): DiagramRenderOptions {
     modern: opts.modern,
     sprites: opts.sprites,
     colour: opts.colour,
+    brand: logoInDrawing(opts) ? opts.brand : null,
   };
 }
 
@@ -202,7 +218,7 @@ export async function runExport(
   }
 
   if (opts.format === 'doc-md') {
-    const md = networkDocToMarkdown(sceneNetworkDoc(scene));
+    const md = networkDocToMarkdown(sceneNetworkDoc(scene), opts.brand);
     const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'md');
     downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), fn);
     return { fileName: fn };
@@ -220,7 +236,7 @@ export async function runExport(
       withoutLayers({ ...scene, devices: scene.doc.devices, links: scene.doc.links, objects: scene.doc.objects }, scene.hiddenLayers),
       opts,
     );
-    const html = networkDocToHtml(sceneNetworkDoc(scene), { diagramSvg });
+    const html = networkDocToHtml(sceneNetworkDoc(scene), { diagramSvg, brand: opts.brand });
     const fn = safeName(opts.fileName || `${scene.projectName}-documentation`, 'html');
     downloadBlob(new Blob([html], { type: 'text/html' }), fn);
     return { fileName: fn };
@@ -254,6 +270,7 @@ export async function runExport(
       deviceCount: devices.length,
       linkCount: links.length,
       rules: rulesReport,
+      brand: opts.brand,
     });
     const fn = safeName(opts.fileName || scene.projectName, 'html');
     downloadBlob(new Blob([html], { type: 'text/html' }), fn);
@@ -263,7 +280,7 @@ export async function runExport(
   if (opts.format === 'pdf' && opts.pages && opts.pages !== 'one') {
     const pages = pdfPages(scene, opts, svg);
     if (pages.length === 0) throw new Error('every page is left out');
-    const made = await buildPagedPdf(pages, { pageSize: opts.pageSize, orientation: wayFor(svg, opts), scale: opts.scale }, rulesReport, scene.projectName, localDate(), onPage);
+    const made = await buildPagedPdf(pages, { pageSize: opts.pageSize, orientation: wayFor(svg, opts), scale: opts.scale }, rulesReport, scene.projectName, localDate(), onPage, await pdfLogo(opts.brand));
     const fn = safeName(opts.fileName || scene.projectName, 'pdf');
     downloadBlob(made.blob, fn);
     return {

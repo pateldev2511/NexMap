@@ -6,6 +6,30 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+### A project's own logo
+
+- **Project logo**: give a project the logo of the organisation it is for, one for light and one for dark backgrounds, and its
+  name. One is enough: where it would hardly be seen it stands on a quiet plate, and it is never recoloured or stretched.
+- It goes on every export that has a place for it: above a picture, in the title block of a blueprint, at the top of every
+  PDF page, of the HTML viewer and of the documentation, on rack sheets and in the ZIP package. A **Logo** switch turns it off. Labels
+  can have it too.
+- In the app it is beside the project's name, in presentations and on the cards of autosaved projects.
+- **Use for new projects**, or take the logo of another project.
+- An export without names leaves the logo out and says so, and so does a safe copy. A project with a password shows no logo until it
+  is opened.
+- PNG, JPEG, WebP and SVG, up to 10 MB. Every picture is checked and drawn anew away from the page, so nothing but its pixels gets into a
+  project: no code, no place or camera from a photo, and a file made to cause trouble is stopped.
+- Projects with a logo open in older versions, which keep it and don't show it.
+
+### What's new, in the app
+
+- The first time a newer version runs, a window says what is new and what was fixed, also in the versions you skipped. Read it
+  again under **More → What's new**, with every version there has been. It works offline.
+
+### Fixed
+
+- Names, notes and cables can be read when you export on a dark background. They stayed dark.
+
 ## [0.13.1] - 2026-12-26
 
 - Picking a device in a very full rack is faster: up to twice as fast with 800 cables in view.
@@ -107,7 +131,6 @@ minor/patch semantics are not yet enforced.
 - File pickers are emptied before they open and no longer while the file is read, and the picker for rules files stays in the page until it answers. Safari
   could do nothing after a file was chosen.
 - Long PDF exports give back the memory of each page at once.
-- Build machines keep the report of failed tests in Firefox, WebKit and on phones. They looked for it in the wrong folder.
 
 ## [0.11.0] - 2026-12-25
 

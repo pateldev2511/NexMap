@@ -26,6 +26,8 @@ Open **Print labels** in one of these ways:
 
 If a label is too small for everything, the last things in the list are left out first.
 
+**Logo** puts [the project's logo](logo.md) in front of the text, small. It is off until you tick it.
+
 **QR code** adds a code that holds the full address as plain text, such as
 `HQ/RK001/SW01/Gi1/0/13`. It is not a web link, and nothing is looked up when someone scans
 it.

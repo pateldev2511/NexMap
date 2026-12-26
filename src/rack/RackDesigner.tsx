@@ -9,6 +9,10 @@ import { DEFAULT_OUTLET_MEDIA, isPowerDevice } from '@/model/powerPorts';
 import { rasterize, downloadBlob } from '@/io/export/raster';
 import { buildPagedPdf } from '@/io/export/pdf';
 import { localDate } from '@/io/export/diagram';
+import { pdfLogo } from '@/io/export/pdfLogo';
+import { logoAbove } from '@/io/export/logoArt';
+import { LogoSwitch } from '@/ui/logo/LogoSwitch';
+import { useLogoSwitch } from '@/ui/logo/useBrand';
 import { handoffPages } from './handoffPages';
 import { RackCanvas, type RejectInfo, type RackGestureApi } from './RackCanvas';
 import { RackRow } from './RackRow';
@@ -396,6 +400,7 @@ export function RackDesigner() {
   const [foundAt, setFoundAt] = useState<number | null>(null);
   const [reveal, setReveal] = useState<{ id: string; tick: number } | null>(null);
   const findRef = useRef<HTMLInputElement>(null);
+  const logo = useLogoSwitch();
   const [exportMode, setExportMode] = useState<ExportMode>('diagram');
   const [bulkPatch, setBulkPatch] = useState<Partial<Device>>({});
   const [assetPrefix, setAssetPrefix] = useState('');
@@ -2101,6 +2106,10 @@ export function RackDesigner() {
     }
   }
 
+  // Racks whose names are hidden are drawn for somebody who shouldn't know whose they are.
+  const namesHidden = !!handoff && handoff.racks.length > 0 && handoff.racks.every((r) => r.hideFaceplateText);
+  const exportBrand = logo.on && !namesHidden ? logo.brand : null;
+
   /** The export SVG for the drawer's scope, honoring the focus view's face and the export mode. */
   function svgOptions(background: string, mode: ExportMode): HandoffSvgOptions {
     // Every rack-scoped callout across the project; each renderer keeps only its own.
@@ -2124,19 +2133,21 @@ export function RackDesigner() {
   function exportPng(mode: ExportMode = exportMode) {
     if (!handoff) return;
     void runExport(`the ${handoff.label} ${artifactName(mode)} PNG`, handoffFileName(handoff, mode === 'diagram' ? 'elevation' : 'install-packet', 'png'), () =>
-      rasterize(exportSvg('#0c1015', mode), { scale: 2, mimeType: 'image/png', background: null }).then((r) => r.blob),
+      rasterize(logoAbove(exportSvg('#0c1015', mode), exportBrand, '#0c1015'), { scale: 2, mimeType: 'image/png', background: null }).then((r) => r.blob),
     );
   }
   function exportPdf(mode: ExportMode = exportMode) {
     if (!handoff) return;
     const pageSize = /^en-(US|CA)$/i.test(navigator.language) ? 'letter' : 'a4';
-    void runExport(`the ${handoff.label} ${artifactName(mode)} PDF`, handoffFileName(handoff, mode === 'diagram' ? 'elevation' : 'install-packet', 'pdf'), () =>
+    void runExport(`the ${handoff.label} ${artifactName(mode)} PDF`, handoffFileName(handoff, mode === 'diagram' ? 'elevation' : 'install-packet', 'pdf'), async () =>
       buildPagedPdf(
         handoffPages(handoff, devices, cables, { ...svgOptions('#ffffff', mode), pageSize }),
         { pageSize, orientation: 'portrait', scale: 2 },
         [],
         s().projectName,
         localDate(),
+        undefined,
+        await pdfLogo(exportBrand),
       ).then((r) => r.blob),
     );
   }
@@ -3417,6 +3428,11 @@ export function RackDesigner() {
                 <option value="table-only">Cable table only</option>
               </select>
             </div>
+            {logo.brand && (
+              <div className={styles.field}>
+                <LogoSwitch {...logo} brand={logo.brand} label="Logo" leftOut={namesHidden ? 'Left out, because names are hidden on these racks.' : null} where="On the PDF and PNG files. Lists have no place for one." />
+              </div>
+            )}
             <div className={styles.exportPresetGrid}>
               <div className={styles.exportPreset}>
                 <b>Install packet</b>

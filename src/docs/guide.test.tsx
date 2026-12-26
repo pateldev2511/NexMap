@@ -106,6 +106,7 @@ const project = () => useProjectStore.getState().loadDoc(buildTemplate('branch-o
 async function openApp(mode: 'network' | 'rack') {
   localStorage.clear();
   localStorage.setItem('nexmap.mode', mode);
+  localStorage.setItem('nexmap.lastVersion', '999.0.0'); // no notes about an update over it
   render(<App />);
   await screen.findByRole('button', { name: 'More actions' });
   act(project);

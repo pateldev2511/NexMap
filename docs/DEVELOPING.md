@@ -112,9 +112,34 @@ flowchart LR
   injected at build time by `swPrecachePlugin` in `vite.config.ts`). Pages load
   network-first, hashed assets cache-first. The worker looks after the folder it is
   served from and nothing else.
+- **Every picture a person brings in goes through `src/pictures/`**, and nothing goes round it: see
+  [below](#the-picture-pipeline).
 - **Both designers and every dialog are lazy chunks**, prefetched once the
   launch screen paints; `scripts/measure-load.mjs` measures load time on a
   throttled phone profile.
+
+### The picture pipeline
+
+`takePicture(file)` in `src/pictures/pipeline.ts` is the only way in for project logos, and for every kind of
+picture that comes after them. No other code may decode, redraw or store one. (Background pictures on the canvas and
+photos on rack devices are older and have their own import.)
+
+1. **Take in.** At most 10 MB. The format is told by the first bytes: PNG, JPEG, WebP or SVG.
+2. **Check** the size in the header and that the file goes on to its end, before a pixel is decoded: at most 50
+   megapixels and 16,384 pixels a side.
+3. **Decode in a worker** (`picture.worker.ts`), one picture at a time. The page ends the worker after 10 seconds, or when
+   nobody waits any more. In a browser without `OffscreenCanvas` the same code runs on the page and looks at the clock itself.
+   An SVG is read as text into a plain tree (`svg/read.ts`) and drawn with the 2D canvas (`svg/paint.ts`). The browser is never given
+   it as an SVG. What isn't drawn: filters, patterns and markers, which the user is told.
+4. **Redraw**: margins off, at most 2048 pixels, PNG or lossless WebP, or lossy WebP where those are over 512 KB. Only pixels go on.
+5. **Store once** (`stored.ts`): an entry of `assets` with the kind `picture`, named by the SHA-256 of its bytes; 20 MB in a project. It
+   goes when its last use is changed away; undo holds on to it, and so does any other place in the document that names it.
+6. **Distrust files** (`shown.ts`): an entry out of a project is checked the same way, hash included, before it is first shown, without
+   the opening waiting for it. One that fails stays in the file.
+7. **Show** small versions (32 to 512 pixels), made once and kept in memory with a limit. Exports use the full picture.
+
+Decoding is the browser's own, which it updates itself; the rest is NexMap's code, so no library has to be watched.
+`e2e/pictures.spec.ts` tries it as an attacker would.
 
 ## Local-first guarantee
 
@@ -133,6 +158,7 @@ src/
   rack/         the Rack Designer: faceplates, power, cabling, exports
   sim/          the stress-test (blast radius) and uplink simulation
   io/           import parsers and export pipeline
+  pictures/     the one way in for pictures: worker, checks, SVG drawing, storage
   persistence/  drafts, files, Web Locks, recovery
   input/        the keyboard router and pointer gesture machine
   lib/          IP/CIDR, CSV, geometry, layout, health, prefs

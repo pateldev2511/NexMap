@@ -11,6 +11,8 @@
  * offender rings it on the diagram (devices carry data-id in the exported SVG),
  * so whoever receives the file sees what's broken without opening NexMap.
  */
+import type { Brand } from '@/model/logo';
+import { logoForPage } from './logoArt';
 import { rulesVerdict, type RuleReportEntry } from './rulesReport';
 
 const HTML_ESC: Record<string, string> = {
@@ -28,6 +30,8 @@ export interface StandaloneHtmlMeta {
   projectName: string;
   deviceCount: number;
   linkCount: number;
+  /** Whose network it is, for the head of the page. */
+  brand?: Brand | null;
   /** The declared rules, evaluated on the whole design; omitted or empty = no panel. */
   rules?: readonly RuleReportEntry[];
 }
@@ -84,6 +88,8 @@ function count(n: unknown): number {
 export function buildStandaloneHtml(svg: string, meta: StandaloneHtmlMeta): string {
   const title = escapeHtml(meta.projectName || 'NexMap diagram');
   const rules = meta.rules && meta.rules.length > 0 ? rulesPanel(meta.rules) : '';
+  const logo = logoForPage(meta.brand, '#f4f5f7', '#14161c');
+  const whose = meta.brand?.organisation;
   const devices = count(meta.deviceCount);
   const links = count(meta.linkCount);
   return `<!doctype html>
@@ -127,13 +133,13 @@ export function buildStandaloneHtml(svg: string, meta: StandaloneHtmlMeta): stri
   #nx-rules .why { opacity: 0.7; }
   #nx-rules p { margin: 0; padding: 6px 12px 10px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  footer { padding: 6px 16px; font-size: 11px; opacity: 0.6; border-top: 1px solid rgba(128,128,128,0.3); }
+${logo.css && `  header:has(.nx-logo) { align-items: center; }\n  ${logo.css}\n  .nx-logo { max-height: 32px; }\n`}  footer { padding: 6px 16px; font-size: 11px; opacity: 0.6; border-top: 1px solid rgba(128,128,128,0.3); }
 </style>
 </head>
 <body>
 <header>
-  <h1>${title}</h1>
-  <span class="meta">${devices} device${devices === 1 ? '' : 's'} · ${links} link${links === 1 ? '' : 's'}</span>
+  ${logo.html}<h1>${title}</h1>
+  <span class="meta">${whose ? `${escapeHtml(whose)} · ` : ''}${devices} device${devices === 1 ? '' : 's'} · ${links} link${links === 1 ? '' : 's'}</span>
   <span class="spacer"></span>
   <button id="nx-reset" type="button">Reset view</button>
 </header>

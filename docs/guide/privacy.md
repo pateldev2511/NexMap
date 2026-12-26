@@ -51,6 +51,7 @@ other site isn't told which page you came from.
 | Projects you worked on | So that a closed tab doesn't cost you work |
 | [Earlier versions](versions.md) | To go back |
 | [Settings](settings.md), and which designer and panels you used last | So that you don't have to set them again |
+| [The logo for new projects](logo.md#use-it-again), if you chose one | So that they start with it |
 | The app itself | To work offline |
 
 It stays on this device. Anyone who can use your browser can open it, so lock your computer.

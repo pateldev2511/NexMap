@@ -36,7 +36,7 @@ locally.
   "portLayouts":  [ PortLayout, ... ], // optional: saved fronts and backs of devices
   "joinChoices":  { "case": "way" },   // optional: remembered answers about what goes in between
   "interfaces":   [],            // reserved, preserved verbatim
-  "assets":       [],            // reserved, preserved verbatim
+  "assets":       [ Asset, ... ], // pictures; entries of an unknown kind are preserved verbatim
   "customFields": []             // reserved, preserved verbatim
 }
 ```
@@ -94,6 +94,13 @@ The authoritative TypeScript types live in
   `type`, `ruSpan`, `redundancy`, `parts` and `interfaces`. Both are absent while they are empty. Builds that don't know
   any of these fields keep them; one that deletes a part-aware device's port leaves `partId` pointing at nothing,
   which counts as no part.
+- **The project's logo** is optional: `project.logo` is `{ "light", "dark", "organisation" }`, each of them optional too. `light` and `dark` are
+  ids of entries in `assets`: the picture for light and for dark backgrounds. One that is missing, is of another kind or can't be read is ignored and kept.
+- **A picture in `assets`** has an `id`, the `kind` `picture`, an `href` (`data:image/png;base64,…` or `data:image/webp;base64,…`, nothing else, at most
+  512 KB and 2048 pixels a side), its `width` and `height`, and `edge`: up to six colours along its outline with their share, such as
+  `{ "color": "#10213a", "share": 0.82 }`, to tell whether it can be seen on a background; empty when nothing of it is see-through.
+  The `id` is `picture-` and the first 40 hexadecimal digits of the SHA-256 of the picture's bytes; one that doesn't match is not shown. Builds that don't
+  know logos (up to 0.13.1) keep all of this and show nothing.
 - **Text objects carry ordered `blocks`** (v4), not flat `text`/`heading` fields.
 
 ## A complete v8 file

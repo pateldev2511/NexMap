@@ -39,12 +39,13 @@ You only see the options that apply to the format.
 | **Rack-only gear** | Shown when gear that [belongs only in a rack](devices.md#network-rack-or-both) is on the diagram. It is included, also when the canvas hides it, until you clear the tick |
 | **Background** | **Transparent**, or a colour |
 | **Quality** | JPG only: smaller file or better picture |
-| **Labels** | **Include device names**, or leave them out |
+| **Labels** | **Include device names**, or leave them out. Without them, [the logo](logo.md) stays out too |
 | **Projection** | **Flat (2D)**, **Isometric**, or **Blueprint sheet** with a title block |
 | **Color by** | Colour the diagram by VLAN, subnet, site, location, status or vendor, with a legend. Starts with what the canvas shows |
 | **Style** | **Modern (cards, shadows, dot grid)**, or plain |
 | **Risks** | **Highlight risks (SPOF / conflicts)** marks single points of failure |
 | **Pages**, **Paper**, **Small text** | PDF only, see [below](#pdf-pages) |
+| **Logo** | Shown when the project has [a logo](logo.md). **Show the project's logo** puts it in its place, until you clear the tick |
 | **Filename** | The project's name, if you leave it empty |
 
 

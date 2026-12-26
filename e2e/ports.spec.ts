@@ -23,7 +23,10 @@ const read = <T,>(page: Page, f: (s: S, a: string) => T, arg = '') =>
   page.evaluate(([src, a]) => new Function('s', 'a', `return (${src})(s, a)`)((window as unknown as { __nexmap: { getState(): S } }).__nexmap.getState(), a) as T, [f.toString(), arg] as const);
 
 async function open(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('nexmap.mode', 'rack'));
+  await page.addInitScript(() => {
+    localStorage.setItem('nexmap.mode', 'rack');
+    localStorage.setItem('nexmap.lastVersion', '999.0.0'); // no notes about an update
+  });
   await page.goto('/');
   await page.waitForFunction(() => '__nexmap' in window);
   return page.evaluate(() => {

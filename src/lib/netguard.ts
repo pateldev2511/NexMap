@@ -11,7 +11,8 @@
  * Same-origin, `data:`, and `blob:` URLs are allowed (app shell, sanitized underlays,
  * exports). Everything else is blocked. WebRTC is blocked outright: it has no URL to
  * judge, no CSP directive covers it, and NexMap has no use for it. Images, workers,
- * styles and fonts have no hook here; the CSP covers those. The guard is NOT installed in dev so Vite's HMR
+ * styles and fonts have no hook here; the CSP covers those, and the worker for pictures
+ * takes fetch and the like away from itself. The guard is NOT installed in dev so Vite's HMR
  * websocket keeps working; the test suite exercises it directly with a fake scope.
  */
 

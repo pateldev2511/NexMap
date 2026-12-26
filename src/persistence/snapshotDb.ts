@@ -4,13 +4,13 @@
  * autosave. Descriptions and documents are separate stores, so listing versions never
  * reads the documents. Every write is one atomic transaction.
  */
-import type { SnapshotMeta } from './snapshotModel';
+import { PICTURE_KEY, type SnapshotMeta } from './snapshotModel';
 
 export interface SnapshotBackend {
   all(): Promise<SnapshotMeta[]>;
   bytes(id: string): Promise<Uint8Array | null>;
-  /** Add one version and drop others, all or nothing. */
-  add(meta: SnapshotMeta, bytes: Uint8Array, drop: readonly string[]): Promise<void>;
+  /** Add one version, with those of its pictures that aren't stored yet, and drop others, all or nothing. */
+  add(meta: SnapshotMeta, bytes: Uint8Array, drop: readonly string[], pictures?: ReadonlyMap<string, Uint8Array>): Promise<void>;
   /** Change a description. Does nothing if that version is gone. */
   patch(id: string, change: (m: SnapshotMeta) => SnapshotMeta): Promise<void>;
   remove(ids: readonly string[]): Promise<void>;
@@ -66,6 +66,19 @@ async function run<T>(
   });
 }
 
+/** Delete the pictures no version has any more. */
+function sweep(tx: IDBTransaction): void {
+  const pictures = tx.objectStore(DATA).getAllKeys(IDBKeyRange.bound(PICTURE_KEY, `${PICTURE_KEY}\uffff`));
+  pictures.onsuccess = () => {
+    if (pictures.result.length === 0) return;
+    const metas = tx.objectStore(META).getAll() as IDBRequest<SnapshotMeta[]>;
+    metas.onsuccess = () => {
+      const used = new Set(metas.result.flatMap((m) => (m.pictures ?? []).map((p) => p.key)));
+      for (const key of pictures.result) if (!used.has(String(key))) tx.objectStore(DATA).delete(key);
+    };
+  };
+}
+
 export const indexedDbBackend: SnapshotBackend = {
   async all() {
     const list = (await run('readonly', (tx) => tx.objectStore(META).getAll())) as SnapshotMeta[];
@@ -75,7 +88,7 @@ export const indexedDbBackend: SnapshotBackend = {
     const v: unknown = await run('readonly', (tx) => tx.objectStore(DATA).get(id));
     return v instanceof Uint8Array ? v : null;
   },
-  async add(meta, bytes, drop) {
+  async add(meta, bytes, drop, pictures) {
     await run('readwrite', (tx) => {
       for (const id of drop) {
         tx.objectStore(META).delete(id);
@@ -83,6 +96,13 @@ export const indexedDbBackend: SnapshotBackend = {
       }
       tx.objectStore(META).put(meta);
       tx.objectStore(DATA).put(bytes, meta.id);
+      for (const [key, picture] of pictures ?? []) {
+        const there = tx.objectStore(DATA).getKey(key);
+        there.onsuccess = () => {
+          if (there.result === undefined) tx.objectStore(DATA).put(picture, key);
+        };
+      }
+      if (drop.length > 0) sweep(tx);
     });
   },
   async patch(id, change) {
@@ -101,6 +121,7 @@ export const indexedDbBackend: SnapshotBackend = {
         tx.objectStore(META).delete(id);
         tx.objectStore(DATA).delete(id);
       }
+      sweep(tx);
     });
   },
   async destroy() {

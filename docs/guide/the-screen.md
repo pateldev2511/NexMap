@@ -42,6 +42,7 @@ phone they move to a second row that scrolls sideways.
 | **Subnet calculator** | [Work out address ranges](addresses.md#the-subnet-calculator) |
 | **Compare versions** | [See what changed since another file](versions.md#compare-with-another-file) |
 | **Device configs** | [Starter configurations](configurations.md) |
+| **Project logo…** | [The logo of the organisation](logo.md) the project is for |
 | **Share a safe copy…** | [A copy without names and addresses](present.md#share-a-safe-copy) |
 | **Protect with password…** | [Encrypt the saved file](saving.md#protect-a-file-with-a-password). Becomes **Change password…** and **Remove password** once there is one |
 | **Version history** | [Earlier versions](versions.md) |
@@ -50,6 +51,7 @@ phone they move to a second row that scrolls sideways.
 | **Dark theme** / **Light theme** | Change the colours of the app |
 | **Settings** | [Every option](settings.md) |
 | **Keyboard shortcuts** | The list of keys, with a link to this guide |
+| **What's new** | [What this version and those before it brought](install.md#updates) |
 | **About & privacy** | What NexMap stores and where, with links to this guide, the website and the source code |
 
 ## 2 · The library

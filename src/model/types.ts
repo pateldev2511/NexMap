@@ -644,6 +644,17 @@ export interface ProjectMeta {
   updatedAt: string;
   description: string;
   units: 'px';
+  /** Whose project it is. Optional and additive; read it with model/logo.ts, never directly. */
+  logo?: ProjectLogo;
+}
+
+/** Which entries of `assets` are the project's logo, and the name that goes with it. */
+export interface ProjectLogo {
+  /** Id of the picture for light backgrounds. */
+  light?: string;
+  /** Id of the picture for dark backgrounds. */
+  dark?: string;
+  organisation?: string;
 }
 
 /**
@@ -723,6 +734,10 @@ export interface NexMapDocument {
   joinChoices?: Record<string, string>;
   // Forward-declared, unused yet — preserved verbatim on load→save.
   interfaces: unknown[];
+  /**
+   * Pictures and the like, each with an `id` and a `kind`. The only kind this build knows is
+   * `picture` (pictures/stored.ts); every other entry is kept as it is.
+   */
   assets: unknown[];
   customFields: unknown[];
 }

@@ -3,7 +3,9 @@ import { useProjectStore, type Projection } from '@/store/projectStore';
 import {
   WHOLE_LEFT_OUT,
   exportDiagramSvg,
+  formatHasLogo,
   formatHasScope,
+  logoInDrawing,
   handoffPlan,
   runExport,
   withoutLayers,
@@ -26,6 +28,8 @@ import { keys } from '@/lib/platform';
 import { isParked } from '@/model/parked';
 import { belongs } from '@/model/topologyRole';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { LogoSwitch } from '@/ui/logo/LogoSwitch';
+import { useLogoSwitch } from '@/ui/logo/useBrand';
 import { HandoffPages } from './HandoffPages';
 import { useModalDialog } from './useModalDialog';
 import styles from './ImportDialog.module.css';
@@ -112,6 +116,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   // doc-md has no diagram; doc-html embeds one, so it keeps the render options.
   const hasDiagramOptions = !isCsv && format !== 'doc-md';
   const declaredRules = useProjectStore((s) => s.invariantsEnabled.size + s.customRules.length);
+  // Whose network it is belongs to its names: without them, the logo goes too.
+  const logo = useLogoSwitch();
+  const nameless = hasDiagramOptions && !isDoc && format !== 'zip' && !includeLabels;
+  const brand = logo.on && !nameless ? logo.brand : null;
   const hasScope = formatHasScope(format);
   const effectiveScope: Scope = hasScope ? scope : 'all';
 
@@ -246,8 +254,9 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       health: highlightHealth ? health : null,
       modern,
       colour,
+      brand,
     }),
-    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, pageSize, orientation, pagesNow, skipPages, arrange, fileName, projection, highlightHealth, health, modern, colour],
+    [format, scale, supportsTransparent, transparent, bgColor, includeLabels, quality, pageSize, orientation, pagesNow, skipPages, arrange, fileName, projection, highlightHealth, health, modern, colour, brand],
   );
   // Every page of a handoff, as it will print: the window shows them, and says which can't be read.
   const by = format === 'pdf' ? (layout.ways.find((w) => pagesFor(w.by) === pagesNow)?.by ?? null) : null;
@@ -272,6 +281,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const isZip = format === 'zip';
   const previewBackground = supportsTransparent && transparent ? null : bgColor;
   const previewHealth = highlightHealth ? health : null;
+  const inDrawing = logoInDrawing({ format, pages: pagesNow });
   const previewInput = useMemo(
     () => ({
       scene,
@@ -285,9 +295,10 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
         modern,
         colour,
         sprites,
+        brand: inDrawing ? brand : null,
       } satisfies ExportOptions,
     }),
-    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern, colour, sprites],
+    [scene, isZip, previewBackground, includeLabels, projection, previewHealth, modern, colour, sprites, inDrawing, brand],
   );
   // The as-built document, rebuilt only when the design or project name changes (the
   // scene's identity), never for the filename or other option edits.
@@ -661,6 +672,19 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
                   <input type="checkbox" checked={arrange} onChange={(e) => setArrange(e.target.checked)} />
                   Arrange a page anew where its text would be too small. Only on paper
                 </label>
+              </>
+            )}
+            {logo.brand && (formatHasLogo(format) || logo.brand.organisation) && !isCsv && (
+              <>
+                <label>Logo</label>
+                <LogoSwitch
+                  {...logo}
+                  brand={logo.brand}
+                  leftOut={nameless ? 'Left out, because the names are.' : null}
+                  where={
+                    format === 'doc-md' ? 'Text only: the organisation’s name goes in.' : inDrawing ? (blueprint ? 'In the title block.' : 'Above the drawing.') : format === 'pdf' ? 'At the top of every page.' : 'At the top of the page.'
+                  }
+                />
               </>
             )}
             <label htmlFor="export-filename">Filename</label>

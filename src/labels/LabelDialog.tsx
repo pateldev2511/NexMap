@@ -6,7 +6,10 @@ import { NexIcon } from '@/ui/icons/NexIcon';
 import { useModalDialog } from '@/ui/dialogs/useModalDialog';
 import shell from '@/ui/dialogs/ImportDialog.module.css';
 import { areaKey } from '@/rack/areas';
-import { buildLabels, FIELD_CHOICES, labelIndex, type LabelFields, type LabelKind, type LabelScope } from './labelContent';
+import { hasPicture } from '@/model/logo';
+import { useBrand } from '@/ui/logo/useBrand';
+import { labelLogo } from './labelLogo';
+import { buildLabels, type LabelItem, FIELD_CHOICES, labelIndex, type LabelFields, type LabelKind, type LabelScope } from './labelContent';
 import { planJob, type LabelJob, type LabelPage, type PlacedLabel } from './labelLayout';
 import { labelsPdf } from './labelPdf';
 import { pageSvg, qrCache } from './labelRender';
@@ -239,7 +242,18 @@ export function LabelDialog({ rackId, areaId, onClose }: { /** Open on this rack
     const make = (k: LabelKind) => buildLabels(input.index, k, input.scope, input.fields, input.ends);
     return { cables: make('cables'), devices: make('devices'), ports: make('ports') };
   }, [input]);
-  const items = all[kind];
+  const brand = useBrand();
+  const [logo, setLogo] = useState<LabelItem['logo']>();
+  const wantLogo = cfg.fields.logo && hasPicture(brand);
+  useEffect(() => {
+    setLogo(undefined);
+    if (!wantLogo) return;
+    let live = true;
+    // Small and once: the same picture is on every label.
+    void labelLogo(brand).then((l) => live && setLogo(l ?? undefined), () => undefined);
+    return () => void (live = false);
+  }, [wantLogo, brand]);
+  const items = useMemo(() => (logo && wantLogo ? all[kind].map((i) => ({ ...i, logo })) : all[kind]), [all, kind, logo, wantLogo]);
 
   const job: LabelJob = useMemo(
     () =>
@@ -475,6 +489,12 @@ export function LabelDialog({ rackId, areaId, onClose }: { /** Open on this rack
                 <input type="checkbox" checked={cfg.fields.qr} onChange={(e) => setField('qr', e.target.checked)} />
                 QR code
               </label>
+              {hasPicture(brand) && (
+                <label>
+                  <input type="checkbox" checked={cfg.fields.logo} onChange={(e) => setField('logo', e.target.checked)} />
+                  Logo
+                </label>
+              )}
             </fieldset>
             {cfg.fields.qr && <p className={styles.hint}>The code holds the full path as plain text. It is not a link.</p>}
             {kind === 'ports' && (

@@ -1,0 +1,310 @@
+/* The mark: as large as its place allows, never stretched. */
+.mark {
+  box-sizing: border-box;
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+/* Behind a logo that would hardly be seen without one. */
+.plate {
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+
+.corner .plate,
+.paper .plate {
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+
+/* ── Beside the project's name ── */
+.titleBtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 30px;
+  max-width: 104px;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.titleBtn:hover {
+  border-color: var(--chrome-border);
+  background: var(--chrome-bg-2);
+}
+
+.titleBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.titleBtn .mark {
+  max-height: 22px;
+  max-width: 92px;
+}
+
+@media (max-width: 760px) {
+  .titleBtn {
+    display: none;
+  }
+}
+
+/* ── In a presentation: a corner, out of the way of the pointer ── */
+.corner {
+  position: fixed;
+  left: 16px;
+  top: 14px;
+  z-index: 40;
+  display: flex;
+  max-width: min(200px, 34vw);
+  height: 44px;
+  align-items: center;
+  pointer-events: none;
+}
+
+/* ── On a project's card ── */
+.card {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 36px;
+}
+
+/* ── The window ── */
+.lead {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 14px;
+}
+
+.side {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.side h3 {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.paper {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 132px;
+  padding: 18px;
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: var(--r-md);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.paper:disabled {
+  cursor: default;
+}
+
+.paper:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.paper.over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.paper.none {
+  border-style: dashed;
+}
+
+/* Literal: they show the paper, whatever the theme is. */
+.onLight {
+  background: #ffffff;
+  color: #4b5768;
+}
+
+.onDark {
+  background: #0d1117;
+  color: #a9b6c8;
+}
+
+.paper .mark {
+  max-width: min(220px, 100%);
+  max-height: 94px;
+}
+
+.about {
+  min-height: 34px;
+  margin: 6px 0 8px;
+  color: var(--chrome-fg-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.note,
+.bad {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.note {
+  color: var(--sev-warn);
+}
+
+.bad {
+  color: var(--sev-error);
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  margin-top: 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.field input {
+  width: min(360px, 100%);
+  padding: 7px 10px;
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: var(--r-sm);
+  background: var(--canvas-bg);
+  color: var(--chrome-fg);
+  font: inherit;
+  font-weight: 400;
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.rights {
+  margin: 10px 0 0;
+  color: var(--chrome-fg-muted);
+  font-size: 12px;
+}
+
+.more {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--chrome-border);
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.check input {
+  margin: 2px 0 0;
+}
+
+.check small {
+  display: block;
+  color: var(--chrome-fg-muted);
+  font-size: 11.5px;
+}
+
+.others {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.others button {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--chrome-fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.others button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.others .name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Among the project's details ── */
+.detail {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.detailLabel {
+  color: var(--chrome-fg-muted);
+  font-size: 11px;
+}
+
+.detailBtn {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-sm);
+  background: var(--chrome-bg-2);
+  color: var(--chrome-fg);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.detailBtn:hover {
+  border-color: var(--accent);
+}
+
+.detailBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

@@ -19,6 +19,7 @@ import { exportInventoryCsv, exportLinksCsv, exportRulesCsv } from './csvExport'
 import { buildRulesReport, documentRules, hasDeclaredRules } from './rulesReport';
 import { buildNetworkDoc, networkDocToHtml, networkDocToMarkdown } from './networkDoc';
 import { localDate } from './diagram';
+import type { Brand } from '@/model/logo';
 import { leaveOut, leftOutText, withoutFindings, type LeftOut } from './leftOut';
 
 export interface PackageInput {
@@ -83,7 +84,7 @@ export function validationReport(input: {
  * `diagramSvg` is the package's already-rendered diagram.svg, embedded in
  * documentation.html (the caller passes it so the diagram is never rendered twice).
  */
-export function packageTextFiles(input: PackageInput, diagramSvg?: string): Record<string, string> {
+export function packageTextFiles(input: PackageInput, diagramSvg?: string, brand?: Brand | null): Record<string, string> {
   const { doc, hiddenLayers } = input;
   const rules = documentRules(doc, hiddenLayers);
   const { doc: seen, left } = leaveOut(doc, hiddenLayers);
@@ -93,8 +94,8 @@ export function packageTextFiles(input: PackageInput, diagramSvg?: string): Reco
     'inventory.csv': exportInventoryCsv(seen.devices),
     'links.csv': exportLinksCsv(seen.links, seen.devices),
     'validation-report.txt': validationReport({ ...doc, projectName: input.projectName, left }),
-    'documentation.md': networkDocToMarkdown(networkDoc),
-    'documentation.html': networkDocToHtml(networkDoc, { diagramSvg }),
+    'documentation.md': networkDocToMarkdown(networkDoc, brand),
+    'documentation.html': networkDocToHtml(networkDoc, { diagramSvg, brand }),
   };
   if (hasDeclaredRules(rules)) files['rules.csv'] = exportRulesCsv(rules);
   return files;
@@ -119,6 +120,8 @@ async function blobToU8(blob: Blob): Promise<Uint8Array> {
 /** `projectFile` replaces the plain project.nexmap: a protected project stays protected. */
 export async function buildPackageZip(input: PackageInput, opts: PackageOptions, projectFile?: string): Promise<PackageResult> {
   const svg = packageSvg(input, opts.render);
+  // The document has the logo in its head, so the drawing in it goes without.
+  const inDocument = opts.render.brand ? packageSvg(input, { ...opts.render, brand: null }) : svg;
   const rules = documentRules(input.doc, input.hiddenLayers);
   const files: Record<string, Uint8Array> = { 'diagram.svg': strToU8(svg) };
   let warning: string | undefined;
@@ -142,7 +145,7 @@ export async function buildPackageZip(input: PackageInput, opts: PackageOptions,
     warning =
       "Packaged without diagram.png and diagram.pdf — the browser couldn't render the diagram that large. diagram.svg is included.";
   }
-  for (const [name, text] of Object.entries(packageTextFiles(input, svg))) files[name] = strToU8(text);
+  for (const [name, text] of Object.entries(packageTextFiles(input, inDocument, opts.render.brand))) files[name] = strToU8(text);
   if (projectFile !== undefined) files['project.nexmap'] = strToU8(projectFile);
   const zipped = zipSync(files, { level: 6 });
   // Copy into a fresh ArrayBuffer so the Blob gets a clean ArrayBuffer (not SharedArrayBuffer).

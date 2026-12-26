@@ -9,7 +9,9 @@ import type { SpriteData } from '@/canvas/sprites';
 import type { CanvasObject, Device, Link, Vlan } from '@/model/types';
 import type { ColourView } from '@/model/colourBy';
 import { isParked } from '@/model/parked';
+import type { Brand } from '@/model/logo';
 import { buildSvg } from './buildSvg';
+import { logoAbove } from './logoArt';
 
 export { withoutLayers } from './leftOut';
 
@@ -36,6 +38,8 @@ export interface DiagramRenderOptions {
   sprites?: SpriteData;
   /** "Color by" view to draw, with its legend. */
   colour?: ColourView | null;
+  /** The project's logo, drawn above the diagram or in the blueprint's title block. Null = none. */
+  brand?: Brand | null;
 }
 
 /** Today as YYYY-MM-DD in the user's own time zone — the blueprint title block's date. */
@@ -51,7 +55,8 @@ export function buildDiagramSvg(
 ): string {
   // Rack gear that was never put on the diagram isn't part of the drawing.
   const drawn = scene.devices.filter((d) => !isParked(d));
-  return buildSvg(drawn, scene.links, {
+  const blueprint = opts.projection === 'blueprint';
+  const svg = buildSvg(drawn, scene.links, {
     background: opts.background,
     includeLabels: opts.includeLabels,
     objects: scene.objects,
@@ -63,5 +68,8 @@ export function buildDiagramSvg(
     colour: opts.colour,
     title: scene.projectName,
     date,
+    brand: blueprint ? opts.brand : null,
   });
+  if (blueprint) return svg;
+  return logoAbove(svg, opts.brand, opts.background && opts.modern ? '#f8fafc' : opts.background);
 }

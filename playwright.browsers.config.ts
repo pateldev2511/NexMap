@@ -16,8 +16,8 @@ const port = process.env.E2E_PORT ?? '5174';
 
 /** Files, clipboard, pointers and touch, drawing, exports, keyboard, and what is kept between visits. */
 const CORE = [
-  'belongs', 'bottom-panel-phone', 'clipboard', 'connections', 'desktop-files', 'export-dialog', 'guided-example', 'handoff', 'import', 'import-merge', 'keyboard-router', 'link-create',
-  'network-editing', 'password', 'pdf-export', 'persistence', 'rack-bracket', 'rack-cable', 'rack-editing', 'rack-place',
+  'belongs', 'bottom-panel-phone', 'clipboard', 'connections', 'desktop-files', 'export-dialog', 'guided-example', 'handoff', 'import', 'import-merge', 'keyboard-router', 'link-create', 'logo',
+  'network-editing', 'password', 'pdf-export', 'persistence', 'pictures', 'rack-bracket', 'rack-cable', 'rack-editing', 'rack-place',
   'rack-touch', 'rack-wheel', 'settings', 'share-and-print', 'smoke', 'sites', 'smooth', 'touch', 'two-tabs', 'version-history',
 ].map((name) => `**/${name}.spec.ts`);
 const onPhone = { grepInvert: /@desktop/ };

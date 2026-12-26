@@ -11,6 +11,7 @@ import { textWidth } from './textMetrics';
 export type Shape =
   /** `y` is the baseline and `w` the measured width, all in mm. */
   | { kind: 'text'; x: number; y: number; w: number; size: number; bold: boolean; text: string }
+  | { kind: 'picture'; x: number; y: number; w: number; h: number; href: string }
   | { kind: 'swatch'; x: number; y: number; w: number; h: number; color: string }
   | { kind: 'qr'; x: number; y: number; size: number; text: string };
 
@@ -76,6 +77,14 @@ function qrModule(text: string | undefined, w: number, h: number, edge: number, 
   return { modules: fit.size, module: module < MIN_MODULE - 1e-9 ? 0 : module };
 }
 
+const LOGO_GAP = 1.4;
+/** How large the logo is: modest, so the text it stands beside stays readable. Null when there is no room. */
+function logoSize(item: LabelItem, height: number, width: number): { w: number; h: number } | null {
+  if (!item.logo || !(item.logo.ratio > 0)) return null;
+  const w = Math.min(item.logo.ratio * Math.min(height, 9), width * 0.28, 18);
+  return w >= 2 && w / item.logo.ratio >= 1 ? { w, h: w / item.logo.ratio } : null;
+}
+
 /** Lay `item` out on a `w` x `h` mm face with its top-left corner at 0,0. */
 export function layoutFace(item: LabelItem, w: number, h: number, edge = 0): FaceLayout {
   let out = layoutAt(item, w, h, edge, QR_STEPS[0]);
@@ -97,6 +106,11 @@ function layoutAt(item: LabelItem, w: number, h: number, edge: number, mostModul
   if (item.color) {
     shapes.push({ kind: 'swatch', x: left, y: padY, w: SWATCH_W, h: h - 2 * padY, color: item.color });
     left += SWATCH_W + 1.2;
+  }
+  const picture = logoSize(item, h - 2 * padY, right - left);
+  if (picture) {
+    shapes.push({ kind: 'picture', x: left, y: (h - picture.h) / 2, w: picture.w, h: picture.h, href: item.logo!.href });
+    left += picture.w + LOGO_GAP;
   }
   const { modules, module } = qrModule(item.qr, w, h, edge, item.lines.length > 0, mostModule);
   if (module > 0) {
@@ -164,7 +178,10 @@ export function tapeFaceLength(item: LabelItem, h: number, edge: number): number
   // Nothing is held to a fraction of the width here, so ask as if the face were very long.
   const { modules, module } = qrModule(item.qr, 1000, h, edge, lines.length > 0);
   const qr = module > 0 ? modules * module + QR_QUIET * module + Math.max(PAD, QR_QUIET * module) - PAD : 0;
-  const need = 2 * PAD + swatch + text + qr + 0.2;
+  const beside = logoSize(item, h - 2 * padY, 1000);
+  const base = 2 * PAD + swatch + text + qr + 0.2;
+  // On the label a logo takes 28 parts in a hundred at most.
+  const need = beside ? Math.max(base + beside.w + LOGO_GAP, (beside.w / 0.28) + 2 * PAD + swatch) : base;
   // The layout gives a code at most half the face, so short text still needs room for it.
   return Math.ceil(Math.max(need, module > 0 && lines.length ? (modules + 2 * QR_QUIET) * module * 2 + edge : 0));
 }

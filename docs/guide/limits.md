@@ -48,8 +48,9 @@ Choose one of the two for a project and stay with it.
 | Nmap XML, NetBox JSON | Yes | No |
 | JSON with devices and links | Yes | No |
 | Command output | Yes | No, but [starter configurations](configurations.md) |
-| PNG, JPG, SVG | As a background | Yes |
-| WebP, GIF | As a background | No |
+| PNG, JPG, SVG | As a background or a [logo](logo.md) | Yes |
+| WebP | As a background or a [logo](logo.md) | No |
+| GIF | As a background | No |
 | PDF, HTML, Markdown, ZIP | No | Yes |
 | Excel `.xlsx`, Visio `.vsd` | No. Save as CSV or `.vsdx` first | No |
 
@@ -62,6 +63,8 @@ These keep the app responsive, and stop a damaged file from freezing it.
 | File to import or compare | 20 MB |
 | Background picture | 10,000 pixels a side and 32 million in all |
 | Photo of a device in a rack | 512 KB |
+| [Logo](logo.md) you choose | 10 MB, 50 million pixels and 16,384 a side. Kept with at most 2,048 a side and 512 KB |
+| All logos and pictures of that kind in a project | 20 MB |
 | Pasted command output on the canvas | 2,000,000 characters |
 | Visio | 200 pages, 10,000 shapes a page, 5,000 devices |
 | Height of a rack | 1 to 1,000 U |

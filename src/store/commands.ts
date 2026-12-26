@@ -237,6 +237,27 @@ export class RenameProjectCommand implements Command {
   }
 }
 
+/** The project's logo. Holds references only, so a step costs nothing however large the pictures are. */
+export class SetLogoCommand implements Command {
+  constructor(
+    readonly label: string,
+    private readonly before: Pick<ModelState, 'project' | 'assets'>,
+    private readonly after: Pick<ModelState, 'project' | 'assets'>,
+  ) {}
+  apply(s: ModelState) {
+    this.put(s, this.after);
+  }
+  undo(s: ModelState) {
+    this.put(s, this.before);
+  }
+  /** Only the logo: the name and dates of the project may have changed in between. */
+  private put(s: ModelState, { project, assets }: Pick<ModelState, 'project' | 'assets'>) {
+    const { logo: _logo, ...rest } = s.project;
+    s.project = project.logo ? { ...rest, logo: project.logo } : rest;
+    s.assets = assets;
+  }
+}
+
 /** What a design keeps about its ports as a whole: saved layouts, and answers about what goes in between. */
 export class UpdatePortMemoryCommand implements Command {
   constructor(

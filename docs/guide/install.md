@@ -63,8 +63,13 @@ the new version the next time you open the app.
 
 To see which version you have, look at the top of the launch screen.
 
-What changed in each version is in the
-[changelog](https://github.com/NetBlueprints/nexmap-web/blob/main/CHANGELOG.md).
+The first time a newer version runs, a window tells you **What's new** and what was **Fixed**, also in the versions you
+skipped. It comes once. To read it again, choose **More → What's new**. **All versions** has the notes of every version
+there has been. They are part of the app, so they are there without a connection too.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/whats-new-dark.webp"><img src="images/whats-new-light.webp" alt="The window What's new after an update: the version that ran before, the tabs New and Fixed with their counts, and the notes of each version"></picture>
+
+If your browser doesn't let NexMap keep settings, the window doesn't come by itself.
 
 ## Remove it
 

@@ -13,14 +13,20 @@ export function memorySnapshots() {
       data.delete(id);
     }
   };
+  const sweep = () => {
+    const used = new Set([...metas.values()].flatMap((m) => (m.pictures ?? []).map((p) => p.key)));
+    for (const key of [...data.keys()]) if (key.startsWith('picture:') && !used.has(key)) data.delete(key);
+  };
   const backend: SnapshotBackend = {
     all: async () => [...metas.values()],
     bytes: async (id) => data.get(id) ?? null,
-    async add(meta, bytes, gone) {
+    async add(meta, bytes, gone, pictures) {
       if (failWrites.length) throw failWrites.shift();
       drop(gone);
       metas.set(meta.id, meta);
       data.set(meta.id, bytes);
+      for (const [key, p] of pictures ?? []) if (!data.has(key)) data.set(key, p);
+      sweep();
     },
     async patch(id, change) {
       const m = metas.get(id);
@@ -28,6 +34,7 @@ export function memorySnapshots() {
     },
     async remove(ids) {
       drop(ids);
+      sweep();
     },
     async destroy() {
       metas.clear();

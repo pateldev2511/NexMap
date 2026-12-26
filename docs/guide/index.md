@@ -45,6 +45,7 @@ This guide describes version 0.13.1 of the web app. The
 | Go back to how it was | [Earlier versions](versions.md) |
 | Bring something in | [Import](import.md) |
 | Hand something over | [Export](export.md), [Hand over a rack](rack-lists.md), [Print labels](labels.md) |
+| Put a logo on what you hand over | [Your organisation's logo](logo.md) |
 | Keep a design private | [Privacy](privacy.md), [Share a safe copy](present.md#share-a-safe-copy), [Passwords](saving.md#protect-a-file-with-a-password) |
 | Put something right | [Troubleshooting](troubleshooting.md), [Common questions](faq.md) |
 

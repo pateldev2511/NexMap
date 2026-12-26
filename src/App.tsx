@@ -52,6 +52,9 @@ import {
   NoticeToast,
 } from './ui/dialogs/ReadOnlyBanner';
 import { NexIcon } from './ui/icons/NexIcon';
+import { LogoCorner, TitleLogo } from './ui/logo/LogoPlaces';
+import { newsDue, rememberVersion, type NewsDue } from './news/due';
+import { lastDefaultLogo, readDefaultLogo } from './persistence/defaultLogo';
 import { useProjectStore } from './store/projectStore';
 import {
   usePersistence,
@@ -119,6 +122,9 @@ const CompareDialog = lazy(() =>
 const SafeCopyDialog = lazy(() =>
   import('./ui/dialogs/SafeCopyDialog').then((m) => ({ default: m.SafeCopyDialog })),
 );
+const loadWhatsNew = () => import('./news/WhatsNewDialog');
+const WhatsNewDialog = lazy(() => loadWhatsNew().then((m) => ({ default: m.WhatsNewDialog })));
+const LogoDialog = lazy(() => import('./ui/logo/LogoDialog').then((m) => ({ default: m.LogoDialog })));
 const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
 const SitesOverview = lazy(() => import('./ui/sites/SitesOverview').then((m) => ({ default: m.SitesOverview })));
 const TidySitesDialog = lazy(() => import('./ui/sites/TidySitesDialog').then((m) => ({ default: m.TidySitesDialog })));
@@ -196,6 +202,7 @@ function EditableTitle() {
   const readOnly = useProjectStore((s) => s.readOnly);
   return (
     <div className={shell.titleEdit}>
+      <TitleLogo />
       <input
         className={shell.titleInput}
         value={name}
@@ -248,6 +255,36 @@ export function App() {
   const [join, setJoin] = useState<{ cableId?: string; linkId?: string } | null>(null);
   const [portsOf, setPortsOf] = useState<{ deviceId: string; others?: readonly string[] } | null>(null);
   const [safeCopy, setSafeCopy] = useState(false);
+  const [showLogo, setShowLogo] = useState(false);
+  /** What's new: at the first start of a newer version, once its notes have come, or from the menu. */
+  const [due, setDue] = useState<NewsDue | null>(() => {
+    const now = newsDue();
+    return now === 'later' ? null : now;
+  });
+  const [news, setNews] = useState<{ before: string | null } | null>(null);
+  useEffect(() => {
+    if (!due) {
+      // A first visit, or nothing new: from here on this version is the one that ran before.
+      if (newsDue() === null) rememberVersion();
+      return;
+    }
+    let live = true;
+    void loadWhatsNew()
+      .then(
+        // Written down first: where that doesn't last, it would come at every start.
+        () => live && rememberVersion() && setNews(due),
+        () => undefined, // offline without its file: the next start tries again
+      )
+      .finally(() => live && setDue(null));
+    return () => void (live = false);
+  }, [due]);
+  const newsDialog = news && (
+    <Suspense fallback={null}>
+      <WhatsNewDialog before={news.before} onClose={() => setNews(null)} />
+    </Suspense>
+  );
+  /** Nothing else asks for anything while the notes are on their way or open. */
+  const telling = due !== null || news !== null;
   const [showHistory, setShowHistory] = useState(false);
   // Panels (the IP Plan's "Subnet calculator" button) ask for a dialog by event,
   // since App owns the dialogs but doesn't pass props that deep.
@@ -258,6 +295,7 @@ export function App() {
         else if (r.dialog === 'compare') setShowCompare(true);
         else if (r.dialog === 'labels') setLabels({ rackId: r.rackId, areaId: r.areaId });
         else if (r.dialog === 'configs') setConfigs({ deviceId: r.deviceId });
+        else if (r.dialog === 'logo') setShowLogo(true);
         else if (r.dialog === 'history') setShowHistory(true);
         else if (r.dialog === 'new') setNewAsk('network');
         else if (r.dialog === 'tidy-sites' || r.dialog === 'rack-gear') setSiteDialog(r.dialog);
@@ -304,6 +342,14 @@ export function App() {
       ? addsSide ? 'Add a network diagram' : 'Open in Network designer'
       : addsSide ? 'Add racks' : 'Open in Rack designer';
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // The project the app starts with is a new one too, unless something else is opened first.
+  useEffect(() => {
+    const { docIdentity, seedLogo } = useProjectStore.getState();
+    void readDefaultLogo().then((logo) => {
+      if (logo && useProjectStore.getState().docIdentity === docIdentity) seedLogo(logo);
+    });
+  }, []);
 
   // Version history: automatic versions, in this browser only.
   useEffect(() => startAutoSnapshots(), []);
@@ -375,6 +421,7 @@ export function App() {
 
   /** New asks what to design first; nothing is replaced until a starting point is picked. */
   function handleNew() {
+    void readDefaultLogo(); // another tab may have changed it
     if (mode) setNewAsk(mode); // the launch screen asks already
   }
 
@@ -422,6 +469,8 @@ export function App() {
     if (!(await confirmReplace('starting a new project')())) return;
     const { doc, designer } = buildStart(start, new Date().toISOString());
     useProjectStore.getState().loadDoc(doc);
+    const logo = lastDefaultLogo();
+    if (logo) useProjectStore.getState().seedLogo(logo);
     persistence.leaveRecoverable();
     setFirstRunDone(true);
     setNewAsk(null);
@@ -699,6 +748,10 @@ export function App() {
                 <span>Device configs</span>
               </button>
             )}
+            <button className={shell.menuItem} onClick={() => { setShowLogo(true); close(); }}>
+              <NexIcon name="logo" />
+              <span>Project logo…</span>
+            </button>
             <button className={shell.menuItem} onClick={() => { setSafeCopy(true); close(); }}>
               <NexIcon name="share-safe" />
               <span>Share a safe copy…</span>
@@ -738,6 +791,10 @@ export function App() {
             <button className={shell.menuItem} onClick={() => { setShowHelp(true); close(); }}>
               <NexIcon name="help" />
               <span>Keyboard shortcuts</span>
+            </button>
+            <button className={shell.menuItem} onClick={() => { setNews({ before: null }); close(); }}>
+              <NexIcon name="history" />
+              <span>What’s new</span>
             </button>
             <button className={shell.menuItem} onClick={() => { setShowAbout(true); close(); }}>
               <NexIcon name="help" />
@@ -883,6 +940,7 @@ export function App() {
             <Canvas readOnly showPages={showPages} />
           </Suspense>
         </ErrorBoundary>
+        <LogoCorner />
         <button
           className={shell.topbarBtn}
           onClick={() => setPresentation(false)}
@@ -946,6 +1004,7 @@ export function App() {
           </Suspense>
         )}
         {unsavedDialog}
+        {newsDialog}
         <PasswordPrompt />
       </>
     );
@@ -994,7 +1053,7 @@ export function App() {
               </>
             )}
           </Suspense>
-          {(newAsk || showFirstRun) && !recoverable && (
+          {(newAsk || showFirstRun) && !recoverable && !telling && (
             <FirstRun
               key={newAsk ?? 'first'}
               initial={newAsk ?? 'network'}
@@ -1007,7 +1066,7 @@ export function App() {
               onOpenFile={(file) => void openFromInput(file)}
             />
           )}
-          {recoverable && (
+          {recoverable && !telling && (
             <RecoveryDialog
               drafts={persistence.recoverable}
               leaveLabel={untouched ? 'Start fresh' : 'Not now'}
@@ -1023,12 +1082,14 @@ export function App() {
           {flash && (
             <NoticeToast message={flash} onDismiss={() => useProjectStore.getState().setFlash(null)} />
           )}
+          {newsDialog}
           <PasswordPrompt />
           <Suspense fallback={null}>
             {siteDialog === 'tidy-sites' && <TidySitesDialog onClose={() => setSiteDialog(null)} />}
             {join && <JoinRequest {...join} onClose={() => setJoin(null)} />}
             {portsOf && <PortEditor {...portsOf} onClose={() => setPortsOf(null)} />}
             {siteDialog === 'rack-gear' && <RackGearDialog onClose={() => setSiteDialog(null)} />}
+            {showLogo && <LogoDialog onClose={() => setShowLogo(false)} />}
             {safeCopy && <SafeCopyDialog onClose={() => setSafeCopy(false)} />}
             {nexText && <NexTextDialog onClose={() => setNexText(false)} />}
             {importing && (
@@ -1064,6 +1125,13 @@ export function App() {
                 { id: 'new', label: 'New project…', hint: keys('⌥N'), group: 'File', run: handleNew },
                 { id: 'open', label: 'Open .nexmap…', hint: keys('⌘O'), group: 'File', run: () => void handleOpen() },
                 { id: 'save', label: 'Save', hint: keys('⌘S'), group: 'File', run: () => void persistence.save() },
+                {
+                  id: 'logo',
+                  label: 'Project logo…',
+                  hint: 'on exports and beside the name (brand, organisation, company)',
+                  group: 'File',
+                  run: () => setShowLogo(true),
+                },
                 {
                   id: 'safe-copy',
                   label: 'Share a safe copy…',
@@ -1103,6 +1171,7 @@ export function App() {
                 { id: 'settings', label: 'Settings', hint: keys('⌘,'), group: 'View', run: () => setShowSettings(true) },
                 { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
+                { id: 'whats-new', label: 'What’s new', hint: 'changes in this version and before', group: 'View', run: () => setNews({ before: null }) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
                 {
                   id: 'labels',

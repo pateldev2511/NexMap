@@ -57,7 +57,7 @@ for (let i = 0; i < runs; i++) {
 out.returning = [];
 for (let i = 0; i < runs; i++) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-  await ctx.addInitScript(() => { try { localStorage.setItem('nexmap.mode', 'network'); } catch { /* storage blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('nexmap.mode', 'network'); localStorage.setItem('nexmap.lastVersion', '999.0.0'); } catch { /* storage blocked */ } });
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -74,7 +74,7 @@ for (let i = 0; i < runs; i++) {
 out.returningSw = [];
 for (let i = 0; i < runs; i++) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await ctx.addInitScript(() => { try { localStorage.setItem('nexmap.mode', 'network'); } catch { /* storage blocked */ } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('nexmap.mode', 'network'); localStorage.setItem('nexmap.lastVersion', '999.0.0'); } catch { /* storage blocked */ } });
   const page = await ctx.newPage();
   await page.goto(url);
   await page.waitForFunction(async () => !!navigator.serviceWorker.controller && (await caches.keys()).length > 0, null, { timeout: 30000 });

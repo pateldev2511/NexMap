@@ -182,6 +182,7 @@ import {
   AddVlanCommand,
   DeleteCommand,
   ReplaceDocumentCommand,
+  SetLogoCommand,
   DeleteLayerCommand,
   DeleteLocationCommand,
   DeleteRackCableCommand,
@@ -214,6 +215,8 @@ export type AlignEdge = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bott
  * (every `=== 'iso'` check treats it as flat), drawn in one ink on blue paper.
  */
 export type Projection = 'flat' | 'iso' | 'blueprint';
+import { brandOf, changeLogo, wholeLogo, type Brand, type LogoChange } from '@/model/logo';
+import { noRoomFor } from '@/pictures/stored';
 import { emptyModel, fromDocument, toDocument, type ModelState } from './modelState';
 
 // Module-private mutable internals. Kept outside React state so command mutation
@@ -224,6 +227,8 @@ let model: ModelState = emptyModel(SEED_DATE);
 let baseDoc: NexMapDocument = createEmptyDocument(SEED_DATE);
 const history = new History();
 const index = new SpatialIndex();
+/** The last answer of `brand()`, and what it was worked out from. */
+let brandCache: { logo: unknown; assets: unknown; brand: Brand | null } | null = null;
 /** Origin positions captured at drag start (transient, not in history). */
 let dragOrigins: Map<string, { x: number; y: number }> | null = null;
 /** dirty as of gesture start — a cancelled gesture must not mark the doc
@@ -875,6 +880,12 @@ export interface ProjectStore {
    */
   pairPassThrough(deviceId: string): { created: number; coupled: number } | null;
   renameProject(before: string, after: string): void;
+  /** The project's logo and organisation, or null. The same object until it changes. */
+  brand(): Brand | null;
+  /** Change the logo, one undo step. False when nothing changed or the project is view-only. */
+  setLogo(change: LogoChange, label: string): boolean;
+  /** Give a project nobody has touched yet the logo for new projects: not an edit, nothing to undo. */
+  seedLogo(brand: Brand): void;
   setMode(mode: CanvasMode): void;
   /** Switch the active render projection (flat ↔ isometric). */
   setProjection(p: Projection): void;
@@ -4357,6 +4368,39 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     renameProject(before, after) {
       commit(new RenameProjectCommand(before, after));
       set({ projectName: after });
+    },
+
+    brand() {
+      if (!brandCache || brandCache.logo !== model.project.logo || brandCache.assets !== model.assets)
+        brandCache = { logo: model.project.logo, assets: model.assets, brand: brandOf(model.project, model.assets) };
+      return brandCache.brand;
+    },
+
+    setLogo(change, label) {
+      if (get().readOnly) return false;
+      // Looked for in everything the project holds, also in what a newer version put there.
+      let rest: string | undefined;
+      const usedElsewhere = (id: string) => (rest ??= JSON.stringify({ ...get().getDocument(), assets: [], project: null })).includes(id);
+      const full = noRoomFor(model.assets, [change.light, change.dark].filter((p) => !!p));
+      if (full) {
+        set({ flash: full });
+        return false;
+      }
+      const after = changeLogo(model.project, model.assets, change, usedElsewhere);
+      const [was, is] = [model.project.logo, after.project.logo];
+      if (was?.light === is?.light && was?.dark === is?.dark && was?.organisation === is?.organisation) return false;
+      history.commitCoalesceBoundary();
+      commit(new SetLogoCommand(label, { project: model.project, assets: model.assets }, after));
+      history.commitCoalesceBoundary();
+      return true;
+    },
+
+    seedLogo(brand) {
+      if (get().docRevision !== 0 || get().readOnly || model.project.logo) return;
+      const { project, assets } = changeLogo(model.project, model.assets, wholeLogo(brand));
+      model.project = project;
+      model.assets = assets;
+      set({ selection: get().selection }); // tells who shows it, without counting as a change
     },
 
     setMode(mode) {

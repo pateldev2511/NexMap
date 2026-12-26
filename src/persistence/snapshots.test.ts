@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDevice, createEmptyDocument } from '@/model/schema';
 import type { NexMapDocument } from '@/model/types';
+import { heavyPicture } from '@/test/logos';
 import { memorySnapshots } from '@/test/memorySnapshots';
 import {
   clearSnapshots,
@@ -117,5 +118,30 @@ describe('version history', () => {
     await clearSnapshots();
     expect(await saveSnapshot(doc, { reason: 'auto' })).toMatchObject({ ok: false });
     expect(mem.metas.size).toBe(0);
+  });
+
+  it('stores the logo once for every version that has it, and lets go of it with the last', async () => {
+    const light = heavyPicture(300_000);
+    doc.project.logo = { light: light.id };
+    doc.assets = [light, { id: 'x', kind: 'other', href: 'kept' }];
+    const ids = [await save()];
+    for (const n of ['a', 'b', 'c']) {
+      add(n);
+      ids.push(await save());
+    }
+    const pictures = () => [...mem.data.keys()].filter((k) => k.startsWith('picture:'));
+    expect(pictures()).toHaveLength(1);
+    expect((await versions()).every((v) => v.size < 5000)).toBe(true);
+    const back = await readSnapshot(ids[1]!);
+    expect(back.ok && back.doc.assets).toEqual(doc.assets);
+    for (const id of ids.slice(1)) await deleteSnapshot(id);
+    expect(pictures()).toHaveLength(1);
+    // Without its picture a version still opens.
+    const kept = mem.data.get(pictures()[0]!)!;
+    mem.data.delete(pictures()[0]!);
+    expect((await readSnapshot(ids[0]!)).ok).toBe(true);
+    mem.data.set((await versions())[0]!.pictures![0]!.key, kept);
+    await deleteSnapshot(ids[0]!);
+    expect(mem.data.size).toBe(0);
   });
 });

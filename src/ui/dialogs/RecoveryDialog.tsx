@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { describeWork } from '@/persistence/draft';
 import type { RecoverableDraft } from '@/persistence/usePersistence';
 import styles from '@/ui/firstrun/FirstRun.module.css';
+import { CardLogo } from '@/ui/logo/LogoPlaces';
 import { useModalDialog } from './useModalDialog';
 
 /**
@@ -46,6 +47,8 @@ export function RecoveryDialog({
             const label = many ? { 'aria-label': `${inUse ? 'Open view-only' : 'Recover'}: ${name}` } : {};
             return (
               <li key={id} className={styles.draft}>
+                {/* Not of a project with a password: that shows nothing of itself until it is opened. */}
+                {!draft.protected && <CardLogo doc={draft.doc} />}
                 <div className={styles.draftText}>
                   <strong>{name}</strong>
                   <span>

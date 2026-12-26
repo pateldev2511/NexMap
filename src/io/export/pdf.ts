@@ -220,6 +220,16 @@ export interface PageTag {
   pages: readonly string[];
 }
 
+/** Room for the logo in the head of a page, in points. */
+export const LOGO_ROOM = { w: 96, h: 20 } as const;
+
+/** Whose document it is, in the head of every page. */
+export interface PageLogo {
+  organisation: string;
+  /** PNG, on white. */
+  picture: { data: Uint8Array; w: number; h: number } | null;
+}
+
 export interface PdfPage {
   title: string;
   svg: string;
@@ -336,6 +346,7 @@ export async function buildPagedPdf(
   date = '',
   /** Called after each page; false stops. */
   onPage?: (done: number, of: number) => boolean | void,
+  logo: PageLogo | null = null,
 ): Promise<{ blob: Blob; pages: number; smallest: number }> {
   const { jsPDF } = await import('jspdf');
   const way = (p?: PdfPage) => p?.orientation ?? opts.orientation;
@@ -363,11 +374,20 @@ export async function buildPagedPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor('#1c2733');
-    doc.text(pdfSafe(page.title).slice(0, 90), PAGE_MARGIN, PAGE_MARGIN + 11);
+    const title = pdfSafe(page.title).slice(0, 90);
+    const titleW = doc.getTextWidth(title);
+    doc.text(title, PAGE_MARGIN, PAGE_MARGIN + 11);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor('#64748b');
-    doc.text(pdfSafe(projectName).slice(0, 80), pageW - PAGE_MARGIN, PAGE_MARGIN + 11, { align: 'right' });
+    const picture = logo?.picture;
+    if (picture) doc.addImage(picture.data, 'PNG', pageW - PAGE_MARGIN - picture.w, PAGE_MARGIN - 4 + (LOGO_ROOM.h - picture.h) / 2, picture.w, picture.h, 'nexmap-logo', 'FAST');
+    const right = pageW - PAGE_MARGIN - (picture ? picture.w + 10 : 0);
+    let whose = pdfSafe([logo?.organisation, projectName].filter(Boolean).join(' - ')).slice(0, 120);
+    // Beside a logo there is less room: the end of the line gives way, never the title.
+    if (logo) while (whose.length > 3 && doc.getTextWidth(whose) > right - PAGE_MARGIN - titleW - 16) whose = `${whose.slice(0, -4)}...`;
+    else whose = whose.slice(0, 80);
+    if (!logo || whose.length > 3) doc.text(whose, right, PAGE_MARGIN + 11, { align: 'right' });
     footer();
 
     const all = page.crossings ?? [];
@@ -447,7 +467,7 @@ export async function buildPagedPdf(
 }
 
 /** Blob bytes; FileReader fallback for environments (jsdom) whose Blob lacks arrayBuffer(). */
-async function blobBytes(blob: Blob): Promise<Uint8Array> {
+export async function blobBytes(blob: Blob): Promise<Uint8Array> {
   if (typeof blob.arrayBuffer === 'function') return new Uint8Array(await blob.arrayBuffer());
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

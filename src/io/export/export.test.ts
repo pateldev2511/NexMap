@@ -8,6 +8,30 @@ const L = 'layer';
 /** Arrowheads drawn. */
 const tips = (svg: string) => (/data-arrow="" d="([^"]*)"/.exec(svg)?.[1] ?? '').split('Z').length - 1;
 
+describe('buildSvg on dark paper', () => {
+  const a = createDevice('router', 0, 0, L, { name: 'R1' });
+  const b = createDevice('switch', 200, 0, L, { name: 'SW1' });
+  const note = (color?: string) =>
+    ({
+      ...createTextObject(10, 200, L, { blocks: [{ kind: 'paragraph', spans: [{ text: 'By the door' }] }] }),
+      ...(color ? { color } : {}),
+    }) as CanvasObject;
+  const draw = (background: string | null, projection: 'flat' | 'iso', color?: string) =>
+    buildSvg([a, b], [createLink(a.id, b.id, L)], { background, projection, includeLabels: true, objects: [note(color)] });
+
+  it.each(['flat', 'iso'] as const)('names, notes and cables turn pale, in %s', (projection) => {
+    const dark = draw('#0b0e14', projection);
+    expect(dark).not.toContain('#1c2733');
+    expect(dark).not.toContain('#4a5a72');
+    expect(dark.match(/fill="#e8eef6"/g)).toHaveLength(3);
+    for (const light of ['#ffffff', null]) expect(draw(light, projection)).not.toContain('#e8eef6');
+  });
+
+  it('leaves a colour somebody chose for a note', () => {
+    expect(draw('#0b0e14', 'flat', '#dc2626')).toContain('fill="#dc2626"');
+  });
+});
+
 describe('buildSvg — link direction arrows (W1b, canvas parity)', () => {
   it('defaults a link to an end arrow', () => {
     const a = createDevice('router', 0, 0, L, { name: 'R1' });

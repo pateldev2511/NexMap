@@ -5,6 +5,7 @@
  */
 import type { NexMapDocument } from '@/model/types';
 import { designerFor } from '@/model/projectKind';
+import { PICTURE_KIND } from '@/pictures/stored';
 import { describeWork } from './draft';
 
 /** Why a version was taken. `named` = the user asked for it. */
@@ -54,6 +55,8 @@ export interface SnapshotMeta {
   size: number;
   /** Fingerprint of the stored bytes: an unchanged design isn't stored twice. */
   hash: string;
+  /** Pictures of the project's logo, stored once for all versions that have them. */
+  pictures?: { key: string; size: number }[];
   mini: Miniature;
   /** Cached "what changed", valid only while `since` is still the version before it. */
   changes?: { since: string; text: string };
@@ -88,6 +91,45 @@ export function fingerprint(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 0x01000193);
   return `${(h >>> 0).toString(16)}-${bytes.length}`;
 }
+
+// ---------- pictures ----------
+
+/** Keys of pictures begin with this, so they can't be mistaken for a version's document. */
+export const PICTURE_KEY = 'picture:';
+/** Shorter ones aren't worth the trouble. */
+const WORTH_SHARING = 2000;
+const keys = new WeakMap<object, string>();
+
+function keyOf(href: string): string {
+  let [a, b] = [0x811c9dc5, 0x5bd1e995];
+  for (let i = 0; i < href.length; i++) {
+    const c = href.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x0100019d);
+  }
+  return `${PICTURE_KEY}${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${href.length}`;
+}
+
+/**
+ * The design without the pictures of its logo, and those pictures: fifty versions of a project
+ * then hold its logo once, not fifty times.
+ */
+export function setPicturesAside(doc: NexMapDocument): { doc: NexMapDocument; pictures: Map<string, string> } {
+  const pictures = new Map<string, string>();
+  if (!Array.isArray(doc.assets)) return { doc, pictures };
+  const assets = doc.assets.map((a) => {
+    const entry = a as { kind?: unknown; href?: unknown } | null;
+    if (entry?.kind !== PICTURE_KIND || typeof entry.href !== 'string' || entry.href.length < WORTH_SHARING) return a;
+    let key = keys.get(entry);
+    if (!key) keys.set(entry, (key = keyOf(entry.href)));
+    pictures.set(key, entry.href);
+    return { ...entry, href: key };
+  });
+  return pictures.size > 0 ? { doc: { ...doc, assets }, pictures } : { doc, pictures };
+}
+
+/** The pictures a stored version names, as they stand in its text. */
+export const picturesNamed = (text: string): string[] => [...new Set([...text.matchAll(/"(picture:[0-9a-f]+-[0-9a-f]+-\d+)"/g)].map((m) => m[1]!))];
 
 // ---------- retention ----------
 
@@ -144,7 +186,9 @@ export function planPrune(
     else perProject.set(m.projectId, n + 1);
   }
 
-  let total = all.reduce((sum, m) => sum + (drop.has(m.id) ? 0 : m.size), 0);
+  // A picture counts once, and until the last version that has it goes.
+  const pictures = new Map(all.flatMap((m) => (m.pictures ?? []).map((p) => [p.key, p.size] as const)));
+  let total = all.reduce((sum, m) => sum + (drop.has(m.id) ? 0 : m.size), 0) + [...pictures.values()].reduce((a, b) => a + b, 0);
   if (total > limits.maxBytes) {
     const left = autos.filter((m) => !drop.has(m.id));
     const safe = new Set(

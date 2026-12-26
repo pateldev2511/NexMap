@@ -71,7 +71,7 @@ If it breaks again with the same project, open an earlier
 
 ## Stay informed
 
-- What is new: the
+- What is new: **More → What's new** in the app, or the
   [changelog](https://github.com/NetBlueprints/nexmap-web/blob/main/CHANGELOG.md).
 - What is planned: the
   [roadmap](https://github.com/NetBlueprints/nexmap-web/blob/main/TODOS.md).

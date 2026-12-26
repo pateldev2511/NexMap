@@ -10,6 +10,7 @@ cords. Press **Export handoff** in the [Rack Designer](racks.md).
 - **This rack** or **All racks**, and **One room** if your racks are in [rooms](areas.md). Cables that
   lead to another rack are included, with the name of the rack and the room they go to.
 - **Diagram content**: **Diagram**, **Diagram + cable table** or **Cable table only**.
+- **Logo**, if the project has [one](logo.md): at the top of the PDF and PNG files, until you clear the tick.
 
 Each file is named after what it covers, such as `all-racks-cables.csv`.
 
@@ -48,7 +49,8 @@ In **Single rack**, three buttons add things that also appear in the PDF and PNG
 - **Title block** adds the project, the rack and the date.
 - **Legend** adds a key for the colours of the cables.
 - **Hide names** takes the names off the devices, so that they are only read from the
-  column beside the rack. **Show names** brings them back.
+  column beside the rack. **Show names** brings them back. An export of racks without names leaves
+  [the logo](logo.md) out too.
 
 The labels are ordinary [notes](notes.md#text-notes): select one to change its
 text or its line.

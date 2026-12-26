@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { runExport, type ExportFormat } from '@/io/export';
 import { downloadBlob } from '@/io/export/raster';
+import { documentBrand, hasPicture } from '@/model/logo';
 import { redactDocument } from '@/model/redact';
 import { useProjectStore } from '@/store/projectStore';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -42,7 +43,8 @@ export function SafeCopyDialog({ onClose }: { onClose: () => void }) {
 
   const { notes, images, rules } = made.dropped;
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const left = [notes && count(notes, 'note'), images && count(images, 'picture'), rules && count(rules, 'rule')].filter(Boolean);
+  const owner = documentBrand(source);
+  const left = [owner && (!hasPicture(owner) ? 'the organisation’s name' : owner.organisation ? 'the logo with its name' : 'the logo'), notes && count(notes, 'note'), images && count(images, 'picture'), rules && count(rules, 'rule')].filter(Boolean);
 
   async function save() {
     setBusy(true);

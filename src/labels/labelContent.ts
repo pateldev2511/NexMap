@@ -34,6 +34,8 @@ export interface LabelItem {
   color?: string;
   /** Plain text for the QR code. */
   qr?: string;
+  /** A small picture in front of the text: `data:` address, and its width over its height. */
+  logo?: { href: string; ratio: number };
 }
 
 export interface LabelFields {
@@ -55,12 +57,13 @@ export interface LabelFields {
   /** Rack and U, on every kind. */
   rackU: boolean;
   qr: boolean;
+  logo: boolean;
 }
 export const DEFAULT_FIELDS: LabelFields = {
   cableLabel: true, near: true, far: true, color: true, length: true, kind: false,
   model: true, assetTag: true,
   panel: true, goesTo: true, unused: true,
-  rackU: true, qr: false,
+  rackU: true, qr: false, logo: false,
 };
 
 /** The toggles each kind of label has, in the order they print. */

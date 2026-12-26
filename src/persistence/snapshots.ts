@@ -17,7 +17,9 @@ import {
   makeMeta,
   newestFirst,
   oldestHalf,
+  picturesNamed,
   planPrune,
+  setPicturesAside,
   type SnapshotMeta,
   type SnapshotReason,
 } from './snapshotModel';
@@ -106,8 +108,9 @@ export function saveSnapshot(
   opts: { reason: SnapshotReason; name?: string },
 ): Promise<Outcome<string>> {
   let text: string;
+  const { doc: bare, pictures: aside } = setPicturesAside(doc);
   try {
-    text = JSON.stringify(doc);
+    text = JSON.stringify(bare);
   } catch {
     return Promise.resolve({ ok: false, message: 'This design could not be stored.' });
   }
@@ -125,12 +128,17 @@ export function saveSnapshot(
     }
     // Always later than the version before it, even if the clock went back.
     const now = Math.max(Date.now(), latest ? Date.parse(latest.createdAt) + 1 : 0);
-    const meta = makeMeta(doc, bytes, {
-      id: nanoid(),
-      reason: opts.reason,
-      name,
-      createdAt: new Date(now).toISOString(),
-    });
+    const encoder = new TextEncoder();
+    const pictures = new Map([...aside].map(([key, href]) => [key, encoder.encode(href)]));
+    const meta = {
+      ...makeMeta(doc, bytes, {
+        id: nanoid(),
+        reason: opts.reason,
+        name,
+        createdAt: new Date(now).toISOString(),
+      }),
+      ...(pictures.size > 0 ? { pictures: [...pictures].map(([key, p]) => ({ key, size: p.length })) } : {}),
+    };
     if (latest && latest.hash === meta.hash && (!name || !latest.name)) {
       if (name) {
         await backend.patch(latest.id, (m) => ({ ...m, name, reason: 'named' }));
@@ -139,14 +147,14 @@ export function saveSnapshot(
       return { ok: true, value: latest.id };
     }
     try {
-      await backend.add(meta, bytes, planPrune([...all, meta], meta.projectId, now, LIMITS));
+      await backend.add(meta, bytes, planPrune([...all, meta], meta.projectId, now, LIMITS), pictures);
     } catch (e) {
       // Out of space: give up older automatic versions once, then try again.
       const spare = (e as { name?: string } | null)?.name === 'QuotaExceededError' ? oldestHalf(all) : [];
       if (spare.length === 0) throw e;
       await backend.remove(spare);
       all = all.filter((m) => !spare.includes(m.id));
-      await backend.add(meta, bytes, planPrune([...all, meta], meta.projectId, now, LIMITS));
+      await backend.add(meta, bytes, planPrune([...all, meta], meta.projectId, now, LIMITS), pictures);
     }
     changed();
     return { ok: true, value: meta.id };
@@ -170,7 +178,13 @@ export async function readSnapshot(id: string): Promise<LoadResult> {
     const bytes = await backend.bytes(id);
     if (!bytes) return { ok: false, reason: 'corrupt', message: 'This version is no longer stored.' };
     const { gunzipSync } = await import('fflate');
-    return loadDocument(new TextDecoder().decode(gunzipSync(bytes)));
+    let text = new TextDecoder().decode(gunzipSync(bytes));
+    for (const key of picturesNamed(text)) {
+      const picture = await backend.bytes(key);
+      // One that is gone leaves its entry behind, which is then simply not shown.
+      if (picture) text = text.split(`"${key}"`).join(JSON.stringify(new TextDecoder().decode(picture)));
+    }
+    return loadDocument(text);
   } catch {
     return { ok: false, reason: 'corrupt', message: 'This version could not be read.' };
   }

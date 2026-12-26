@@ -16,7 +16,8 @@
  *   vector, so this is a safe loosening.
  * - `img-src data: blob:` — sanitized image underlays and raster exports use data/blob
  *   URLs. Remote `https:` images stay blocked (that would be a phone-home).
- * - `worker-src blob:` — headroom for the deferred topology-redundancy worker.
+ * - `worker-src blob:` — headroom for the deferred topology-redundancy worker. The worker for
+ *   pictures (src/pictures) is a file of the app, so it needs only `'self'`.
  */
 export const CSP_DIRECTIVES: Record<string, string[]> = {
   'default-src': ["'self'"],

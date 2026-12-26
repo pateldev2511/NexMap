@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { LogoField } from '@/ui/logo/LogoPlaces';
 import { useProjectStore } from '@/store/projectStore';
 import type { CanvasObject, Device, DeviceType, Interface, Link } from '@/model/types';
 import { coupledPartner } from '@/model/coupling';
@@ -1201,6 +1202,7 @@ function ProjectInspector() {
           onBlur={endEdit}
         />
       </Field>
+      <LogoField />
       <div className={styles.empty} style={{ padding: '4px 0' }}>
         Select a device or link to edit its properties.
       </div>

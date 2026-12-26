@@ -716,6 +716,43 @@ picture('handoff', async (page) => {
   return around(page, [page.getByRole('dialog', { name: 'Export' })], 8);
 }, { width: 1280, height: 900, scale: 1.7 });
 
+/** An invented organisation, drawn by us (e2e/fixtures). */
+const logoFile = (side) => new URL(`../e2e/fixtures/logo-on-${side}.svg`, import.meta.url).pathname;
+async function withLogo(page) {
+  await office(page);
+  await page.getByRole('button', { name: 'Add a logo…' }).click();
+  for (const side of ['light', 'dark']) {
+    await page.getByTestId(`logo-file-${side}`).setInputFiles(logoFile(side));
+    await page.waitForFunction((k) => window.__nexmap.getState().brand()?.[k], side);
+  }
+  await page.getByLabel('Organisation (optional)').fill('Quillhaven');
+  await page.getByLabel(/Use for new projects/).focus();
+  await wait(page, 500);
+}
+
+picture('whats-new', async (page) => {
+  await page.evaluate(() => localStorage.setItem('nexmap.lastVersion', '0.11.0'));
+  await page.reload();
+  const dialog = page.getByRole('dialog', { name: /^What.s new in/ });
+  await dialog.waitFor();
+  await wait(page, 500);
+  return around(page, [dialog], 8);
+}, { width: 1280, height: 860, scale: 1.7 });
+
+picture('logo', async (page) => {
+  await withLogo(page);
+  return around(page, [page.getByRole('dialog', { name: 'Logo' })], 8);
+}, { width: 1280, height: 860, scale: 1.7 });
+
+picture('logo-export', async (page) => {
+  await withLogo(page);
+  await button(page, 'Done').click();
+  await button(page, 'Export').first().click();
+  await page.getByLabel('Transparent').uncheck();
+  await wait(page, 1200);
+  return around(page, [page.getByRole('dialog', { name: 'Export' })], 8);
+}, { width: 1280, height: 1080, scale: 1.5 });
+
 picture('guided', async (page) => {
   await page.getByRole('button', { name: /^Network Designer/ }).first().click();
   await page.getByRole('button', { name: /^Guided example/ }).click();
