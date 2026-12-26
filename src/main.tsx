@@ -4,6 +4,7 @@ import { App } from './App.tsx';
 import { UpdateToast } from './ui/UpdateToast';
 import { ErrorBoundary } from './ui/shell/ErrorBoundary';
 import { installNetGuard } from './lib/netguard';
+import { isNewerBuild } from './lib/newerBuild';
 import { installInputDebugLogger } from './input/debugLog';
 import { installSettings } from './lib/settings';
 import './styles/global.css';
@@ -54,15 +55,17 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker
       .register(ours, { scope: base })
       .then((reg) => {
-        // When an updated worker installs while a previous one already controls
-        // the page, surface a "new version available" prompt (see UpdateToast).
+        // When an updated worker installs while a previous one already controls the page,
+        // surface a "new version available" prompt (see UpdateToast), unless the page is
+        // that version already and only the worker was behind.
         reg.addEventListener('updatefound', () => {
           const next = reg.installing;
           if (!next) return;
           next.addEventListener('statechange', () => {
-            if (next.state === 'installed' && reg.active) {
-              window.dispatchEvent(new CustomEvent('nexmap:update-available'));
-            }
+            if (next.state !== 'installed' || !reg.active) return;
+            void isNewerBuild(base, import.meta.url).then((newer) => {
+              if (newer) window.dispatchEvent(new CustomEvent('nexmap:update-available'));
+            });
           });
         });
       })

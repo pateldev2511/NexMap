@@ -971,8 +971,10 @@
 .flowHud {
   position: absolute;
   bottom: 54px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 12px;
+  right: 12px;
+  width: fit-content;
+  margin-inline: auto;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -980,7 +982,13 @@
   gap: 5px;
   pointer-events: none;
   font-family: var(--font-ui);
-  max-width: min(92%, 640px);
+  max-width: 640px;
+}
+/* The map (MiniMap.module.css) is hidden on a phone. */
+@media (min-width: 641px) {
+  .flowHudBesideMap {
+    right: 192px;
+  }
 }
 .flowHudRow {
   display: flex;
@@ -988,7 +996,7 @@
   gap: 9px;
   background: var(--chrome-bg);
   border: 1px solid var(--chrome-border);
-  border-radius: 999px;
+  border-radius: 20px; /* a pill in one line, and still a box in three */
   padding: 6px 15px 6px 7px;
   box-shadow: 0 6px 22px rgba(2, 6, 23, 0.22);
   pointer-events: all;

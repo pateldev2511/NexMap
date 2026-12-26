@@ -1124,11 +1124,10 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     setLinkTarget(target);
   };
 
-  // Frame content that arrives wholesale (template, opened file, import) and re-frame when
-  // switching between 2D and 3D, whose projections put the same diagram somewhere else.
-  const frameContent = () => {
+  /** All that is drawn, as it stands on the canvas in the present projection. Null when there is nothing. */
+  const drawnBox = (): Box | null => {
     let b = store().contentBounds();
-    if (size.w === 0 || b.width <= 0 || b.height <= 0) return;
+    if (size.w === 0 || b.width <= 0 || b.height <= 0) return null;
     if (projection === 'iso') {
       // Projecting the bounding BOX leaves big empty corners; frame what's really there.
       const pts = [...store().devicesAll().filter((d) => !isParked(d)), ...store().objectsAll()].filter((o) => store().isShown(o.id)).flatMap((o) =>
@@ -1155,9 +1154,20 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
         height: Math.max(b.y + b.height, cables.y + cables.h) - y,
       };
     }
-    // Keep clear of the floating chrome: toolbar on top, zoom bar and minimap below.
+    return b;
+  };
+
+  // Frame content that arrives wholesale (template, opened file, import) and re-frame when
+  // switching between 2D and 3D, whose projections put the same diagram somewhere else.
+  const flowHudRef = useRef<HTMLDivElement>(null);
+  const frameContent = () => {
+    const b = drawnBox();
+    if (!b) return;
+    // Keep clear of the floating chrome: toolbar on top, zoom bar and minimap below, and the
+    // stress-test's verdict above those.
     const TOP = 64;
-    const h = Math.max(200, size.h - TOP - 90);
+    const verdict = flowHudRef.current;
+    const h = Math.max(200, size.h - TOP - (verdict ? size.h - verdict.offsetTop : 90));
     const v = fitToBox(b, size.w, h, 56);
     const scale = Math.min(v.scale, 1.5); // three devices shouldn't fill the screen
     const mid = screenToCanvas(v, size.w / 2, h / 2);
@@ -1181,6 +1191,20 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
     if (arrived || turned || opened) frameContent();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceCount, projection, size.w > 0, docIdentity]);
+
+  // The stress-test's verdict must not hide the devices it is about. A diagram that is all in
+  // view moves up to make room; someone who has zoomed in on a part keeps what they look at.
+  useLayoutEffect(() => {
+    const verdict = flowHudRef.current;
+    const b = flowActive && verdict ? drawnBox() : null;
+    if (!b || !verdict) return;
+    const { scale, tx, ty } = viewportRef.current;
+    const bottom = (b.y + b.height) * scale + ty;
+    const whole =
+      b.x * scale + tx >= 0 && b.y * scale + ty >= 0 && (b.x + b.width) * scale + tx <= size.w && bottom <= size.h;
+    if (whole && bottom > verdict.offsetTop) frameContent();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flowActive, flowFailed, size.w, size.h]);
 
   // Gear that was just put on the diagram may stand far from what is on screen.
   const revealTick = useProjectStore((s) => s.revealTick);
@@ -2719,6 +2743,8 @@ export function Canvas({ readOnly = false, showPages = false }: CanvasProps) {
 
       {flowActive && (
         <FlowHud
+          ref={flowHudRef}
+          besideMap={showMiniMap && size.w < 1000}
           devices={flowDevices}
           links={flowLinks}
           failed={flowFailed}

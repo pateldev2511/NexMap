@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { forwardRef, memo, useMemo, useState } from 'react';
 import type { Device, Link } from '@/model/types';
 import { center } from './connector';
 import { blastRadius, blastVerdict, isEgressType, prepareBlastGraph } from '@/sim/blastRadius';
@@ -204,6 +204,8 @@ function FlowSceneOverlayImpl({ devices, links, failed, scale, onDevicePointerDo
 export const FlowSceneOverlay = memo(FlowSceneOverlayImpl);
 
 interface HudProps {
+  /** The canvas is too narrow for the verdict and the minimap below one another: stay left of the map. */
+  besideMap?: boolean;
   devices: Device[];
   links: Link[];
   failed: string[];
@@ -218,7 +220,10 @@ interface HudProps {
  * menu or in-flight gesture above it gets the key first (#87). The router steps
  * aside for a focused <select>, so the destination picker handles its own Escape.
  */
-export function FlowHud({ devices, links, failed, onExit, onReset }: HudProps) {
+export const FlowHud = forwardRef<HTMLDivElement, HudProps>(function FlowHud(
+  { devices, links, failed, onExit, onReset, besideMap },
+  ref,
+) {
   const targets = useFlowTargets(devices);
   const setTarget = useProjectStore((s) => s.setFlowTarget);
   const graph = useMemo(() => prepareBlastGraph(devices, links), [devices, links]);
@@ -246,7 +251,7 @@ export function FlowHud({ devices, links, failed, onExit, onReset }: HudProps) {
   }, [devices, links]);
 
   return (
-    <div className={styles.flowHud} data-canvas-chrome>
+    <div ref={ref} className={`${styles.flowHud} ${besideMap ? styles.flowHudBesideMap : ''}`} data-canvas-chrome>
       <div className={styles.flowHudRow}>
         <span className={styles.flowHudBadge}>STRESS-TEST</span>
         <span
@@ -308,4 +313,4 @@ export function FlowHud({ devices, links, failed, onExit, onReset }: HudProps) {
       </div>
     </div>
   );
-}
+});

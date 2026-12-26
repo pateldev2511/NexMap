@@ -74,10 +74,26 @@ test('a new deploy reaches the next load, replaces the old bundle and works offl
   await expect.poll(() => cachedPaths(page), { timeout: 15_000 }).toContain(newBundle);
   await expect.poll(() => cachedPaths(page)).not.toContain(oldBundle);
   expect(await cachedPaths(page)).not.toContainEqual(expect.stringMatching(/assets\/.*gone/));
+  // The page is the new version already, so nobody is told to reload for it.
+  await page.waitForTimeout(500);
+  await expect(page.getByText('A new version of NexMap is available.')).toHaveCount(0);
 
   await host.stop();
   await page.reload();
   await expect(page.getByRole('button', { name: /Network Designer/ })).toBeVisible();
+});
+
+test('someone who has the app open is told about a new version, and a reload brings it', async ({ page }) => {
+  await page.goto(host.url);
+  await waitUntilOfflineReady(page);
+  const { newBundle } = host.deploy();
+  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+  await expect(page.getByText('A new version of NexMap is available.')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect
+    .poll(() => page.evaluate(() => [...document.scripts].map((s) => s.src).join()).catch(() => ''))
+    .toContain(newBundle);
+  await expect(page.getByText('A new version of NexMap is available.')).toHaveCount(0);
 });
 
 test('the worker keeps to its own folder, and so do the icons and manifest', async ({ page }) => {

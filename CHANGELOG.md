@@ -6,6 +6,15 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-26
+
+### Fixed
+
+- **The stress-test hid what it was about.** On a laptop or a phone, its verdict stood on top of the devices that had gone dark. The
+  verdict is flatter now, and the diagram moves up to make room. If you have zoomed in on a part, that part stays where it is.
+- "A new version of NexMap is available" came up although the page was already the new version. It now only comes when there is
+  something to reload for.
+
 ## [0.14.0] - 2026-12-26
 
 ### A project's own logo
