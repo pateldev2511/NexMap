@@ -3,6 +3,7 @@ import { useProjectStore } from '@/store/projectStore';
 import { DESKTOP_FILE_MESSAGE, isDesktopFileText } from '@/model/origin';
 import type { Device } from '@/model/types';
 import { isTextTarget } from '@/input/router';
+import { exportInventoryCsv } from '../export/csvExport';
 import { importPastedCsv, looksLikeCsv } from './clipboardImport';
 import { looksLikeDeviceFacts } from './factsSniff';
 import { looksLikeShowOutput, parseShowOutput, shortOf } from './showCommands';
@@ -176,6 +177,9 @@ export function usePasteToCanvas(): void {
         if (res.warnings.length) {
           const n = res.warnings.length;
           store.setFlash(`Pasted with ${n} warning${n === 1 ? '' : 's'}: ${res.warnings[0]}`);
+        } else if (res.devices.length > 1 && src.text.trimStart().startsWith(exportInventoryCsv([]).trim())) {
+          // As it is written by a copy in another tab.
+          store.setFlash(`Pasted ${res.devices.length} devices from another tab. Connections and ports are not copied between tabs.`);
         }
       } catch {
         store.setFlash('Could not import the pasted table.');

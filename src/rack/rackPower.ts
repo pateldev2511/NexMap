@@ -127,12 +127,12 @@ function shareOf(d: Device): { A: number; B: number } {
   return { A: a, B: 1 - a };
 }
 
-/** Analyze power feeds across the given devices (only those that actually draw power). */
+/** Analyze power feeds across the given devices: those that draw power, or have supplies to do it with. */
 export function powerFeedAnalysis(devices: Device[]): PowerFeedAnalysis {
   let normalA = 0, normalB = 0, failoverA = 0, failoverB = 0, dualCorded = 0, singleCorded = 0;
   for (const d of devices) {
     const w = d.watts ?? 0;
-    if (w <= 0) continue;
+    if (w <= 0 && supplyFeeds(d).length < 2) continue;
     const share = shareOf(d);
     if (share.A > 0 && share.B > 0) dualCorded++;
     else singleCorded++;

@@ -536,4 +536,15 @@ select.topbarBtn {
     gap: 8px;
     padding-inline: 8px;
   }
+  /* One line each: the last word on saving is what gives way. */
+  .status > span {
+    flex: none;
+    white-space: nowrap;
+  }
+  .status > span:nth-of-type(2) {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

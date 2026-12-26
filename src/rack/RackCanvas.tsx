@@ -15,7 +15,7 @@ import {
   rowLayout,
   type Rect,
 } from './rackLayout';
-import { pastSide, ROOM, roomParts } from './roomArt';
+import { pastSide, ROOM, roomParts, throughAt, throughPath, throughRing } from './roomArt';
 import { isBracket, isOnWall } from './wall';
 import { bracketParts } from './bracketArt';
 
@@ -176,14 +176,17 @@ const RackFocusScene = memo(function RackFocusScene({
   // separate; a contrasting halo keeps crossings legible; selecting one (here or in the
   // schedule) highlights it and dims the rest.
   const cableLayer = useMemo(() => cables.map((c, i) => {
+    const cabinet = { offsetX: 0, size: { width, height } };
     const a = layout.portCenters.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`);
     const b = layout.portCenters.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`);
     const to = away.get(c.id);
     const near = a ?? b;
-    if (c.id === hiddenCableId || !near || ((!a || !b) && to === undefined)) return null;
+    // Its other end is in this rack, but on the side that isn't shown.
+    const behind = !!near && !(a && b) && to === undefined && layout.mounted.some((d) => d.id === (a ? c.bEnd : c.aEnd).deviceId);
+    if (c.id === hiddenCableId || !near || ((!a || !b) && to === undefined && !behind)) return null;
     const sel = c.id === selectedCableId;
     const anySel = selectedCableId != null;
-    const { d: dPath, control } = a && b ? cablePath(a, b, i, false) : { d: pastSide(near, { offsetX: 0, size: { width, height } }), control: near };
+    const { d: dPath, control } = a && b ? cablePath(a, b, i, false) : { d: (behind ? throughPath : pastSide)(near, cabinet), control: near };
     const v = views.get(c.id);
     if (!v || (v.hide && !sel)) return null;
     const op = anySel ? (sel ? 1 : 0.16) : v.dim ? 0.2 : 0.94;
@@ -196,7 +199,7 @@ const RackFocusScene = memo(function RackFocusScene({
         style={{ cursor: 'pointer' }}
         onPointerDown={(e) => onCableDown(e, c.id)}
       >
-        <title>{`${v.title}${to !== undefined ? `\nGoes to ${to}` : ''}`}</title>
+        <title>{`${v.title}${to !== undefined ? `\nGoes to ${to}` : behind ? `\nGoes through to the ${side === 'front' ? 'back' : 'front'}` : ''}`}</title>
         <path d={dPath} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
         <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: cableRun(dPath, v, { wider: sel ? 1.3 : 0 }) }} />
         {/* light packet travelling A→B — the cable "carries signal"; only while there are few
@@ -213,7 +216,7 @@ const RackFocusScene = memo(function RackFocusScene({
             style={{ animationDelay: `${cableFlowPhase(c.id)}ms` }}
           />
         )}
-        <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') + (cables.length <= SIGNS_UP_TO || sel ? cableSign(control.x, control.y, v) : '') }} />
+        <g opacity={op} pointerEvents="none" dangerouslySetInnerHTML={{ __html: plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') + (behind ? throughRing(throughAt(near, cabinet), v.color) : cables.length <= SIGNS_UP_TO || sel ? cableSign(control.x, control.y, v) : '') }} />
         {sel && c.label && (
           <text
             x={control.x} y={control.y - 9} textAnchor="middle"
@@ -226,7 +229,7 @@ const RackFocusScene = memo(function RackFocusScene({
         )}
       </g>
     );
-  }), [cables, views, layout, away, hiddenCableId, selectedCableId, width, height, onCableDown]);
+  }), [cables, views, layout, away, hiddenCableId, selectedCableId, width, height, side, onCableDown]);
   return (
     <>
       <g dangerouslySetInnerHTML={{ __html: RACK_ART_DEFS }} />
@@ -274,6 +277,7 @@ const RackFocusScene = memo(function RackFocusScene({
           <g
             key={d.id}
             className={`${styles.devhit} ${anySel && !isSel ? styles.devDimmed : ''}`}
+            data-dev-id={d.id}
             onPointerDown={(e) => onDevDown(e, d)}
             role="button"
             tabIndex={0}

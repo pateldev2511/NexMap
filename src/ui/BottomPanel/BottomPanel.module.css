@@ -375,6 +375,30 @@
   background: var(--sev-error);
 }
 
+/* How sound a design is: advice, never in the colour of a fault. */
+.sound_good {
+  background: #16a34a;
+}
+.sound_neutral {
+  background: #64748b;
+}
+.sound_fair {
+  background: #b7791f;
+}
+.sound_warn {
+  background: #c2570c;
+}
+.sevAdvice {
+  background: #64748b;
+}
+.health :is(.healthScore, .redundancy) {
+  padding-inline: 12px;
+}
+/* A button in a line makes it no higher. */
+.health .fixBtn {
+  margin-block: -4px;
+}
+
 .usageText {
   flex: none;
   font-size: 10px;

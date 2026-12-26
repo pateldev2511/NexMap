@@ -807,7 +807,7 @@ export function createRackScene(container: HTMLElement): RackScene {
     const hit = pick(false);
     const snap = snapHit(hit, g.source);
     setGrip(null);
-    releaseCable(props.host, g, snap, hit != null, nameOf);
+    releaseCable(props.host, g, snap, hit?.kind === 'device' ? hit.id : null, nameOf);
   }
 
   // ── Placing library gear ──────────────────────────────────────────────────

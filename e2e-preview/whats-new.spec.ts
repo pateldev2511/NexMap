@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { startHost } from './host';
 
 /** The notes after an update are a file of the build, so they come without a connection too. */
-test('after an update what is new is shown offline, and only its own file is loaded for it', async ({ page }) => {
+test('after an update what is new is shown offline, and only then its files are loaded', async ({ page }) => {
   const host = await startHost();
   try {
     const asked: string[] = [];
@@ -10,7 +10,7 @@ test('after an update what is new is shown offline, and only its own file is loa
     await page.goto(host.url);
     await expect(page.getByText('NexMap is ready to work offline.')).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15_000 }).toBe(true);
-    expect(asked.filter((u) => /WhatsNewDialog/.test(u))).toEqual([]); // a start without news doesn't load them
+    expect(asked.filter((u) => /WhatsNewDialog|TourCard/.test(u))).toEqual([]); // a start without news doesn't load them
     await page.evaluate(() => localStorage.setItem('nexmap.lastVersion', '0.12.0'));
     await host.stop();
     await page.reload();

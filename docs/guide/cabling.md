@@ -16,6 +16,9 @@ Too small to hit a port? Press **Cable** (or <kbd>C</kbd>). Then click one devic
 another, at any zoom, and NexMap picks free ports for you. Press **Done** or <kbd>C</kbd>
 again to stop.
 
+A device without ports can't take a cable. NexMap says so, and **Add ports…** opens its
+[ports and parts](ports.md).
+
 After each cable, a strip at the bottom offers:
 
 | Button | What it does |
@@ -33,6 +36,12 @@ choice, **Other ways…** has the others.
 
 Copper cables get another colour each time, and one bundle keeps one colour. Other kinds get
 [a colour of their own](settings.md#cables). Change any of them as you like.
+
+### From the front to the back
+
+A cable can go from a port on the front of one device to a port on the back of another, such as the network card of a
+server. In the row, with the backs shown, you see all of it. Where only one side is in view, and in the drawings you
+export, it ends in a ring at the side of the rack: there it goes through. The other side shows the rest.
 
 ## Only ports that fit
 

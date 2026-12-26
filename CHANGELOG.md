@@ -6,6 +6,8 @@ minor/patch semantics are not yet enforced.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-26
+
 ### A project's own logo
 
 - **Project logo**: give a project the logo of the organisation it is for, one for light and one for dark backgrounds, and its
@@ -26,9 +28,31 @@ minor/patch semantics are not yet enforced.
 - The first time a newer version runs, a window says what is new and what was fixed, also in the versions you skipped. Read it
   again under **More → What's new**, with every version there has been. It works offline.
 
+### A warmer welcome
+
+- **A short tour** in your first design, and one with your first rack: a few cards that point at the real thing, with something to
+  try. It never gets in the way, Escape ends it, and **More → Take the tour** shows it again, on a sample.
+- **Show me**, in the window with what is new, goes through ports and parts, what goes in between two ports and the kinds of
+  cable. The sample is thrown away afterwards, and your project is as you left it.
+- The **guided example** shows its mistake in the same way.
+- **Health** says in words what its number means, and **Add a backup** puts a second device beside a weak one.
+
 ### Fixed
 
 - Names, notes and cables can be read when you export on a dark background. They stayed dark.
+- **A cable from the front of one device to the back of another** was missing from the exported rack drawing and from **Single rack**.
+  With **Hide rear** it seemed to end in the middle of the device. Now it ends in a ring where it goes through the rack.
+- **A missing asset tag or model no longer lowers the health of a rack.** It is only mentioned, so the score of many racks goes up. The
+  biggest risk stands beside the number, and pressing it shows what helps.
+- A small network that hangs on one router is no longer shown as if something was wrong with it. Most are like that.
+- The cable tool said nothing when a device has no ports. It says so now, with a button to add them.
+- A power supply that takes the place of another goes on the feed that has none. Two on one feed count as a risk, also when nobody has
+  typed what they draw.
+- The library finds devices by other names too, such as "tablet", "wifi" or "cctv".
+- Devices pasted in another tab: NexMap says that their connections stay behind. In some browsers nothing was pasted.
+- In the racks, names in the library are no longer cut short, the list of rack sizes suits the dark theme, and in a window of 1280 the
+  buttons at the top fit in one line.
+- On a phone, the line at the bottom broke in two and was cut off.
 
 ## [0.13.1] - 2026-12-26
 

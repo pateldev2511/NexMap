@@ -381,3 +381,26 @@ describe('power cords in the install packet', () => {
     expect(table).not.toContain('#0c1015');
   });
 });
+
+describe('a cable from the front of one device to the back of another', () => {
+  const back: Device = {
+    ...srv,
+    parts: [{ id: 'nic', kind: 'network-card', name: 'Slot 1', side: 'rear' }, { id: 'usb', kind: 'usb', name: 'USB' }],
+    interfaces: [{ id: 'nic0', name: 'slot1-p1', kind: 'RJ45', side: 'rear', partId: 'nic' }, { id: 'u', name: 'USB', kind: 'USB', partId: 'usb' }],
+  };
+  const runs = (svg: string) => [...svg.matchAll(/<path d="M [^"]*"[^>]*stroke="#22d3ee"/g)].length;
+
+  it('is on both sides, and ends in a ring where it goes through', () => {
+    const [front, rear] = (['front', 'rear'] as const).map((side) => buildRackSvg(rack, [sw, back], [cable], { side }));
+    for (const svg of [front!, rear!]) {
+      expect(svg.match(/data-through="1"/g)).toHaveLength(1);
+      expect(runs(svg)).toBeGreaterThan(0);
+    }
+    const both = buildRackRowFacesSvg([rack], [sw, back], [cable], { showRear: true, background: '#ffffff' });
+    expect(both.match(/data-through="1"/g)).toHaveLength(2);
+  });
+
+  it('one that stays on its side has no ring', () => {
+    expect(buildRackSvg(rack, [sw, srv], [cable])).not.toContain('data-through');
+  });
+});

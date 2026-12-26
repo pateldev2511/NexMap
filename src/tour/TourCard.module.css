@@ -1,0 +1,219 @@
+/* The card of a tour, beside the real thing. Over the design and its windows, under messages. */
+.card {
+  position: fixed;
+  z-index: calc(var(--z-overlay) + 4);
+  /* The app's text size. Not `zoom`: that would move the card too. */
+  --size: calc(13.5px * var(--ui-zoom, 1));
+  width: min(calc(340px * var(--ui-zoom, 1)), calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 12px;
+  font-family: var(--font-ui-pre);
+  font-size: var(--size);
+  line-height: 1.45;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-float);
+  transition:
+    left var(--dur-2) var(--ease-out),
+    top var(--dur-2) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.card[data-tail] {
+  overflow: visible;
+}
+.card[data-aside] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* Its tail, on the edge that faces the thing. */
+.card[data-tail]::before {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--chrome-bg);
+  border: solid var(--accent);
+  border-width: 1.5px 0 0 1.5px;
+}
+.card[data-tail='left']::before {
+  left: -7.5px;
+  top: calc(var(--tail) - 6px);
+  transform: rotate(-45deg);
+}
+.card[data-tail='right']::before {
+  right: -7.5px;
+  top: calc(var(--tail) - 6px);
+  transform: rotate(135deg);
+}
+.card[data-tail='top']::before {
+  top: -7.5px;
+  left: calc(var(--tail) - 6px);
+  transform: rotate(45deg);
+}
+.card[data-tail='bottom']::before {
+  bottom: -7.5px;
+  left: calc(var(--tail) - 6px);
+  transform: rotate(-135deg);
+}
+
+.card p,
+.card h2 {
+  margin: 0;
+}
+.card h2 {
+  font-family: var(--font-display);
+  font-size: 1.22em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.card p {
+  color: var(--chrome-fg-muted);
+}
+.card .name {
+  font: 600 0.78em/1.4 var(--font-mono-pre);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* While somebody is at it, only what there is to do. */
+.card[data-brief] > .name,
+.card[data-brief] > .text {
+  display: none;
+}
+
+.try {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+}
+.try svg {
+  flex: none;
+  color: var(--accent);
+}
+.try span {
+  flex: 1;
+  min-width: 0;
+}
+.try[data-done] {
+  background: color-mix(in srgb, #16a34a 14%, transparent);
+}
+.try[data-done] svg {
+  color: #15803d;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 2px;
+}
+.dots {
+  display: flex;
+  gap: 5px;
+  margin-right: auto;
+}
+.dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--chrome-border-strong);
+}
+.dots i[data-on] {
+  background: var(--accent);
+}
+
+.card button {
+  flex: none;
+  min-height: 30px;
+  padding: 4px 11px;
+  font: inherit;
+  font-size: 0.96em;
+  font-weight: 500;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border-strong);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.card button:hover {
+  border-color: var(--accent);
+}
+.card button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.card .quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--chrome-fg-muted);
+}
+.card .main {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ring {
+  position: fixed;
+  z-index: calc(var(--z-overlay) + 3);
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: 9px;
+  box-shadow: 0 0 0 4px var(--accent-ring);
+  transition:
+    left var(--dur-2) var(--ease-out),
+    top var(--dur-2) var(--ease-out),
+    width var(--dur-2) var(--ease-out),
+    height var(--dur-2) var(--ease-out);
+}
+
+@media (max-width: 640px) {
+  .card {
+    --size: calc(15px * var(--ui-zoom, 1));
+    width: calc(100vw - 24px);
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px) / 2);
+  }
+  .card button {
+    min-height: 40px;
+    padding-inline: 9px;
+  }
+  .foot {
+    gap: 4px;
+  }
+  .dots {
+    gap: 4px;
+  }
+}
+/* Between a window in the middle and the edge there is not much room. */
+@media (min-width: 641px) and (max-width: 1130px) {
+  .card[data-within='join-window'] {
+    width: 212px;
+  }
+  .card[data-within='join-window'] .try {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .card[data-within='join-window'] .try span {
+    flex-basis: 70%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .ring {
+    transition: none;
+  }
+}

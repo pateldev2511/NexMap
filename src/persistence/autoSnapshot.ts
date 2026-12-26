@@ -27,7 +27,7 @@ export function startAutoSnapshots(): () => void {
     timer = null;
   };
   const capture = (reason: SnapshotReason) => {
-    if (stopped || store().readOnly) return;
+    if (stopped || store().readOnly || store().sample) return;
     disarm();
     const doc = store().getDocument();
     if (hasMeaningfulWork(doc)) void saveSnapshot(doc, { reason });
@@ -44,6 +44,7 @@ export function startAutoSnapshots(): () => void {
   };
 
   const offStore = useProjectStore.subscribe((s, prev) => {
+    if (s.sample || prev.sample) return; // never kept, and what waits behind it stays as it is
     if (s.docIdentity !== prev.docIdentity) {
       disarm();
       captureSoon('opened');

@@ -3,12 +3,14 @@
  * line that explains the biggest risk. Pure and schema-free: derived from existing budget,
  * power, cabling, and inventory state. No new persisted fields.
  *
- * Four equally-weighted dimensions (0..1 each), so each can swing the score by up to 25:
+ * Three equally-weighted dimensions (0..1 each), so each can swing the score by up to 33:
  *   capacity     — not over watts/weight; U not jammed past 90%
  *   redundancy   — powered gear is dual-corded, A/B load is even, and no rated PDU
  *                  or UPS gives out when the other feed fails
  *   cabling      — no health issues touching this rack's gear or cables; no missing lengths
- *   inventory    — devices carry an asset tag + vendor/model for handoff
+ *
+ * A missing asset tag or model is good to know and no risk to a rack: it is counted
+ * (`untagged`) and takes nothing away.
  *
  * The lowest dimension becomes the "biggest risk" headline. Thresholds reuse the app's
  * semantic ramp: >=80 ok (green), 50-79 warn (amber), <50 error (red).
@@ -21,7 +23,7 @@ import { analyzeRackPower } from './powerCords';
 export type HealthBand = 'ok' | 'warn' | 'error';
 
 export interface HealthDimension {
-  key: 'capacity' | 'redundancy' | 'cabling' | 'inventory';
+  key: 'capacity' | 'redundancy' | 'cabling';
   label: string;
   /** 0..1 */
   score: number;
@@ -36,6 +38,8 @@ export interface RackHealthScore {
   /** One-line headline for the weakest dimension (or a clean-bill message at 100). */
   biggestRisk: string;
   dimensions: HealthDimension[];
+  /** Devices without an asset tag, or with neither vendor nor model. */
+  untagged: number;
 }
 
 export function healthBand(score: number): HealthBand {
@@ -87,7 +91,7 @@ export function rackHealthScore(
     const imbalance = totalFeed > 0 ? Math.abs(power.normalA - power.normalB) / totalFeed : 0;
     redundancy = clamp01(dualFrac * 0.7 + (1 - imbalance) * 0.3);
     if (power.singleCorded > 0 && dualFrac < 0.5) {
-      redundancyRisk = `${power.singleCorded} single-corded device${power.singleCorded === 1 ? '' : 's'} (no A/B redundancy).`;
+      redundancyRisk = `${power.singleCorded} device${power.singleCorded === 1 ? '' : 's'} on one power feed.`;
     } else if (imbalance >= 0.25) {
       redundancyRisk = `A/B power is ${Math.round(imbalance * 100)}% out of balance.`;
     }
@@ -125,25 +129,12 @@ export function rackHealthScore(
     cablingRisk = `${missingLen} cable${missingLen === 1 ? '' : 's'} missing a length estimate.`;
   }
 
-  // inventory: devices with both an asset tag and a vendor/model for handoff.
-  let inventory = 1;
-  let inventoryRisk = 'Inventory is complete.';
-  if (inRack.length > 0) {
-    const documented = inRack.filter(
-      (d) => d.assetTag?.trim() && (d.vendor?.trim() || d.model?.trim()),
-    ).length;
-    inventory = documented / inRack.length;
-    const missing = inRack.length - documented;
-    if (missing > 0) {
-      inventoryRisk = `${missing} device${missing === 1 ? '' : 's'} missing asset tag or model.`;
-    }
-  }
+  const untagged = inRack.filter((d) => !(d.assetTag?.trim() && (d.vendor?.trim() || d.model?.trim()))).length;
 
   const dimensions: HealthDimension[] = [
     { key: 'capacity', label: 'Capacity', score: capacity, risk: capacityRisk },
     { key: 'redundancy', label: 'Redundancy', score: redundancy, risk: redundancyRisk },
     { key: 'cabling', label: 'Cabling', score: cabling, risk: cablingRisk },
-    { key: 'inventory', label: 'Inventory', score: inventory, risk: inventoryRisk },
   ];
 
   const score = Math.round(
@@ -152,5 +143,5 @@ export function rackHealthScore(
   const weakest = dimensions.reduce((lo, d) => (d.score < lo.score ? d : lo), dimensions[0]!);
   const biggestRisk = score >= 100 ? 'No risks — this rack is in great shape.' : weakest.risk;
 
-  return { score, band: healthBand(score), biggestRisk, dimensions };
+  return { score, band: healthBand(score), biggestRisk, dimensions, untagged };
 }

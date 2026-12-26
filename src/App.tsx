@@ -1,5 +1,5 @@
 import { emptyPicker } from '@/lib/emptyPicker';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './ui/shell/AppShell';
 import { PasswordPrompt } from './ui/dialogs/PasswordDialog';
 import { askNewLock, unlock } from './persistence/passwordPrompt';
@@ -54,6 +54,7 @@ import {
 import { NexIcon } from './ui/icons/NexIcon';
 import { LogoCorner, TitleLogo } from './ui/logo/LogoPlaces';
 import { newsDue, rememberVersion, type NewsDue } from './news/due';
+import { isDue, markSeen, useTour, type TourKey } from './tour/tour';
 import { lastDefaultLogo, readDefaultLogo } from './persistence/defaultLogo';
 import { useProjectStore } from './store/projectStore';
 import {
@@ -124,6 +125,8 @@ const SafeCopyDialog = lazy(() =>
 );
 const loadWhatsNew = () => import('./news/WhatsNewDialog');
 const WhatsNewDialog = lazy(() => loadWhatsNew().then((m) => ({ default: m.WhatsNewDialog })));
+const loadTour = () => import('./tour/TourCard');
+const TourCard = lazy(() => loadTour().then((m) => ({ default: m.TourCard })));
 const LogoDialog = lazy(() => import('./ui/logo/LogoDialog').then((m) => ({ default: m.LogoDialog })));
 const LabelDialog = lazy(() => import('./labels/LabelDialog').then((m) => ({ default: m.LabelDialog })));
 const SitesOverview = lazy(() => import('./ui/sites/SitesOverview').then((m) => ({ default: m.SitesOverview })));
@@ -259,6 +262,8 @@ export function App() {
   /** What's new: at the first start of a newer version, once its notes have come, or from the menu. */
   const [due, setDue] = useState<NewsDue | null>(() => {
     const now = newsDue();
+    // Somebody who knows the app needs no welcome. The menu has the tours all the same.
+    if (now) markSeen('diagram', 'racks');
     return now === 'later' ? null : now;
   });
   const [news, setNews] = useState<{ before: string | null } | null>(null);
@@ -280,7 +285,14 @@ export function App() {
   }, [due]);
   const newsDialog = news && (
     <Suspense fallback={null}>
-      <WhatsNewDialog before={news.before} onClose={() => setNews(null)} />
+      <WhatsNewDialog
+        before={news.before}
+        onClose={() => setNews(null)}
+        onTour={(key) => {
+          setNews(null);
+          void takeTour(key);
+        }}
+      />
     </Suspense>
   );
   /** Nothing else asks for anything while the notes are on their way or open. */
@@ -318,6 +330,54 @@ export function App() {
   const recoverable = persistence.recoverable.length > 0;
   const untouched = docRevision === 0;
 
+  /**
+   * The document a tour may come to by itself: one begun here, not one that was opened, which is
+   * there for a reason. The project the app starts with is one until something is opened.
+   */
+  const [begun, setBegun] = useState<number | null>(() => useProjectStore.getState().docIdentity);
+  const identity = useProjectStore((s) => s.docIdentity);
+  const rackCount = useProjectStore((s) => s.racksAll().length);
+  const touring = useTour((s) => s.key);
+  const onSample = useTour((s) => s.sample);
+  /** Where the tour from the menu began, to go back there. */
+  const beforeTour = useRef<{ mode: DesignerMode | null; firstRunDone: boolean } | null>(null);
+
+  const endTour = useCallback(() => {
+    if (useProjectStore.getState().sample) {
+      useProjectStore.getState().closeSample();
+      if (beforeTour.current) {
+        setMode(beforeTour.current.mode);
+        setFirstRunDone(beforeTour.current.firstRunDone);
+      }
+    }
+    beforeTour.current = null;
+    useTour.getState().end();
+  }, []);
+
+  /** A tour asked for: on a sample, with the open project waiting behind it as it is. */
+  async function takeTour(key: TourKey) {
+    endTour();
+    let made = false;
+    try {
+      const [{ openSampleOf }] = await Promise.all([import('./tour/sample'), loadTour()]);
+      if (useProjectStore.getState().readOnly) {
+        useProjectStore.getState().setFlash('This project is open in another tab, so there is nothing to try here. Start a new project first.');
+        return;
+      }
+      made = openSampleOf(key);
+    } catch {
+      useProjectStore.getState().closeSample();
+      useProjectStore.getState().setFlash('The tour could not be loaded. Check the connection and try again.');
+    }
+    if (!made) return;
+    beforeTour.current = { mode, firstRunDone };
+    setNewAsk(null);
+    setPresentation(false);
+    setFirstRunDone(true);
+    setMode(key === 'diagram' ? 'network' : 'rack'); // not remembered: it is not where they work
+    useTour.getState().begin(key, true);
+  }
+
   // What the project is about, for what each designer offers. The rules live beside the model.
   const rev = useProjectStore((s) => s.rev);
   const declaredRules = useProjectStore((s) => s.invariantsEnabled.size + s.customRules.length);
@@ -342,6 +402,38 @@ export function App() {
       ? addsSide ? 'Add a network diagram' : 'Open in Network designer'
       : addsSide ? 'Add racks' : 'Open in Rack designer';
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Another document took the place of the one the tour was about.
+  const touredDoc = useTour((s) => s.doc);
+  useEffect(() => {
+    if (touring && touredDoc !== identity) useTour.getState().end();
+  }, [identity, touring, touredDoc]);
+
+  // The first design and the first rack get a tour, once each, a moment after they are there.
+  const welcome: TourKey | null = mode === 'rack' ? (rackCount > 0 ? 'racks' : null) : mode === 'network' ? 'diagram' : null;
+  const isCalm =
+    begun === identity && !touring && !recoverable && !telling && !newAsk && !presentation && persistence.draftsRead && !persistence.readOnly &&
+    (mode === 'rack' || firstRunDone || docRevision > 0);
+  useEffect(() => {
+    if (!welcome || !isCalm || !isDue(welcome)) return;
+    let live = true;
+    const begin = () => {
+      if (!live) return;
+      // They are at something already, or have a window open: look again when that may be done.
+      const { selection, flowMode, mode: tool } = useProjectStore.getState();
+      const isBusy = selection.size > 0 || flowMode || tool !== 'select' || document.querySelector('[aria-modal="true"], [role="menu"], [data-tour="rack-pane-rack"][aria-selected="false"]');
+      if (isBusy) return void (timer = setTimeout(begin, 1500));
+      void loadTour().then(
+        () => live && isDue(welcome) && useTour.getState().begin(welcome),
+        () => undefined, // offline without its file: the next start tries again
+      );
+    };
+    let timer = setTimeout(begin, 1200);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [welcome, isCalm]);
 
   // The project the app starts with is a new one too, unless something else is opened first.
   useEffect(() => {
@@ -406,6 +498,7 @@ export function App() {
    */
   function confirmReplace(action: string): ConfirmReplace {
     return async () => {
+      endTour(); // a sample gives way first: the question is about their own project
       if (!useProjectStore.getState().dirty) return true;
       const choice = await new Promise<UnsavedChoice>((resolve) =>
         setUnsavedAsk({ action, resolve }),
@@ -421,6 +514,7 @@ export function App() {
 
   /** New asks what to design first; nothing is replaced until a starting point is picked. */
   function handleNew() {
+    if (useProjectStore.getState().sample) endTour();
     void readDefaultLogo(); // another tab may have changed it
     if (mode) setNewAsk(mode); // the launch screen asks already
   }
@@ -445,6 +539,8 @@ export function App() {
    * project is New. The launch chooser still offers either designer standalone.
    */
   function switchDesigner() {
+    if (useProjectStore.getState().sample) return endTour();
+    if (touring) endTour();
     enter(mode === 'rack' ? 'network' : 'rack');
     // Never cover the open project with the template gallery — but a pending
     // recovery decision stays up.
@@ -455,6 +551,7 @@ export function App() {
   function enterOpened() {
     setFirstRunDone(true);
     setNewAsk(null);
+    setBegun(null);
     enter(openingDesigner(useProjectStore.getState().getDocument(), lastDesigner(projectId()), mode));
   }
 
@@ -475,7 +572,12 @@ export function App() {
     setFirstRunDone(true);
     setNewAsk(null);
     enter(designer);
-    if (start.what === 'network' && TEMPLATES.find((t) => t.key === start.template)?.guided) useGuided.getState().start();
+    setBegun(useProjectStore.getState().docIdentity);
+    if (start.what === 'network' && TEMPLATES.find((t) => t.key === start.template)?.guided) {
+      useGuided.getState().start();
+      useTour.getState().begin('repair');
+      setBegun(null); // one thing at a time: the welcome comes with their own design
+    }
   }
 
   /** Ask for the password of a protected file. Null when the user gives up or it is damaged. */
@@ -791,6 +893,10 @@ export function App() {
             <button className={shell.menuItem} onClick={() => { setShowHelp(true); close(); }}>
               <NexIcon name="help" />
               <span>Keyboard shortcuts</span>
+            </button>
+            <button className={shell.menuItem} onClick={() => { void takeTour(mode === 'rack' ? 'racks' : 'diagram'); close(); }}>
+              <NexIcon name="presentation" />
+              <span>Take the tour</span>
             </button>
             <button className={shell.menuItem} onClick={() => { setNews({ before: null }); close(); }}>
               <NexIcon name="history" />
@@ -1171,6 +1277,8 @@ export function App() {
                 { id: 'settings', label: 'Settings', hint: keys('⌘,'), group: 'View', run: () => setShowSettings(true) },
                 { id: 'effects', label: effects ? 'Turn sounds and effects off' : 'Turn sounds and effects on', group: 'View', run: () => setFx(!effects) },
                 { id: 'shortcuts', label: 'Keyboard shortcuts', hint: '?', group: 'View', run: () => setShowHelp(true) },
+                { id: 'tour', label: 'Take the tour', hint: mode === 'rack' ? 'the racks, step by step (help, tutorial)' : 'the diagram, step by step (help, tutorial)', group: 'View', run: () => void takeTour(mode === 'rack' ? 'racks' : 'diagram') },
+                { id: 'tour-cables', label: 'Tour of ports, parts and cables', hint: 'what came with 0.13, on a sample', group: 'View', run: () => void takeTour('cables') },
                 { id: 'whats-new', label: 'What’s new', hint: 'changes in this version and before', group: 'View', run: () => setNews({ before: null }) },
                 { id: 'about', label: 'About & privacy', group: 'View', run: () => setShowAbout(true) },
                 {
@@ -1666,6 +1774,11 @@ export function App() {
             })()}
           {fileInput}
           {unsavedDialog}
+          {touring && (
+            <Suspense fallback={null}>
+              <TourCard key={touring} tour={touring} sample={onSample} onEnd={endTour} />
+            </Suspense>
+          )}
         </>
       }
       bottom={
@@ -1689,6 +1802,7 @@ function StatusBar({
   persistence: ReturnType<typeof usePersistence>;
   mode: DesignerMode | null;
 }) {
+  const sample = useProjectStore((s) => s.sample);
   const label =
     persistence.status === 'saving'
       ? 'Saving…'
@@ -1706,8 +1820,8 @@ function StatusBar({
           <NexIcon name="lock" size={12} /> Protected
         </span>
       )}
-      <span>{persistence.fileName ?? 'Not saved to a file yet'}</span>
-      <span>{label}</span>
+      <span>{sample ? 'A sample' : (persistence.fileName ?? 'Not saved to a file yet')}</span>
+      <span>{sample ? 'It is not kept' : label}</span>
       <span style={{ marginLeft: 'auto' }} />
       {/* Validation is a network-topology concern; the rack designer has none. */}
       {mode === 'rack' ? <span>Rack designer</span> : <ValidationSummary />}

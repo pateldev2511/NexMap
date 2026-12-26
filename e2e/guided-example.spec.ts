@@ -2,9 +2,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** From a design with one mistake to a repair that shows, with the keyboard alone, at two widths. */
 
-/** Tab, or Shift and Tab, until `target` has the focus. */
-async function tabTo(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
-  for (let i = 0; i < 80 && !(await target.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press(key);
+/** Tab until `target` has the focus. */
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 80 && !(await target.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
   await expect(target).toBeFocused();
 }
 
@@ -23,18 +23,21 @@ for (const [width, height] of [[390, 844], [1280, 800]] as const) {
     await expect(page.getByText('One mistake to fix')).toBeVisible({ timeout: 20_000 });
     const finding = page.getByRole('button', { name: /^Gateway 198\.51\.100\.1 is outside/ });
     await expect(finding).toBeFocused({ timeout: 20_000 });
-    await expect(page.getByText(/Step 1 of 2/)).toBeVisible();
+    const card = page.getByRole('region', { name: 'Tour: Guided example' });
+    await expect(card).toContainText('One thing is wrong here');
+    await expect(finding).toBeFocused();
     await page.keyboard.press('Enter');
 
     // The field is chosen, so that typing takes the place of what is in it.
     const gateway = page.getByRole('textbox', { name: 'Gateway' });
     await expect(gateway).toBeFocused();
-    await expect(page.getByText(/Step 2 of 2/)).toBeVisible();
+    await expect(card).toContainText('Type 192.0.2.1 as the gateway');
     await page.keyboard.type('192.0.2.1');
-    await expect(page.getByText('Fixed.', { exact: true })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Fixed' })).toBeVisible();
+    await expect(gateway).toBeFocused(); // whoever types is not interrupted
     await expect(page.getByRole('button', { name: /^Validation/ })).toHaveText('Validation');
-    await tabTo(page, page.getByRole('button', { name: 'Start my own project' }), 'Shift+Tab');
-    await page.keyboard.press('Enter');
+    await expect(card.getByRole('button', { name: 'Start my own project' })).toBeInViewport();
+    await page.keyboard.press('Alt+Enter');
     await expect(page.getByRole('dialog', { name: 'Start a new project' })).toBeVisible();
   });
 }
@@ -48,7 +51,7 @@ test.describe('on a phone', () => {
     await expect(page.getByText('One mistake to fix')).toBeInViewport({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Gateway 198\.51\.100\.1 is outside/ }).tap();
     await page.getByRole('textbox', { name: 'Gateway' }).fill('192.0.2.1');
-    await expect(page.getByText('Fixed.', { exact: true })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Fixed' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });

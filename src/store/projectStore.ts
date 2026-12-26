@@ -247,6 +247,8 @@ let dragLinkWaypoints:
 let alignGuides: AlignGuide[] = [];
 /** Original box captured at resize start (transient, not in history). */
 let resizeOrig: { id: string; box: Box } | null = null;
+/** Puts back what waits behind the sample that is open (see openSample). */
+let leaveSample: (() => void) | null = null;
 /** Clipboard of copied model snapshots. Module-scoped, session-only. */
 let clipboard: Array<Device | CanvasObject> = [];
 /** The links between the copied devices. */
@@ -1054,6 +1056,15 @@ export interface ProjectStore {
   restoreVersion(doc: NexMapDocument): void;
   getDocument(): NexMapDocument;
   newProject(now: string): void;
+  /** A sample to try things on is open (see openSample). It is never saved. */
+  sample: boolean;
+  /**
+   * Show a design to try things on, for a tour. What was open waits behind it as it is, with its
+   * undo history and what it is saved as. False when it can't: in a view-only tab.
+   */
+  openSample(doc: NexMapDocument): boolean;
+  /** Throw the sample away and go on with what was open. */
+  closeSample(): void;
 
   // --- SceneSource read API (renderer reads through these) ---
   visibleDevices(viewport: Box): Device[];
@@ -2304,6 +2315,7 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
     dirty: false,
     docIdentity: 0,
     docRevision: 0,
+    sample: false,
     readOnly: false,
     mode: 'select',
     projection: 'flat',
@@ -4977,7 +4989,34 @@ export const useProjectStore = create<ProjectStore>((rawSet, get) => {
       );
     },
 
+    openSample(doc) {
+      if (get().readOnly) return false;
+      get().closeSample();
+      judgePendingEdit();
+      const behind = { model, baseDoc, activeViewHiddenLayers, siteCameras, outsideSite, state: get(), camera: { ...currentCamera } };
+      const steps = history.setAside();
+      rawSet({ sample: true });
+      get().loadDoc(doc);
+      leaveSample = () => {
+        steps();
+        ({ model, baseDoc, activeViewHiddenLayers, siteCameras, outsideSite } = behind);
+        pendingCamera = behind.camera;
+        rebuildIndex();
+        rawSet({ ...behind.state, rev: get().rev + 1, cameraTick: get().cameraTick + 1, flash: null, sample: false });
+      };
+      // Not the number the next document will have.
+      rawSet({ docIdentity: -1 - behind.state.docIdentity });
+      return true;
+    },
+
+    closeSample() {
+      const leave = leaveSample;
+      leaveSample = null;
+      leave?.();
+    },
+
     loadDoc(doc) {
+      get().closeSample(); // whatever takes its place takes the place of what was open
       // Read the rules first, defensively: they're hand-editable JSON, and a bad
       // field must not throw after the model below has already been swapped in.
       const strings = (x: unknown): string[] =>

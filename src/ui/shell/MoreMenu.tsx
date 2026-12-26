@@ -96,6 +96,7 @@ export function MoreMenu({ children }: { children: (close: () => void) => ReactN
         className={styles.topbarBtn}
         title="More actions"
         aria-label="More actions"
+        data-tour="more"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}

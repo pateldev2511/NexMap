@@ -70,11 +70,17 @@ describe('rackHealthScore', () => {
     expect(h.biggestRisk).toBe('PDU A trips if feed B fails.');
   });
 
-  it('missing asset tags / models hurt inventory', () => {
+  it('a missing asset tag or model is counted and takes nothing away', () => {
     const h = rackHealthScore(rack(), [healthy(), dev({ watts: 200, powerFeed: 'AB' })], [], []);
-    const inv = h.dimensions.find((d) => d.key === 'inventory')!;
-    expect(inv.score).toBe(0.5); // 1 of 2 documented
-    expect(h.biggestRisk).toMatch(/asset tag or model/i);
+    expect(h).toMatchObject({ score: 100, untagged: 1 });
+    expect(rackHealthScore(rack(), [dev({ type: 'firewall', name: 'fw-01' })]).score).toBe(100);
+  });
+
+  it('supplies that are all on one feed are a risk, also when nobody said what they draw', () => {
+    const psu = (id: string) => ({ id, kind: 'supply' as const, feed: 'A' as const });
+    const h = rackHealthScore(rack(), [healthy({ watts: undefined, powerFeed: undefined, parts: [psu('1'), psu('2')] })], [], []);
+    expect(h.biggestRisk).toBe('1 device on one power feed.');
+    expect(h.score).toBeLessThan(100);
   });
 
   it('cabling issues touching this rack lower the cabling dimension', () => {

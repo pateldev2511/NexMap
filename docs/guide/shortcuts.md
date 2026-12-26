@@ -95,6 +95,7 @@ The keys for files, undo, the command palette and settings work here as well.
 | Writing a note | <kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd> | Finish, or start a new line |
 | Presentation | <kbd>Esc</kbd> | Leave |
 | Stress test | <kbd>Esc</kbd> | Leave |
+| [Tour](help.md#take-the-tour) | <kbd>Alt</kbd>+<kbd>Enter</kbd> / <kbd>Esc</kbd> | Next step, or end it |
 
 ## What Esc does
 

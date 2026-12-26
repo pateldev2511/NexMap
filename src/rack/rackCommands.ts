@@ -1,3 +1,5 @@
+import type { RackCableEnd } from '@/model/types';
+
 /**
  * The rack toolbar's actions, offered in the command palette (which App owns). The palette
  * asks; the mounted designer, which owns the state behind each button, answers.
@@ -64,5 +66,18 @@ export function onRackAction(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+  };
+}
+
+type Joins = (a: RackCableEnd, b: RackCableEnd) => void;
+let joins: Joins | null = null;
+
+/** Join two ports as if the cable was drawn by hand, with the question what goes in between. For the tour. */
+export const joinPorts: Joins = (a, b) => joins?.(a, b);
+
+export function onJoinPorts(listener: Joins): () => void {
+  joins = listener;
+  return () => {
+    if (joins === listener) joins = null;
   };
 }

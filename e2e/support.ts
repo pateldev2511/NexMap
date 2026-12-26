@@ -125,3 +125,9 @@ export const boxOf = (at: Locator) =>
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height };
   });
+
+/**
+ * A tour never begins by itself in a browser that a program drives (src/tour/tour.ts). For the
+ * tests of that, this one says it is a person's.
+ */
+export const asAPerson = (page: Page) => page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));

@@ -6,7 +6,7 @@ import { useProjectStore, type Projection } from '@/store/projectStore';
 import { playFx } from '@/fx/fx';
 import { defaultDeviceName } from '@/model/schema';
 import { NexIcon } from '@/ui/icons/NexIcon';
-import { GROUPS } from './libraryGroups';
+import { GROUPS, WORDS } from './libraryGroups';
 import styles from './Library.module.css';
 
 /** Put one in the middle of what's on screen, connected to nothing. */
@@ -24,7 +24,7 @@ function LibraryItem({ type, projection }: { type: DeviceType; projection: Proje
       draggable
       role="button"
       tabIndex={0}
-      data-library-item
+      data-library-item={type}
       onClick={() => addToView(type)}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -70,7 +70,7 @@ export function Library() {
     if (!q) return GROUPS;
     return GROUPS.map((g) => ({
       ...g,
-      types: g.types.filter((t) => `${defaultDeviceName(t)}|${t.replace(/-/g, ' ')}|${t}`.toLowerCase().includes(q)),
+      types: g.types.filter((t) => `${defaultDeviceName(t)}|${t.replace(/-/g, ' ')}|${t}|${WORDS[t] ?? ''}`.toLowerCase().includes(q)),
     })).filter((g) => g.types.length > 0);
   }, [q]);
 

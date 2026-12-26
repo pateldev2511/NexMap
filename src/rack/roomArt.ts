@@ -139,6 +139,21 @@ export function pastSide(port: CablePoint, cabinet: Pick<RackPlacement, 'offsetX
   return `${rounded([port, { x: port.x, y }, { x, y }])} m -8 -6 l 8 6 l -8 6`;
 }
 
+/** Where a cable goes through to the other side of the rack: the channel beside the gear. */
+export function throughAt(port: CablePoint, cabinet: Pick<RackPlacement, 'offsetX' | 'size'>): CablePoint {
+  return { x: cabinet.offsetX + cabinet.size.width - 11, y: port.y + 14 };
+}
+
+/** From a port to the ring where the cable goes through the rack, for a run between front and back. */
+export function throughPath(port: CablePoint, cabinet: Pick<RackPlacement, 'offsetX' | 'size'>): string {
+  const to = throughAt(port, cabinet);
+  return rounded([port, { x: port.x, y: to.y }, { x: to.x - 6, y: to.y }]);
+}
+
+/** The ring it goes through. */
+export const throughRing = (at: CablePoint, color: string): string =>
+  `<circle data-through="1" cx="${at.x.toFixed(1)}" cy="${at.y.toFixed(1)}" r="6" fill="#0b0f14" stroke="#f8fafc" stroke-width="3.6"/><circle cx="${at.x.toFixed(1)}" cy="${at.y.toFixed(1)}" r="6" fill="none" stroke="${color}" stroke-width="2.2"/>`;
+
 /** The sleeve in the wall that the cables of one side go through. */
 export function sleevePart(side: ExitSide, wallX: number, paint: RoomPaint): string {
   return rect(wallX - 5, TRAY_Y - 27, 10, 36, paint.metal, ` rx="4" stroke="${paint.line}" stroke-width="1.2" data-sleeve="${side}"`);

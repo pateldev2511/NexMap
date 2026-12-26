@@ -27,7 +27,7 @@ import {
   type RackPlacement,
 } from './rackLayout';
 import { areaFacts, factLines, farLabel, groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
-import { exitPath, pastSide, roomParts, sleevePart, type RoomPaint } from './roomArt';
+import { exitPath, pastSide, roomParts, sleevePart, throughAt, throughPath, throughRing, type RoomPaint } from './roomArt';
 import { rackBudget } from './rackBudget';
 import { isBracket, isOnWall, rackBuild, showsRear, standing } from './wall';
 import { bracketParts, bracketView } from './bracketArt';
@@ -346,6 +346,14 @@ export function buildRackRowSvg(
       if (c.label && !opts.hideCableLabels) {
         parts.push(`<rect x="${(control.x - 28).toFixed(1)}" y="${(control.y - 13).toFixed(1)}" width="56" height="18" rx="5" fill="#ffffff" stroke="#bfdbfe" stroke-width="1"/>`);
         parts.push(`<text x="${control.x.toFixed(1)}" y="${(control.y - 1).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="8.5" font-weight="700" fill="#2563eb">${escapeXml(c.label)}</text>`);
+      }
+    } else {
+      // One end is on the other side of the rack: up to where it goes through.
+      const [at, near, far] = pa ? [pa, c.aEnd, c.bEnd] : [pb, c.bEnd, c.aEnd];
+      const p = placeOf.get(near.deviceId);
+      if (at && p && placeOf.has(far.deviceId)) {
+        draw(throughPath(at, p), v);
+        parts.push(throughRing(throughAt(at, p), v.color));
       }
     }
     for (const p of [pa, pb]) {

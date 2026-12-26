@@ -485,6 +485,8 @@ export function usePersistence(): Persistence {
   // Debounced autosave on any document change, gated on the writer role.
   useEffect(() => {
     const unsub = useProjectStore.subscribe((s, prev) => {
+      // A sample is never kept, and what is open behind it is not touched meanwhile.
+      if (s.sample || prev.sample) return;
       const swapped = s.docIdentity !== prev.docIdentity;
       if (swapped) {
         // A different document: its file binding (if any) is set by whoever loaded
@@ -567,6 +569,10 @@ export function usePersistence(): Persistence {
       const run = async (): Promise<boolean> => {
         // Capture exactly what this save writes: which document, at which revision.
         const s = store();
+        if (s.sample) {
+          s.setFlash('This is a sample to try things on, so it is not saved. Your own work is as you left it.');
+          return false;
+        }
         const identity = s.docIdentity;
         const revision = s.docRevision;
         const doc = s.getDocument();

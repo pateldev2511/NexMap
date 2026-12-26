@@ -2,7 +2,6 @@ import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/projectStore';
 import { onDialogRequest, requestDialog } from '@/ui/appEvents';
 import { useGuided } from '@/ui/guided';
-import { GuidedSteps } from './GuidedSteps';
 import { ReachPanel } from './ReachPanel';
 import { getPanelOpen, setPanelOpen } from '@/lib/prefs';
 import { NexIcon } from '@/ui/icons/NexIcon';
@@ -27,7 +26,8 @@ import type { Device, Link, Rack, Subnet, ValidationIssue, Vlan } from '@/model/
 import { canonicalIp, stripPrefix } from '@/lib/ipcidr';
 import { subnetUsage, type SubnetUsage } from '@/lib/ipam';
 import type { Reconciliation } from '@/rack/reconcile';
-import { pathRedundancy } from '@/lib/health';
+import { pathRedundancy, soundness } from '@/lib/health';
+import { isParked } from '@/model/parked';
 import styles from './BottomPanel.module.css';
 
 /**
@@ -211,6 +211,8 @@ export function BottomPanel() {
             key={t.key}
             className={`${styles.tab} ${open && tab === t.key ? styles.active : ''}`}
             ref={open && tab === t.key ? showTab : undefined}
+            data-tab={t.key}
+            aria-expanded={open && tab === t.key}
             onClick={() => {
               setReveal(null); // a finding's focus request is spent once you move on
               setFocusFinding(false);
@@ -239,7 +241,6 @@ export function BottomPanel() {
       </div>
       {open && (
         <div className={styles.body}>
-          <GuidedSteps onPlan={tab === 'ipplan'} />
           {tab === 'inventory' && <InventoryTable devices={devices} />}
           {tab === 'links' && <LinksTable links={links} />}
           {tab === 'ipplan' && (
@@ -1675,13 +1676,20 @@ function redundancyText(
 function HealthPanel({ devices, links }: { devices: Device[]; links: Link[] }) {
   const health = useProjectStore((s) => s.health);
   const focus = useProjectStore((s) => s.focusObject);
+  const readOnly = useProjectStore((s) => s.readOnly);
   const [a, setA] = useState('');
   const [b, setB] = useState('');
   // The pair last checked (names kept so a deleted endpoint can still be named).
   const [checked, setChecked] = useState<{ a: string; b: string; aName: string; bName: string } | null>(null);
 
-  const scoreTone =
-    health.score >= 85 ? styles.usage_low : health.score >= 60 ? styles.usage_mid : styles.usage_high;
+  const drawn = devices.filter((d) => !isParked(d));
+  const said = soundness(health.score, drawn, links);
+  /** What would help most, as advice: a weak point is no fault. */
+  const canBackUp = (i: ValidationIssue) => {
+    const d = i.code === 'spof' && !readOnly ? devices.find((x) => x.id === i.objectIds[0]) : undefined;
+    // A second provider is a decision of its own.
+    return d && !['isp', 'cloud'].includes(d.type) ? d : null;
+  };
 
   const nameOf = (id: string) => devices.find((d) => d.id === id)?.name ?? id;
   const run = () => {
@@ -1692,11 +1700,11 @@ function HealthPanel({ devices, links }: { devices: Device[]; links: Link[] }) {
   return (
     <div className={styles.health}>
       <div className={styles.healthScore}>
-        <span className={`${styles.scoreBadge} ${scoreTone}`}>{health.score}</span>
+        <span className={`${styles.scoreBadge} ${styles[`sound_${said.tone}`]}`}>{health.score}</span>
         <span className={styles.scoreLabel}>
-          Topology soundness{health.scanDerived ? ' · some links are scan-inferred' : ''}
+          <b>Topology soundness: {said.word}.</b> {said.says}{health.scanDerived ? ' Some links are scan-inferred.' : ''}
           {health.criticalLinkPairs.length > 0 &&
-            ' · amber links have no backup path (shown while this tab is open)'}
+            ' Amber links have no backup path (shown while this tab is open).'}
         </span>
       </div>
 
@@ -1715,14 +1723,21 @@ function HealthPanel({ devices, links }: { devices: Device[]; links: Link[] }) {
                 className={styles.issue}
                 onClick={() => i.objectIds[0] && focus(i.objectIds[0])}
               >
-                <span
-                  className={`${styles.sev} ${
-                    i.severity === 'warn' ? styles.sevWarn : styles.sevInfo
-                  }`}
-                >
-                  {i.severity.toUpperCase()}
-                </span>
+                {i.code === 'spof' ? (
+                  <span className={`${styles.sev} ${styles.sevAdvice}`}>ADVICE</span>
+                ) : (
+                  <span className={`${styles.sev} ${i.severity === 'warn' ? styles.sevWarn : styles.sevInfo}`}>{i.severity.toUpperCase()}</span>
+                )}
                 <span className={styles.issueMsg}>{i.message}</span>
+                {canBackUp(i) && (
+                  <button
+                    className={styles.fixBtn}
+                    title="A second one beside it, connected to the same neighbours. One undo takes it back."
+                    onClick={(e) => { e.stopPropagation(); useProjectStore.getState().addRedundantTwin(i.objectIds[0]!); useProjectStore.getState().runValidation(); }}
+                  >
+                    Add a backup
+                  </button>
+                )}
               </div>
             ))}
         </div>

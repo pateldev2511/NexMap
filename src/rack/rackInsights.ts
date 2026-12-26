@@ -243,8 +243,8 @@ export function rackInsights({
     if (power.singleCorded > 0) {
       insights.push({
         id: 'single-corded',
-        title: `${power.singleCorded} single-corded device${power.singleCorded === 1 ? '' : 's'}`,
-        detail: 'Single-corded gear has no A/B power redundancy.',
+        title: `${power.singleCorded} device${power.singleCorded === 1 ? '' : 's'} on one power feed`,
+        detail: `${power.singleCorded === 1 ? 'It goes' : 'They go'} dark if that feed fails. A second supply on the other feed prevents it.`,
         severity: 'warn',
         action: 'balance-power',
         actionLabel: 'Review power',

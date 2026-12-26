@@ -191,6 +191,12 @@ function freeNames(add: Interface[], have: readonly Interface[]): Interface[] {
   });
 }
 
+/** The feed that fewer of the supplies are on, so that a new one backs the others up. */
+const barerFeed = (d: Pick<Device, 'parts' | 'powerFeed'>): 'A' | 'B' => {
+  const on = supplyFeeds(d).map((f) => f.feed);
+  return on.filter((f) => f === 'A').length <= on.filter((f) => f === 'B').length ? 'A' : 'B';
+};
+
 /** Take a part from the shelf. It lands in the first empty bay for it, else where there is room. */
 export function addPart(d: Device, preset: PartPreset, side: 'front' | 'rear'): Required<Build> & { partId: string } | null {
   const b = withParts(d);
@@ -212,7 +218,7 @@ export function addPart(d: Device, preset: PartPreset, side: 'front' | 'rear'): 
     ...(preset.rows ? { rows: preset.rows } : {}),
     ...(preset.watts ? { watts: preset.watts } : {}),
     ...(preset.hotSwap ? { hotSwap: true } : {}),
-    ...(preset.kind === 'supply' ? { feed: suppliesOf(b).length % 2 === 0 ? ('A' as const) : ('B' as const) } : {}),
+    ...(preset.kind === 'supply' ? { feed: barerFeed(b) } : {}),
   };
   const ports = preset.groups.flatMap((g) => makePorts({ ...g, pattern: g.pattern.replace('{s}', String(n)) }, part.id, side));
   const parts = [...b.parts];

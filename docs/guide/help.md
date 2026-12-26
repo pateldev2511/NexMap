@@ -14,6 +14,27 @@ offline.
 
 Many buttons explain themselves when you point at them.
 
+## Take the tour
+
+A tour points at the real thing, one step at a time. Each step is a sentence, and most have something to try. Do it, and
+the tour goes on by itself.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/tour-dark.webp"><img src="images/tour-light.webp" alt="A card beside the switch in the library, with a line to try, Drag a switch onto the drawing, or click it, and the buttons Show me, Skip the tour, Back and Next"></picture>
+
+- Your first design has a tour, and so has your first rack. Each comes once, and not over a project you open from a file.
+- **More → Take the tour** shows it again, for the designer you are in.
+- **Tour of ports, parts and cables**, in the [command palette](command-palette.md), shows what a device is made of, what
+  goes in between two ports, and the kinds of cable. After an update that brought these, **Show me** in the window
+  **What's new** does the same.
+- The [guided example](templates.md#learn-with-a-mistake) works in the same way: one mistake to find and put right.
+
+Tours you choose yourself use a small sample, which is thrown away afterwards. **Back to my work** brings you back to your
+project, as you left it.
+
+The tour never gets in the way. Everything works as always, and the card makes room while you drag something or have a
+window open. **Show me** does a step for you, **Next** and **Back** move without doing it. On the keyboard,
+<kbd>Alt</kbd>+<kbd>Enter</kbd> goes on and <kbd>Esc</kbd> ends the tour.
+
 ## Ask or report
 
 NexMap is made by a small open source project. Reports from people who use it are how it gets

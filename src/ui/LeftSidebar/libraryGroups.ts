@@ -42,3 +42,32 @@ export const GROUPS: Group[] = [
     ],
   },
 ];
+
+/** Other words people look for a device by. */
+export const WORDS: Partial<Record<DeviceType, string>> = {
+  router: 'gateway|rtr',
+  switch: 'hub|lan',
+  firewall: 'utm|security',
+  'access-point': 'wifi|wi-fi|wireless|wlan|mesh',
+  server: 'host|nuc',
+  cloud: 'saas|internet',
+  'end-user': 'desktop|computer|workstation|tv|console',
+  generic: 'other|custom|thing|box',
+  'wireless-controller': 'wifi|wi-fi|wlc|wlan',
+  'load-balancer': 'proxy',
+  modem: 'dsl|cable|fibre|fiber|ont|router',
+  isp: 'internet|provider|wan',
+  vm: 'virtual machine|hypervisor',
+  container: 'docker',
+  storage: 'san|disk|backup',
+  nas: 'storage|disk|backup|file server|media',
+  laptop: 'notebook|computer',
+  mobile: 'smartphone|phone|iphone|android|tablet|ipad',
+  'ip-phone': 'telephone|desk phone|voip|sip|handset',
+  printer: 'scanner|copier',
+  iot: 'sensor|smart home|thermostat|light',
+  camera: 'cctv|video|webcam|doorbell',
+  rack: 'cabinet',
+  'patch-panel': 'patching',
+  ups: 'battery|power|pdu',
+};

@@ -15,6 +15,8 @@ export interface CablingHost {
   move: (cableId: string, end: 'a' | 'b', to: RackCableEnd) => boolean;
   unplug: (cableId: string) => void;
   reject: (reason: string) => void;
+  /** Nothing on this device can take a cable: say so, and what to do about it. */
+  noPort: (deviceId: string) => void;
 }
 
 const endOf = (p: PortTarget): RackCableEnd => ({ deviceId: p.deviceId, ifaceId: p.ifaceId });
@@ -28,7 +30,8 @@ export function releaseCable(
   host: CablingHost,
   grip: CableGrip,
   snap: PortSnap | null,
-  overDevice: boolean,
+  /** The device it was let go over, if any. */
+  over: string | null,
   nameOf: (p: PortTarget) => string,
 ): void {
   const { replug } = grip;
@@ -37,7 +40,8 @@ export function releaseCable(
   } else if (snap && !snap.free) {
     host.reject(`${nameOf(snap.port)} is already in use`);
   } else if (!snap) {
-    if (replug && !overDevice) host.unplug(replug.cableId);
+    if (replug && !over) host.unplug(replug.cableId);
+    else if (over && over !== grip.source.deviceId) host.noPort(over);
   } else if (!replug) {
     host.connect(endOf(grip.source), endOf(snap.port));
   } else if (portKey(snap.port) === portKey(replug.origin)) {

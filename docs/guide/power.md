@@ -81,18 +81,21 @@ blow against the rest, because they would suck in warm air.
 
 ## The health score
 
-The coloured number near the top rates the rack from 0 to 100. Point at it to read the
-biggest risk. It is the average of four parts, each worth 25 points:
+The number above a rack in **Single rack** rates it from 0 to 100, with the biggest risk beside it. Press it for the
+suggestions that help. It is the average of three parts that count the same:
 
 | Part | Full marks when |
 | --- | --- |
 | **Capacity** | No cap is exceeded, everything fits in depth, and the rack is not more than 90% full |
-| **Redundancy** | Devices have two cords, feeds A and B are balanced, and no strip or UPS gives out when the other feed fails |
+| **Redundancy** | Devices are on both power feeds, feeds A and B are balanced, and no strip or UPS gives out when the other feed fails |
 | **Cabling** | There are no [cabling findings](findings.md#cabling-in-racks), and every cable has a length |
-| **Inventory** | Every device has an asset tag and a vendor or model |
 
 From 80 it is green, from 50 amber, and below that red. Over the power or weight cap,
-capacity counts as zero.
+capacity counts as zero. Devices without an asset tag, or with neither vendor nor model, are mentioned when you point at
+the number. They take nothing away.
+
+In the row, **On one feed** counts the devices that go dark when their power feed fails. In a home or a small office that
+is usual.
 
 ## Smart suggestions
 
@@ -106,7 +109,7 @@ The list on the right says what to improve, in the groups **Critical**, **Planni
 | **Gear deeper than the wall cabinet**, **Gear too heavy for the wall cabinet**, **What the wall can hold is not known**, **Gear behind a wall cabinet**, **Gear longer than the bracket**, **Gear too heavy for the wall bracket**, **Gear a bracket has no place for** | See [racks on a wall](areas.md#what-nexmap-checks) |
 | **Depth not checked** for some units | **Fill depths**, or type the depth |
 | **A/B power imbalance** | **Balance now** moves devices with one cord to the other feed |
-| **single-corded devices** | They go dark with their feed. Give them a second cord if they have one |
+| **devices on one power feed** | They go dark with their feed. Give them a second supply on the other feed, if they can have one |
 | **No PDU on feed …** | Devices need a feed that no strip in the rack is on. **Add PDU** mounts one |
 | **Feed … is short of outlets** | More cords than outlets. **Add PDU** |
 | **… is over its rating** | Too much on this strip or UPS now |

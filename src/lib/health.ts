@@ -275,6 +275,30 @@ export function analyzeHealth(devices: Device[], links: Link[]): HealthReport {
   };
 }
 
+/** Up to this many connected devices, a network without backups is as it usually is. */
+const SMALL = 15;
+
+export interface Soundness {
+  tone: 'good' | 'neutral' | 'fair' | 'warn';
+  word: string;
+  /** What is worth knowing before the number is taken to heart. */
+  says?: string;
+}
+
+/**
+ * What the score says, in words and a tone. It tells what happens when something fails and is
+ * no fault, so it is never in the colour of one. The same words as in NexMap for the desktop.
+ */
+export function soundness(score: number, devices: readonly Pick<Device, 'id'>[], links: readonly Pick<Link, 'sourceId' | 'targetId'>[]): Soundness {
+  const ends = new Set(links.flatMap((l) => [l.sourceId, l.targetId]));
+  const joined = devices.filter((d) => ends.has(d.id)).length;
+  if (joined * 2 < devices.length) return { tone: 'neutral', word: 'Too early to say', says: 'Most of the devices are not connected to anything yet.' };
+  if (score >= 80) return { tone: 'good', word: 'Sound' };
+  if (joined <= SMALL)
+    return { tone: 'neutral', word: 'No backup', says: 'Most small networks hang on a box or two, and that is fine. A backup is for what must not stop.' };
+  return score >= 60 ? { tone: 'fair', word: 'Fair' } : { tone: 'warn', word: score >= 40 ? 'Fragile' : 'Weak' };
+}
+
 /**
  * Maximum number of edge-disjoint paths between two devices (= the network's redundancy
  * between them, by Menger's theorem). 0 = no path; 1 = some single link cut separates

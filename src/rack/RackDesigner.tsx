@@ -76,7 +76,7 @@ import { rackHealthScore } from './rackHealthScore';
 import { bomCsv, buildBom } from './rackBom';
 import { rackHits, stepHit } from './rackSearch';
 import { gearSpan, isMounted, placingFor, positionLabel, unplacedGear, type PlacingGear } from './unplaced';
-import { onRackAction, type RackAction } from './rackCommands';
+import { onJoinPorts, onRackAction, type RackAction } from './rackCommands';
 import { RackSettings } from './RackSettings';
 import { AddRackDialog, NewAreaDialog, type NewRacks } from './AreaForms';
 import { contentsOf, DeleteRoomDialog, isBare, PickRoomDialog, RoomDetails, RoomsList, type RoomActions } from './RoomForms';
@@ -411,12 +411,15 @@ export function RackDesigner() {
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'placement' | 'hardware' | 'power' | 'cabling' | 'asset'>('placement');
   const [rowReject, setRowReject] = useState<string | null>(null);
+  /** The device that was refused for want of a port, while the words about it are there. */
+  const [portless, setPortless] = useState<string | null>(null);
   // Narrow screens (<900px, CSS-only breakpoint) show ONE panel at a time. Panels
   // are hidden by CSS, never unmounted, so scroll/zoom/search/inspector tab survive.
   const [pane, setPane] = useState<RackPane>('rack');
   const paneFocusPending = useRef(false);
   // Flash timers are tracked so a new flash restarts the clock and none outlive the component.
   const rejectTimer = useRef<number | null>(null);
+  const suggestionsRef = useRef<HTMLDivElement>(null);
   const rowRejectTimer = useRef<number | null>(null);
   const hintTimer = useRef<number | null>(null);
   const clearTimer = (ref: { current: number | null }) => {
@@ -801,6 +804,7 @@ export function RackDesigner() {
       move: (id, end, to) => cablingApi.current.move(id, end, to),
       unplug: (id) => cablingApi.current.unplug(id),
       reject: (reason) => cablingApi.current.reject(reason),
+      noPort: (id) => cablingApi.current.noPort(id),
     }),
     [cableTool, colorOfNext, flash],
   );
@@ -809,8 +813,9 @@ export function RackDesigner() {
     move: movePlug,
     unplug: unplugCable,
     reject: rejectCable,
+    noPort: refuseWithoutPort,
   });
-  cablingApi.current = { connect: connectPorts, move: movePlug, unplug: unplugCable, reject: rejectCable };
+  cablingApi.current = { connect: connectPorts, move: movePlug, unplug: unplugCable, reject: rejectCable, noPort: refuseWithoutPort };
 
   // Only while it is still the latest edit — otherwise its Undo would undo something else.
   const run = lastRun?.rev === rev ? lastRun : null;
@@ -826,6 +831,7 @@ export function RackDesigner() {
   const rackActionRef = useRef(runRackAction);
   rackActionRef.current = runRackAction;
   useEffect(() => onRackAction((a) => rackActionRef.current(a)), []);
+  useEffect(() => onJoinPorts((a, b) => void cablingApi.current.connect(a, b)), []);
 
   // ── No racks yet: warm empty state ─────────────────────────────────────────
   if (!rack && index.areas.length > 0) {
@@ -1044,6 +1050,7 @@ export function RackDesigner() {
             aria-controls={`rack-pane-${id}`}
             aria-label={id === 'inspect' && selection.size > 0 ? `Inspect, ${selection.size} selected` : undefined}
             tabIndex={pane === id ? 0 : -1}
+            data-tour={`rack-pane-${id}`}
             className={styles.paneTab}
             onClick={() => choosePane(id)}
             onKeyDown={(e) => {
@@ -1937,11 +1944,21 @@ export function RackDesigner() {
     playFx('remove');
   }
 
-  function rejectCable(reason: string) {
+  function rejectCable(reason: string, device: string | null = null) {
+    clearTimer(rowRejectTimer);
     setRowReject(reason);
+    setPortless(device);
     announce(reason);
     playFx('reject');
-    window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
+    // With a button beside it, time to read and to press it.
+    rowRejectTimer.current = window.setTimeout(() => setRowReject(null), device ? 8000 : REJECT_FLASH_MS);
+  }
+
+  function refuseWithoutPort(id: string) {
+    const d = devices.find((x) => x.id === id);
+    if (!d) return;
+    if ((d.interfaces?.length ?? 0) > 0) return rejectCable(`${d.name} has no free port on this side for that cable.`);
+    rejectCable(`${d.name} has no ports yet, so no cable can go in.`, s().readOnly ? null : id);
   }
 
   /** Repeat the last run on the next `count` port pairs, as one undo. */
@@ -2058,6 +2075,7 @@ export function RackDesigner() {
       playFx('reject');
       setReject({ u: wanted, span: sl.ruSpan, reason, pulseU: null });
       setRowReject(reason);
+      setPortless(null);
       expireReject();
       clearTimer(rowRejectTimer);
       rowRejectTimer.current = window.setTimeout(() => setRowReject(null), REJECT_FLASH_MS);
@@ -2269,6 +2287,7 @@ export function RackDesigner() {
               className={`${styles.btn} ${styles.toolBtn} ${panelOpen(p) ? styles.panelOn : ''}`}
               aria-pressed={panelOpen(p)}
               title={`${panelOpen(p) ? 'Hide' : 'Show'} the ${p === 'library' ? 'gear library' : 'details panel'}`}
+              data-tour={`rack-${p}-toggle`}
               onClick={() => togglePanel(p)}
             >
               <NexIcon name={icon} size={15} />{label}
@@ -2295,15 +2314,16 @@ export function RackDesigner() {
             </select>
           )}
           <div className={styles.seg} title="Workspace view">
-            <button className={view === 'row' ? styles.on : ''} onClick={() => setView('row')}>Row view</button>
-            <button className={view === 'focus' ? styles.on : ''} onClick={() => setView('focus')}>Single rack</button>
-            <button className={view === '3d' ? styles.on : ''} onClick={() => setView('3d')}>
+            <button className={view === 'row' ? styles.on : ''} aria-pressed={view === 'row'} onClick={() => setView('row')}>Row view</button>
+            <button className={view === 'focus' ? styles.on : ''} aria-pressed={view === 'focus'} onClick={() => setView('focus')}>Single rack</button>
+            <button className={view === '3d' ? styles.on : ''} aria-pressed={view === '3d'} onClick={() => setView('3d')}>
               <NexIcon name="iso" size={14} />3D
             </button>
           </div>
           <button
             className={`${styles.btn} ${styles.toolBtn} ${cableTool ? styles.primary : ''}`}
             aria-pressed={cableTool}
+            data-tour="rack-cable"
             title="Cable tool (C): click or drag from one device to another, at any zoom. It finds the free ports."
             onClick={toggleCableTool}
           >
@@ -2314,7 +2334,7 @@ export function RackDesigner() {
               <button className={`${styles.btn} ${!showRear ? styles.primary : ''}`} title="Show or hide the rear face of every rack" onClick={() => setShowRear((v) => !v)}>
                 {showRear ? 'Hide rear' : 'Show rear'}
               </button>
-              <select className={styles.colourPick} value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorByMode)} title="Tint devices by an attribute to scan the fleet">
+              <select className={styles.colourPick} data-tour="rack-feeds" value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorByMode)} title="Tint devices by an attribute to scan the fleet">
                 {COLOR_BY_MODES.map((m) => <option key={m.value} value={m.value}>Color: {m.label}</option>)}
               </select>
             </>
@@ -2324,10 +2344,10 @@ export function RackDesigner() {
                 {rackOptions((r) => `${r.name} · ${r.ruHeight}U`)}
               </select>
               <div className={styles.seg} title="Mounting face — devices on opposite faces don't collide.">
-                <button className={side === 'front' ? styles.on : ''} onClick={() => setSide('front')}>
+                <button className={side === 'front' ? styles.on : ''} aria-pressed={side === 'front'} onClick={() => setSide('front')}>
                   Front{faceCounts.front > 0 && <span className={styles.badge}>{faceCounts.front}</span>}
                 </button>
-                <button className={side === 'rear' ? styles.on : ''} onClick={() => setSide('rear')}>
+                <button className={side === 'rear' ? styles.on : ''} aria-pressed={side === 'rear'} data-tour="rack-rear" onClick={() => setSide('rear')}>
                   Rear{faceCounts.rear > 0 && <span className={styles.badge}>{faceCounts.rear}</span>}
                 </button>
               </div>
@@ -2468,6 +2488,7 @@ export function RackDesigner() {
             {(group !== LAYOUT_GROUP || showLayouts || search.trim() ? items : []).map((p) => (
               <button
                 key={p.key}
+                data-gear={p.key}
                 className={`${styles.chip} ${armed?.key === p.key ? styles.armed : ''}`}
                 draggable
                 onDragStart={(e) => {
@@ -2552,7 +2573,7 @@ export function RackDesigner() {
             <span>{insights.find((i) => i.action === 'balance-power')?.title ?? 'Review feed balance'}</span>
           </button>
           <button
-            className={`${styles.workflowAction} ${inventory.missing > 0 ? styles.workflowWarn : ''}`}
+            className={styles.workflowAction}
             title={`Inventory ${inventory.pct}% complete, ${inventory.missing} missing fields`}
             onClick={focusFirstMissingAsset}
           >
@@ -2586,15 +2607,21 @@ export function RackDesigner() {
           {view === 'focus' && (
             <div className={styles.rackMiniStats}>
               {health && (
-                <span
+                <button
+                  type="button"
                   className={`${styles.healthChip} ${styles[`health_${health.band}`]}`}
-                  title={health.biggestRisk}
-                  aria-live="polite"
-                  aria-label={`Rack health ${health.score} of 100. ${health.biggestRisk}`}
+                  title={`${health.biggestRisk}${health.untagged > 0 ? ` ${count(health.untagged, 'device')} without an asset tag or model, which takes nothing away.` : ''} Press for what would help.`}
+                  aria-label={`Rack health ${health.score} of 100. ${health.biggestRisk} Show suggestions.`}
+                  onClick={() => {
+                    if (!docked.details) togglePanel('details');
+                    if (narrow) setPane('inspect');
+                    requestAnimationFrame(() => suggestionsRef.current?.scrollIntoView({ block: 'start' }));
+                  }}
                 >
                   <i className={styles.healthDot} aria-hidden="true" />
                   <b>{health.score}</b>/100
-                </span>
+                  {health.band !== 'ok' && <em>{health.biggestRisk.replace(/\.$/, '')}</em>}
+                </button>
               )}
               <span><b>{budget?.freeU ?? 0}</b>U free</span>
               <span><b>{((budget?.watts ?? 0) / 1000).toFixed(2)}</b> kW</span>
@@ -2617,7 +2644,7 @@ export function RackDesigner() {
                   {pf.normalA + pf.normalB > 0 && (
                     <span><small>A/B Feed</small><b>A {(pf.normalA / 1000).toFixed(2)} · B {(pf.normalB / 1000).toFixed(2)}</b></span>
                   )}
-                  {pf.singleCorded > 0 && <span className={styles.capOver}><small>Risk</small><b>{pf.singleCorded} single-corded</b></span>}
+                  {pf.singleCorded > 0 && <span title="They go dark if that feed fails. A second supply on the other feed prevents it."><small>On one feed</small><b>{count(pf.singleCorded, 'device')}</b></span>}
                   {f.anyOver && <span className={styles.capOver}><small>Capacity</small><b>Over cap</b></span>}
                 </div>
               );
@@ -2751,7 +2778,14 @@ export function RackDesigner() {
         {(rowReject || run || cableTool || (armed && view !== 'focus') || (picked.size > 0 && view === 'row')) && (
           <div className={styles.strip} data-canvas-chrome>
             {rowReject ? (
-              <span className={styles.stripBad} role="status">{rowReject}</span>
+              <>
+                <span className={styles.stripBad} role="status">{rowReject}</span>
+                {portless && (
+                  <button className={`${styles.stripBtn} ${styles.stripGo}`} onClick={() => { setRowReject(null); requestDialog({ dialog: 'ports', deviceId: portless }); }}>
+                    Add ports…
+                  </button>
+                )}
+              </>
             ) : armed && view !== 'focus' ? (
               <>
                 <NexIcon name="rack" size={15} />
@@ -2957,6 +2991,8 @@ export function RackDesigner() {
                   <button
                     key={tab}
                     className={inspectorTab === tab ? styles.activeTab : ''}
+                    aria-pressed={inspectorTab === tab}
+                    data-tour={`rack-tab-${tab}`}
                     onClick={() => setInspectorTab(tab)}
                   >
                     {tab}
@@ -3010,7 +3046,7 @@ export function RackDesigner() {
                       </select>
                     </div>
                   )}
-                  <button className={styles.connectBtn} style={{ marginTop: 0 }} onClick={() => requestDialog({ dialog: 'ports', deviceId: selected.id })}>Ports and parts…</button>
+                  <button className={styles.connectBtn} style={{ marginTop: 0 }} data-tour="ports-open" onClick={() => requestDialog({ dialog: 'ports', deviceId: selected.id })}>Ports and parts…</button>
                   <div className={styles.emptyMicro}>{hasParts(selected) ? partsWords(selected) : `${selected.interfaces?.length ?? 0} ports. Compose its front and back, or take a ready-made layout.`}</div>
                   <div className={styles.field}><label>Vendor</label><input value={selected.vendor ?? ''} onChange={(e) => updateSelected('vendor', e.target.value)} onBlur={commitSelectedEdit} /></div>
                   <div className={styles.field}><label>Model</label><input value={selected.model ?? ''} onChange={(e) => updateSelected('model', e.target.value)} onBlur={commitSelectedEdit} /></div>
@@ -3145,7 +3181,7 @@ export function RackDesigner() {
                   {rackPower && selected.rackId === rackPower.rackId && (() => {
                     // This rack's feeds, not the whole fleet's.
                     const pf = powerFeedAnalysis(rackPower.devices);
-                    return <div className={styles.powerBalance}>This rack: A {kw(pf.normalA)} · B {kw(pf.normalB)} · {pf.singleCorded} single-corded</div>;
+                    return <div className={styles.powerBalance}>This rack: A {kw(pf.normalA)} · B {kw(pf.normalB)} · {pf.singleCorded} on one feed</div>;
                   })()}
                   {(() => {
                     // Where this unit's cords plug in, or what plugs into this PDU.
@@ -3253,7 +3289,7 @@ export function RackDesigner() {
             </>
           )}
         </div>
-        <div className={styles.sec}>
+        <div className={styles.sec} ref={suggestionsRef}>
           <h3 className={styles.secHead}>
             Smart suggestions · {insights.length}
             {cables.some((c) => c.lengthFt == null && !endsApart(c.aEnd, c.bEnd)) && (

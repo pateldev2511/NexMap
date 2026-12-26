@@ -93,6 +93,7 @@ NexMap offers to declare it. See
 | **Open in Rack designer**, **Open in Network designer**, **Add racks**, **Add a network diagram** | Change designer, or add the other kind to the project |
 | **Toggle theme**, **Settings**, **Turn sounds and effects off** | Change the app |
 | **Keyboard shortcuts**, **About & privacy** | Help |
+| **Take the tour**, **Tour of ports, parts and cables** | [Be shown round, on a sample](help.md#take-the-tour) |
 | **What's new** | [What this version and those before it brought](install.md#updates) |
 | **New project…**, **Open .nexmap…**, **Save**, **Autosaved projects…** | [Files](saving.md) |
 | **Import…**, **Export…** | [Import](import.md) and [export](export.md) |

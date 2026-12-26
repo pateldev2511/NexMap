@@ -20,9 +20,9 @@ or <kbd>Esc</kbd>.
 ## Learn with a mistake
 
 **Guided example**, beside **Blank project**, is a small office with one thing wrong. It opens with
-what the check found, and takes two steps:
+what the check found, and a card beside it shows the way, as in [a tour](help.md#take-the-tour):
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/guided-dark.webp"><img src="images/guided-light.webp" alt="The guided example: a note over a small network explains that the gateway is in another network, and below it the panel says step 1 of 2 with the finding to press"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/guided-dark.webp"><img src="images/guided-light.webp" alt="The guided example: a note over a small network explains that the gateway is in another network, and below it a card beside the finding says what is wrong and what to press"></picture>
 
 1. Press the finding under **Validation**. It opens the field that is wrong.
 2. Type the address the note gives. The finding goes, and NexMap says that it is fixed.

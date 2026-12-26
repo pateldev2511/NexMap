@@ -173,7 +173,7 @@ export function PortEditor({ deviceId, others = [], onClose }: { deviceId: strin
               <>
                 <h3>Add to the {side === 'front' ? 'front' : 'back'}</h3>
                 <div className={styles.field}>
-                  <select aria-label="Add a part" value="" onChange={(e) => add(e.target.value)}>
+                  <select aria-label="Add a part" data-tour="parts-add" value="" onChange={(e) => add(e.target.value)}>
                     <option value="">Add a part…</option>
                     {PART_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
                   </select>

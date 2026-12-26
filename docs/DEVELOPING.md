@@ -141,6 +141,20 @@ photos on rack devices are older and have their own import.)
 Decoding is the browser's own, which it updates itself; the rest is NexMap's code, so no library has to be watched.
 `e2e/pictures.spec.ts` tries it as an attacker would.
 
+### The tours
+
+`src/tour/` shows people round: one card at a time beside the real thing. What a tour says is data in `steps.ts`: what a
+step points at (a mark in the page such as `data-tour`), its words, what it waits for (`facts.ts`), and what **Show me**
+does (`acts.ts`). Only `tour.ts` is part of the start of the app; the rest is a chunk that loads when a tour begins.
+
+- A new tour is a list of steps, a sample in `sample.ts`, and marks on whatever has none. For **Show me** in What's new,
+  add the version to `OF_VERSION` in `tour.ts`.
+- Tours from the menu run on a sample: `openSample` in the store puts the open project aside with its undo history, and
+  `closeSample` brings it back. Persistence leaves a sample alone.
+- `steps.test.ts` fails when a step points at a mark that is gone, and `e2e/tour.spec.ts` goes through every step.
+- A tour doesn't begin by itself in a browser that a program drives (`navigator.webdriver`), so it is in no other
+  test's way. `asAPerson` in `e2e/support.ts` turns that off.
+
 ## Local-first guarantee
 
 NexMap must never send project data anywhere. Two layers enforce it in
@@ -156,6 +170,7 @@ src/
   store/        the Zustand store and command history
   canvas/       SVG canvas, projections, gestures, toolbar, device art
   rack/         the Rack Designer: faceplates, power, cabling, exports
+  tour/         the tours: steps as data, one card, samples
   sim/          the stress-test (blast radius) and uplink simulation
   io/           import parsers and export pipeline
   pictures/     the one way in for pictures: worker, checks, SVG drawing, storage

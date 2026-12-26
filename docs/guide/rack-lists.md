@@ -33,8 +33,7 @@ each (USD)**. The card says how far you are, such as *$4,200.00 for the 6 with a
 in the list has a total only when every device in it has a price.
 
 > [!TIP]
-> Before you export, look at the **Inventory** part of the
-> [health score](power.md#the-health-score), and give everything a name, a model and an
+> Before you export, press **Add asset tags** above the rack, and give everything a name, a model and an
 > asset tag. The lists are only as good as what you typed.
 
 In the drawings, each kind of cable has [its own look](cable-kinds.md#tell-cables-apart), and a key below

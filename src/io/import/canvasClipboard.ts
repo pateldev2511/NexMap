@@ -31,6 +31,9 @@ export const MARKER_TEXT = 'NexMap selection (paste it onto a NexMap canvas)';
 /** The exact text this tab last wrote, so its own paste is recognized as internal. */
 let lastText = MARKER_TEXT;
 
+/** Tells this tab's copies from those of another one, whose devices are only there as text. */
+const TAB = Math.random().toString(36).slice(2);
+
 /** A canvas copy arms the native copy/cut event that follows it for this long. */
 const ARM_MS = 1000;
 let armedAt = Number.NEGATIVE_INFINITY;
@@ -70,7 +73,7 @@ export function writeMarkerOnEvent(e: ClipboardEvent, now: number = performance.
   if (!e.clipboardData || copyingPageText()) return false;
   e.clipboardData.setData('text/plain', lastText);
   try {
-    e.clipboardData.setData(MARKER_TYPE, '1');
+    e.clipboardData.setData(MARKER_TYPE, TAB);
   } catch {
     /* custom types unsupported: the text marker is enough */
   }
@@ -93,7 +96,7 @@ export type PasteSource =
 
 /** Whether this clipboard holds the canvas's own marker. */
 export function isCanvasMarker(dt: ClipboardDataLike): boolean {
-  if (dt.types.includes(MARKER_TYPE)) return true;
+  if (dt.types.includes(MARKER_TYPE) && dt.getData(MARKER_TYPE) === TAB) return true;
   const text = dt.getData('text/plain').trim();
   return text === MARKER_TEXT || text === lastText.trim();
 }

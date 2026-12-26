@@ -13,6 +13,8 @@ without seeing it. This page collects what helps. Where it says <kbd>Ctrl</kbd>,
 - <kbd>Ctrl</kbd>+<kbd>F</kbd> finds a device.
 - Arrow keys move the selection.
 - To add a device, <kbd>Tab</kbd> to it in the library and press <kbd>Enter</kbd>.
+- [Tours](help.md#take-the-tour) work without a mouse: <kbd>Alt</kbd>+<kbd>Enter</kbd> goes on, **Show me** does what a
+  step asks for, and <kbd>Esc</kbd> ends the tour. Each step is read out.
 
 To **connect two devices** without dragging, set **Connect behavior** to **Click only** in
 [Settings](settings.md#mouse-and-touchpad), or write the connection as a line of

@@ -103,6 +103,7 @@ export function AppShell({
               onClick={toggleLeft}
               aria-pressed={leftOpen}
               title={leftOpen ? 'Hide library panel' : 'Show library panel'}
+              data-tour="library-toggle"
             >
               <NexIcon name="library" />
               <span>Library</span>
@@ -112,6 +113,7 @@ export function AppShell({
               onClick={toggleRight}
               aria-pressed={rightOpen}
               title={rightOpen ? 'Hide inspector panel' : 'Show inspector panel'}
+              data-tour="inspector-toggle"
             >
               <NexIcon name="inspector" />
               <span>Inspector</span>

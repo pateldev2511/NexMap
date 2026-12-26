@@ -47,7 +47,7 @@ export function CableLegend({ views, families, onFamilies, byKind, onByKind, joi
   };
   const colourOf = (f: CableFamily) => [...views.values()].find((v) => v.family === f)!.color;
   return (
-    <div className={styles.legend} role="group" aria-label="Cables" data-canvas-chrome>
+    <div className={styles.legend} role="group" aria-label="Cables" data-tour="cable-key" data-canvas-chrome>
       <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen(!open)}>
         Cables{changed ? ' · some hidden or dimmed' : ''}
       </button>

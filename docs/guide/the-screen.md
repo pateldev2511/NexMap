@@ -51,6 +51,7 @@ phone they move to a second row that scrolls sideways.
 | **Dark theme** / **Light theme** | Change the colours of the app |
 | **Settings** | [Every option](settings.md) |
 | **Keyboard shortcuts** | The list of keys, with a link to this guide |
+| **Take the tour** | [A few cards that show you round](help.md#take-the-tour) |
 | **What's new** | [What this version and those before it brought](install.md#updates) |
 | **About & privacy** | What NexMap stores and where, with links to this guide, the website and the source code |
 

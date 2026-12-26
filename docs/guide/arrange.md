@@ -83,6 +83,9 @@ design, [lock its layer](places.md#layers).
 To take part of a design **to another project**, copy it, open the other project in the
 same tab, and paste. The copies arrive without their IP addresses.
 
+You can also paste devices in **another tab**. There they arrive as a list, with their names, kinds and addresses, but
+without their connections and ports.
+
 ## What lies on top
 
 Right-click and choose **Bring to front** or **Send to back**, or move one step at a time

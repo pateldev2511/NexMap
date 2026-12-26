@@ -34,9 +34,12 @@ chosen at the top, and shows the [examples](templates.md):
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/templates-dark.webp"><img src="images/templates-light.webp" alt="The New project window: a choice between Network diagram, Racks and Both, then Blank project and home examples such as Home Wi-Fi and Mesh Wi-Fi, and business examples below"></picture>
 
-**Blank project** gives you an empty page. **Guided example** has one mistake in it, and shows you in two
-steps how NexMap finds it and how you fix it. Starting from an example close to what you have
+**Blank project** gives you an empty page. **Guided example** has one mistake in it, and shows you
+how NexMap finds it and how you fix it. Starting from an example close to what you have
 is quicker, and you can change everything in it. For this guide, pick **Home Wi-Fi**.
+
+A moment later a [short tour](help.md#take-the-tour) begins: six small cards with something to try. Take it, or press
+**Skip the tour**. It comes once, and **More → Take the tour** brings it back.
 
 ## 3. Look around
 

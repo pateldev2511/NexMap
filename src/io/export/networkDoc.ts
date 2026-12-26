@@ -9,7 +9,8 @@
  * Analysis is never re-implemented; health, SPOFs, IP usage, validation and rules are all
  * read from the modules that own them.
  */
-import { analyzeHealth } from '@/lib/health';
+import { analyzeHealth, soundness } from '@/lib/health';
+import { isParked } from '@/model/parked';
 import { subnetUsage, usableHostRange } from '@/lib/ipam';
 import { parseCidr, parseIpv4, stripPrefix } from '@/lib/ipcidr';
 import { parseVlanList } from '@/model/colourBy';
@@ -309,12 +310,13 @@ function healthSection(
   mint: (t: string) => string,
 ): { section: DocSection; spofs: number } {
   const health = analyzeHealth(whole.devices, whole.links);
+  const said = soundness(health.score, whole.devices.filter((d) => !isParked(d)), whole.links);
   const all = findSpofs(whole.devices, whole.links);
   const section: DocSection = { id: mint('Health and risks'), title: 'Health and risks' };
   const nameOf = new Map(doc.devices.map((d) => [d.id, d]));
   const spofs = all.filter((s) => nameOf.has(s.deviceId));
   section.paragraphs = [
-    `Network health score: ${health.score} out of 100 (100 means no topology problems found).`,
+    `Network health score: ${health.score} out of 100 (100 means no topology problems found). ${said.word}. ${said.says ?? ''}`.trim(),
   ];
   if (doc !== whole) section.paragraphs.push('Judged with everything in the design. Weak points on hidden layers are not listed.');
   const critical = doc === whole ? health.criticalLinkPairs : shownPairs(health.criticalLinkPairs, doc.links);

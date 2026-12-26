@@ -16,7 +16,7 @@ There are four ways:
   connected to it.
 
 > [!TIP]
-> **Search components** in the library finds a device by its short name and its full one:
+> **Search components** in the library also knows other words, such as "tablet", "wifi" or "cctv". It finds a device by its short name and its full one:
 > **AP** or *access point*, **LB** or *load balancer*. A desktop computer is called **PC**, and
 > a device of no special kind **Node**.
 

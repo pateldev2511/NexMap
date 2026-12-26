@@ -69,6 +69,9 @@ there has been. They are part of the app, so they are there without a connection
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/whats-new-dark.webp"><img src="images/whats-new-light.webp" alt="The window What's new after an update: the version that ran before, the tabs New and Fixed with their counts, and the notes of each version"></picture>
 
+When there is a [tour](help.md#take-the-tour) of something new, **Show me** starts it, on a small sample and not in your own
+projects.
+
 If your browser doesn't let NexMap keep settings, the window doesn't come by itself.
 
 ## Remove it

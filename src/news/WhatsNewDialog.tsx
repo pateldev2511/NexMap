@@ -5,6 +5,7 @@ import { NexMapLogo } from '@/ui/deck/NexMapLogo';
 import shared from '@/ui/dialogs/ImportDialog.module.css';
 import { useModalDialog } from '@/ui/dialogs/useModalDialog';
 import { NexIcon } from '@/ui/icons/NexIcon';
+import { tourOf, type TourKey } from '@/tour/tour';
 import { newsSince, partsOf, readNews, type Block, type News, type Span } from './notes';
 import styles from './WhatsNew.module.css';
 
@@ -48,7 +49,7 @@ function Notes({ blocks }: { blocks: readonly Block[] }) {
  * What a newer version brought, once after the update and any time from the menu. The notes are
  * the changelog of this very build, so they are there offline too.
  */
-export function WhatsNewDialog({ before = null, onClose }: { /** The version that ran here until now. */ before?: string | null; onClose: () => void }) {
+export function WhatsNewDialog({ before = null, onClose, onTour }: { /** The version that ran here until now. */ before?: string | null; onClose: () => void; /** Show what is new, on a sample. */ onTour?: (key: TourKey) => void }) {
   const { titleId, dialogProps } = useModalDialog(onClose);
   const all = useMemo(() => readNews(changelog), []);
   const parts = useMemo(() => {
@@ -56,6 +57,7 @@ export function WhatsNewDialog({ before = null, onClose }: { /** The version tha
     const of = (part: Part): News[] => news.map((n) => ({ ...n, blocks: partsOf(n)[part] })).filter((n) => n.blocks.length > 0);
     return { fresh: of('fresh'), fixed: of('fixed') };
   }, [all, before]);
+  const tour = tourOf([...parts.fresh, ...parts.fixed].map((n) => n.version));
   const [part, setPart] = useState<Part>(parts.fresh.length > 0 ? 'fresh' : 'fixed');
   const [everything, setEverything] = useState(false);
   const body = useRef<HTMLDivElement>(null);
@@ -143,6 +145,11 @@ export function WhatsNewDialog({ before = null, onClose }: { /** The version tha
           <button className={shared.btn} onClick={() => setEverything((v) => !v)}>
             {everything ? 'This version' : 'All versions'}
           </button>
+          {tour && onTour && !everything && (
+            <button className={shared.btn} title="A short tour on a sample. Your projects are not touched." onClick={() => onTour(tour)}>
+              Show me
+            </button>
+          )}
           <button className={`${shared.btn} ${shared.primary}`} onClick={onClose}>
             Continue
           </button>

@@ -137,3 +137,16 @@ describe('layouts', () => {
     expect(layoutOf(d, 'l').interfaces[0]).toEqual({ id: 'a', name: 'eth0', partId: expect.any(String) });
   });
 });
+
+describe('the feed of a new supply', () => {
+  it('is the one that fewer of the others are on, also after one was taken out', () => {
+    const psu = partPreset('psu-800')!;
+    let d: Device = createDevice('server', 0, 0, 'L', {});
+    const feeds = () => supplyFeeds(d).map((f) => f.feed);
+    for (let i = 0; i < 2; i++) d = { ...d, ...addPart(d, psu, 'rear')! };
+    expect(feeds()).toEqual(['A', 'B']);
+    d = { ...d, ...removePart(d, d.parts![0]!.id, false) };
+    d = { ...d, ...addPart(d, psu, 'rear')! };
+    expect(feeds().sort()).toEqual(['A', 'B']);
+  });
+});

@@ -109,24 +109,17 @@ describe('Validation · the guided example', () => {
   };
   const finding = () => screen.findByRole('button', { name: /^Gateway 198\.51\.100\.1 is outside/ });
 
-  it('opens on its finding with the keyboard on it, leads to the field, and says when it is fixed', async () => {
+  it('opens on its finding with the keyboard on it, and leads to the field', async () => {
     open(); // before the panel, which loads later, is there
     render(<BottomPanel />);
     const found = await finding();
     await waitFor(() => expect(document.activeElement).toBe(found));
-    expect(screen.getByText(/Step 1 of 2/)).toBeTruthy();
     fireEvent.click(found);
-    expect(screen.getByText(/Step 2 of 2/)).toBeTruthy();
     const gateway = screen.getByLabelText('Gateway') as HTMLInputElement;
     expect(document.activeElement).toBe(gateway);
-    fireEvent.change(gateway, { target: { value: GUIDED_EXAMPLE.fixedGateway } });
-    act(() => s().runValidation());
-    expect(screen.getByText(/^Fixed\.$/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close these steps' }));
-    expect(screen.queryByText(/^Fixed\.$/)).toBeNull();
   });
 
-  it('takes the focus once, and ends with another project', async () => {
+  it('takes the focus once', async () => {
     render(<BottomPanel />);
     act(open);
     const found = await finding();
@@ -137,7 +130,5 @@ describe('Validation · the guided example', () => {
     fireEvent.click(tab);
     await finding();
     expect(document.activeElement).toBe(tab);
-    act(() => s().newProject('2026-01-01T00:00:00.000Z'));
-    expect(screen.queryByText(/Step \d of 2/)).toBeNull();
   });
 });

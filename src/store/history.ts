@@ -167,6 +167,16 @@ export class History {
     return true;
   }
 
+  /** Take every step away and start with none. The returned function puts them back. */
+  setAside(): () => void {
+    const { past, future, breakCoalesce, pushes, _lastKind, _last } = this;
+    this.clear();
+    return () => {
+      this.clear();
+      Object.assign(this, { past, future, breakCoalesce, pushes, _lastKind, _last });
+    };
+  }
+
   clear(): void {
     this.past = [];
     this.future = [];

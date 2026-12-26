@@ -11,7 +11,7 @@ your routing tables or firewall rules, so treat the answers as a check of the pl
 Open the **Health** tab. It shows a **Topology soundness** score from 0 to 100, and the
 reasons for it.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/health-dark.webp"><img src="images/health-light.webp" alt="The Health tab with a score of 68, four single points of failure, connections drawn in amber, and the result of a Path redundancy check"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/health-dark.webp"><img src="images/health-light.webp" alt="The Health tab with a score of 68, called No backup, four single points of failure with a button to add a backup, connections drawn in amber, and the result of a Path redundancy check"></picture>
 
 The score starts at 100:
 
@@ -21,9 +21,18 @@ The score starts at 100:
 | Port-channel whose connections disagree about VLANs or mode | 5 |
 | Design that falls into separate parts (once, however many parts) | 10 |
 
-From 85 the score is green, from 60 it is amber, and below that it is red. A small network
-with one router and one switch always has weak points, so don't aim for 100 everywhere. Use
-the list to decide which risks you accept.
+The words beside the number say what it means:
+
+| It says | When |
+| --- | --- |
+| **Sound** | The score is 80 or more |
+| **No backup** | It is lower, and up to 15 devices are connected. Most small networks hang on a box or two, and that is fine |
+| **Fair**, **Fragile**, **Weak** | A larger network with a score from 60, from 40, or below |
+| **Too early to say** | Most of the devices are not connected to anything yet |
+
+A low score is not a fault, and never red. Faults are under **Validation**, and *No issues* at the bottom is about those.
+The list is advice. Decide which risks you accept, and for the others press **Add a backup**: it puts a second device
+beside the weak one, connected in the same way.
 
 While the tab is open, connections without a backup are **amber** on the canvas.
 

@@ -113,13 +113,17 @@ export function useCabling({
     );
   const aimable = () => !host?.tool || scaleRef.current.scale >= AIM_SCALE;
 
-  const gripAt = (x: number, y: number, jacksHittable: boolean): CableGrip | null =>
-    host
-      ? resolveGrip(
-          { ports, boxes, power, misfit, used: usedAll, cables },
-          { jacksHittable, tool: host.tool, aimable: aimable(), x, y },
-        )
-      : null;
+  const gripAt = (x: number, y: number, jacksHittable: boolean): CableGrip | null => {
+    if (!host) return null;
+    const grip = resolveGrip(
+      { ports, boxes, power, misfit, used: usedAll, cables },
+      { jacksHittable, tool: host.tool, aimable: aimable(), x, y },
+    );
+    const on = !grip && host.tool ? deviceBoxAt(boxes, x, y) : null;
+    // A cable is there to be picked, whatever it lies over.
+    if (on && !ports.some((p) => p.deviceId === on.id)) host.noPort(on.id);
+    return grip;
+  };
 
   const track = (grip: CableGrip, x: number, y: number) => {
     const snap = snapAt(grip, x, y);
@@ -136,7 +140,7 @@ export function useCabling({
   const finish = (grip: CableGrip, x: number, y: number) => {
     const snap = snapAt(grip, x, y);
     letGo();
-    if (host) releaseCable(host, grip, snap, deviceBoxAt(boxes, x, y) != null, nameOf);
+    if (host) releaseCable(host, grip, snap, deviceBoxAt(boxes, x, y)?.id ?? null, nameOf);
   };
 
   const overlay = (scale: number, allDots: boolean) => {

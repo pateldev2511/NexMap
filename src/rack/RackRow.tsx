@@ -70,7 +70,7 @@ import {
   type RowLayout,
 } from './rackLayout';
 import { areaKey, groupRuns, rackAreas, runsOut, type AreaIndex, type RackArea } from './areas';
-import { exitPath, ROOM, roomParts, sleevePart, type ExitSide } from './roomArt';
+import { exitPath, ROOM, roomParts, sleevePart, throughAt, throughPath, throughRing, type ExitSide } from './roomArt';
 import { RowSigns, type RoomSignActions, type SignOf } from './RowSigns';
 import { devicesInMarquee, normalizeRect, type Box } from './marquee';
 import { isFullDepth, slotOf, type Slot } from './rackModel';
@@ -308,6 +308,14 @@ const RowScene = memo(function RowScene({
       const rear = col.rearX !== col.frontX && at.x >= col.rearX;
       return { d: exitPath(at, { offsetX: rear ? col.rearX : col.frontX, size: col.size }, side, wallX, lane), at, side, wallX };
     };
+    /** Whether this end is on the back of a rack in view, while the backs are not shown. */
+    const byId = showRear ? null : new Map(devices.map((d) => [d.id, d]));
+    const isBehind = (end: RackCable['aEnd']): boolean => {
+      const d = byId?.get(end.deviceId);
+      if (!d || d.ru == null || !shown.has(d.rackId ?? '')) return false;
+      if (slotOf(d).side === 'rear') return true;
+      return hasRearPorts(d) && !!d.interfaces?.some((i) => i.id === end.ifaceId && i.side === 'rear');
+    };
     const sleeves = new Map<string, string>();
     return (
       <>
@@ -319,8 +327,15 @@ const RowScene = memo(function RowScene({
             for (const e of ends) sleeves.set(`${e.side}${e.wallX}`, sleevePart(e.side, e.wallX, ROOM));
             return ends.length ? renderCable(c, ends.map((e) => e.d).join(' '), ends.map((e) => e.at)) : null;
           }
-          const pa = portCenter.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`) ?? deviceCenter.get(c.aEnd.deviceId);
-          const pb = portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
+          const [behindA, behindB] = [isBehind(c.aEnd), isBehind(c.bEnd)];
+          const pa = behindA ? undefined : portCenter.get(`${c.aEnd.deviceId}:${c.aEnd.ifaceId}`) ?? deviceCenter.get(c.aEnd.deviceId);
+          const pb = behindB ? undefined : portCenter.get(`${c.bEnd.deviceId}:${c.bEnd.ifaceId}`) ?? deviceCenter.get(c.bEnd.deviceId);
+          if ((pa && behindB) || (pb && behindA)) {
+            const at = (pa ?? pb)!;
+            const col = shown.get(rackOf.get((pa ? c.aEnd : c.bEnd).deviceId) ?? '')!;
+            const cabinet = { offsetX: col.frontX, size: col.size };
+            return renderCable(c, throughPath(at, cabinet), [at], undefined, throughAt(at, cabinet));
+          }
           if (!pa || !pb) return null;
           const crossRack = rackOf.get(c.aEnd.deviceId) !== rackOf.get(c.bEnd.deviceId);
           const path = cablePath(pa, pb, idx, crossRack);
@@ -523,7 +538,7 @@ const RowScene = memo(function RowScene({
     </>
   );
 
-  function renderCable(c: RackCable, d: string, plugs: { x: number; y: number }[], sign?: { x: number; y: number }) {
+  function renderCable(c: RackCable, d: string, plugs: { x: number; y: number }[], sign?: { x: number; y: number }, through?: { x: number; y: number }) {
     const sel = c.id === selectedCableId;
     const v = views.get(c.id);
     if (!v || (v.hide && !sel)) return null;
@@ -537,7 +552,7 @@ const RowScene = memo(function RowScene({
         opacity={selectedCableId && !sel ? 0.3 : v.dim && !sel ? 0.2 : 1}
         onPointerDown={(e) => onCableDown(e, c.id)}
       >
-        <title>{v.title}</title>
+        <title>{v.title}{through ? '\nGoes through to the back' : ''}</title>
         <path d={d} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
         <g
           pointerEvents="none"
@@ -545,7 +560,8 @@ const RowScene = memo(function RowScene({
             __html:
               cableRun(d, v, { wider: sel ? 1.4 : 0, plain: !near }) +
               (near ? plugs.map((q) => cablePlug(q.x, q.y, v, sel ? 1.2 : 1)).join('') : '') +
-              (sign && near && (cables.length <= SIGNS_UP_TO || sel) ? cableSign(sign.x, sign.y, v) : ''),
+              (sign && near && (cables.length <= SIGNS_UP_TO || sel) ? cableSign(sign.x, sign.y, v) : '') +
+              (through ? throughRing(through, v.color) : ''),
           }}
         />
       </g>

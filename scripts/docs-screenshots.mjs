@@ -756,9 +756,22 @@ picture('logo-export', async (page) => {
 picture('guided', async (page) => {
   await page.getByRole('button', { name: /^Network Designer/ }).first().click();
   await page.getByRole('button', { name: /^Guided example/ }).click();
-  await page.getByText('Step 1 of 2.').waitFor();
-  await wait(page, 700);
+  await page.getByTestId('tour').waitFor();
+  await wait(page, 1200);
 });
+
+picture('tour', async (page) => {
+  await page.getByRole('button', { name: /^Network Designer/ }).first().click();
+  await page.getByRole('button', { name: /^Home Wi-Fi/ }).click();
+  await wait(page, 600);
+  await button(page, 'More actions').click();
+  await button(page, 'Take the tour').click();
+  await page.getByTestId('tour').getByRole('button', { name: 'Next' }).click();
+  await page.locator('[data-testid="tour"][data-step="2"]:not([data-aside])').waitFor();
+  await page.mouse.move(700, 700);
+  await wait(page, 900);
+  return { x: 0, y: 0, width: 960, height: 560 };
+}, { width: 1280, height: 800, scale: 1.6 });
 
 const BRACKET = 'Behind the door (4U bracket)';
 picture('rack-bracket-left', async (page) => {

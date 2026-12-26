@@ -253,6 +253,16 @@
 .hint .cta {
   margin-top: 12px;
 }
+.hint .cta select {
+  font: inherit;
+  font-size: 13px;
+  max-width: 100%;
+  padding: 7px 10px;
+  color: var(--chrome-fg);
+  background: var(--chrome-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 7px;
+}
 
 /* right sidebar */
 .side {
@@ -807,6 +817,17 @@
   padding: 0 10px;
   min-width: 0;
 }
+/* The row's commands go on one line in a window of 1280, with the export at its end. */
+@media (min-width: 1200px) and (max-width: 1360px) {
+  .toolbar {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+  .toolbar .btn,
+  .toolbar .seg button {
+    padding-inline: 7px;
+  }
+}
 /* A laptop can't fit every single-rack command on one line: wrap, never cut off. */
 @media (min-width: 901px) {
   .toolbar {
@@ -981,10 +1002,14 @@
   gap: 2px;
 }
 
+/* A name is read to its end: two lines before anything is cut. */
 .chipText b {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.25;
   font-weight: 600;
 }
 
@@ -1028,7 +1053,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   flex: none;
 }
 
@@ -1426,6 +1452,15 @@
   font: 12px var(--font-mono);
   color: var(--chrome-fg);
   white-space: nowrap;
+}
+button.healthChip {
+  cursor: pointer;
+}
+.healthChip em {
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 11.5px var(--font-ui, inherit);
 }
 .healthChip b {
   font-weight: 700;

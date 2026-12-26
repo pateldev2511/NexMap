@@ -7,7 +7,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { useProjectStore } from '@/store/projectStore';
+import { createDevice } from '@/model/schema';
 import { onDialogRequest, type AppDialogRequest } from '@/ui/appEvents';
+import { exportInventoryCsv } from '../export/csvExport';
 import { registerPasteCanvas, usePasteToCanvas } from './usePasteToCanvas';
 import {
   MARKER_TEXT,
@@ -79,7 +81,7 @@ describe('the copy marker', () => {
     Object.defineProperty(e, 'clipboardData', { value: dt });
     expect(writeMarkerOnEvent(e, 1010)).toBe(true);
     expect(set.get('text/plain')).toBe(MARKER_TEXT);
-    expect(set.get(MARKER_TYPE)).toBe('1');
+    expect(set.get(MARKER_TYPE)).toBeTruthy();
     expect(e.defaultPrevented).toBe(true);
     // One-shot: a later unrelated copy is left alone.
     const e2 = new Event('copy', { cancelable: true }) as ClipboardEvent;
@@ -106,11 +108,30 @@ describe('the copy marker', () => {
     noteCanvasCopy(undefined, 2000);
   });
 
+  it('a copy made in another tab is text here, whatever this tab has on its own clipboard', () => {
+    const theirs = 'name,type\ncore-sw,Switch';
+    expect(pasteSource(clip({ [MARKER_TYPE]: 'other-tab', 'text/plain': theirs }), true)).toEqual({ kind: 'text', text: theirs });
+    expect(pasteSource(clip({ [MARKER_TYPE]: 'other-tab', 'text/plain': theirs }), false)).toEqual({ kind: 'text', text: theirs });
+  });
+
   it('a stale arm (no copy event followed) expires', () => {
     noteCanvasCopy(undefined, 1000);
     const e = new Event('copy', { cancelable: true }) as ClipboardEvent;
     Object.defineProperty(e, 'clipboardData', { value: { ...clip({}), setData: () => {} } });
     expect(writeMarkerOnEvent(e, 5000)).toBe(false);
+  });
+});
+
+describe('devices from another tab', () => {
+  it('say that their connections stayed there', () => {
+    s().newProject(NOW);
+    const off = registerPasteCanvas({ readOnly: false });
+    render(<Host />);
+    const devices = ['core-sw', 'edge-rtr'].map((name) => createDevice('switch', 0, 0, 'L', { name }));
+    fire('paste', clip({ 'text/plain': exportInventoryCsv(devices) }));
+    expect(s().devicesAll()).toHaveLength(2);
+    expect(s().flash).toBe('Pasted 2 devices from another tab. Connections and ports are not copied between tabs.');
+    off();
   });
 });
 

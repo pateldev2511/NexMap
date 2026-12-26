@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { analyzeHealth, articulationPoints, edgeDisjointPaths, pathRedundancy } from './health';
+import { analyzeHealth, articulationPoints, edgeDisjointPaths, pathRedundancy, soundness } from './health';
 import type { Device, Link } from '@/model/types';
 
 let n = 0;
@@ -191,5 +191,27 @@ describe('pathRedundancy (#42)', () => {
     const backup = link('A', 'B');
     expect(pathRedundancy(devices, [direct, backup], 'A', 'B')).toEqual({ paths: 2, criticalLinkIds: [] });
     expect(pathRedundancy([dev('A')], [direct], 'A', 'B')).toEqual({ paths: 0, criticalLinkIds: [] });
+  });
+});
+
+describe('soundness in words', () => {
+  const star = (n: number) => ({
+    devices: Array.from({ length: n + 1 }, (_, i) => dev(`d${i}`)),
+    links: Array.from({ length: n }, (_, i) => link('d0', `d${i + 1}`)),
+  });
+
+  it('a small network without backups is as most are, whatever its number, and never a fault', () => {
+    const { devices, links } = star(6);
+    for (const score of [79, 60, 12]) {
+      expect(soundness(score, devices, links)).toMatchObject({ tone: 'neutral', word: 'No backup' });
+    }
+    expect(soundness(84, devices, links)).toMatchObject({ tone: 'good', word: 'Sound' });
+  });
+
+  it('a larger one is judged, and a drawing with hardly a connection is not yet', () => {
+    const { devices, links } = star(30);
+    expect([79, 59, 39].map((n) => soundness(n, devices, links).word)).toEqual(['Fair', 'Fragile', 'Weak']);
+    expect(soundness(100, devices, links.slice(0, 2)).word).toBe('Too early to say');
+    expect(soundness(100, [], []).word).toBe('Sound');
   });
 });

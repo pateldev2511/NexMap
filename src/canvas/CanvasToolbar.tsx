@@ -52,6 +52,7 @@ export function CanvasToolbar({
       onClick={() => onMode(m)}
       title={`${title} (${key})`}
       aria-pressed={mode === m}
+      data-tour={`tool-${m}`}
       // Earned-quiet demotes per BUTTON so the active tool never dims (M3c).
       data-demote={mode === m ? undefined : 'chrome-item'}
     >
@@ -112,6 +113,7 @@ export function CanvasToolbar({
         title={flowMode ? 'Exit stress-test (Esc)' : 'Stress-test your design — click a device to see what fails'}
         aria-pressed={flowMode}
         aria-label="Stress-test (Flow)"
+        data-tour="test"
       >
         <NexIcon name="flow" className={styles.toolIcon} />
         <span className={styles.key}>{flowMode ? 'EXIT' : 'TEST'}</span>
