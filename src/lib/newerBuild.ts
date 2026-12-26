@@ -3,7 +3,7 @@
  * Pages come from the network first, so after a deploy the page is usually the new build already
  * and only its worker is late: telling that person to reload would be wrong.
  *
- * `script` is the address of the running main script. Its name changes with every build, and the
+ * `script` is the address of the main script this page loads. Its name changes with every build, and the
  * stored page (`page`) names the one it loads. When that can't be told, the answer is yes: a
  * reload too many does no harm, an old build kept unknowingly may.
  */

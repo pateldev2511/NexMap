@@ -63,7 +63,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
           if (!next) return;
           next.addEventListener('statechange', () => {
             if (next.state !== 'installed' || !reg.active) return;
-            void isNewerBuild(base, import.meta.url).then((newer) => {
+            const script = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+            void isNewerBuild(base, script?.src ?? import.meta.url).then((newer) => {
               if (newer) window.dispatchEvent(new CustomEvent('nexmap:update-available'));
             });
           });
